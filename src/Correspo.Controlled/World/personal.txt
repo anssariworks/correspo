@@ -1,0 +1,62 @@
+== Mum's birthday on Saturday
+-- maya > samp @6 19:20
+Sam, are you still bringing the cake? Mum thinks we've forgotten, which is perfect.
+-- samp > maya @6 20:05
+Ordered. Lemon, no candles with numbers on them.
+-- maya @5 08:40
+You're learning. Come at four, she's out with Aunt Rima until five.
+-- samp @5 08:55 ; short
+Four it is. I'll park round the corner.
+-- maya @1 21:10 ; unread ; file=Seating plan.pdf
+Change of plan: we're eleven now. Uncle Karim is bringing his new neighbour, and nobody dared to ask why. Seating plan attached, please don't show it to anyone in it.
+
+== Tuesday ride: new start time
+-- bilal > samp + maya @9 12:15
+From this week we start at 18:30, because the light goes earlier. Same bridge, same slow pace for the first ten kilometres.
+-- samp > bilal + maya @9 13:02
+Good. My rear light works again, so I'm out of excuses.
+-- bilal @3 09:30
+Two of us had a flat last week. Bring a tube, even if you never need one.
+-- bilal @0 02:10 ; unread
+Rain at seven, dry by eight. We go. Anyone who stays home writes the route for next week.
+
+== Your check-up at Ivy Lane Dental
+-- dentist > samp @12 10:00
+Dear Sam,
+
+It has been six months. We've kept Thursday at 08:15 for you. Please tell us if that doesn't suit.
+-- samp > dentist @11 18:45
+Thursday is fine, thank you. Could it be the same dentist as last time?
+-- dentist @10 09:05 ; flag=3
+Of course. Please come five minutes early to sign the new form.
+
+== Three books are due back
+-- library > samp @4 07:00
+Hello Sam,
+
+These are due on Friday:
+
+- The Lighthouse Keeper's Accounts
+- Bread for Beginners
+- A Short History of Maps
+
+You can keep the first two for three more weeks. Someone is waiting for the third.
+-- samp > library @4 12:30
+Please renew the first two. I'll bring the maps back tomorrow, slightly wiser.
+-- library @4 15:10
+Renewed. Enjoy the lighthouse.
+
+== Your parcel is with your neighbour
+-- parcel > samp @2 16:35 ; unread
+Nobody was home at 16:20. Your parcel is at number 14, with the green door.
+
+Parcel: SP-4471-08
+Sender: Halden Print
+
+== Flat 7: the lift
+-- landlord > samp @15 11:20
+Dear residents,
+
+The lift will be serviced on Monday from 09:00 to 13:00. Please use the stairs, or a long breakfast.
+-- landlord > samp @8 14:00 ; new
+The lift works again. The noise on the third floor was a coin.

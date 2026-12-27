@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Build one module's checks alone with -p:Only=Formats (Formats, Store, Outgoing, Controlled, Live, Surface). Without it, everything is built. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Correspo.Verify</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
+    <ApplicationManifest>verify.manifest</ApplicationManifest>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Harness.cs;Host.cs" />
+    <Using Include="System.IO" />
+    <ProjectReference Include="..\..\src\Correspo.Model\Correspo.Model.csproj" />
+  </ItemGroup>
+  <!-- -p:Only=App -p:Part=Calendar builds the real-window host and one folder of UI checks. -->
+  <ItemGroup Condition="'$(Only)' != ''">
+    <Compile Include="$(Only)\**\*.cs" Condition="'$(Part)' == ''" />
+    <Compile Include="$(Only)\*.cs;$(Only)\$(Part)\**\*.cs" Condition="'$(Part)' != ''" />
+    <ProjectReference Include="..\..\src\Correspo.$(Only)\Correspo.$(Only).csproj" />
+  </ItemGroup>
+  <!-- A mail service is checked together with what stands on it: the index and the outbox. -->
+  <ItemGroup Condition="'$(Only)' == 'Graph' or '$(Only)' == 'Imap'">
+    <ProjectReference Include="..\..\src\Correspo.Store\Correspo.Store.csproj" />
+    <ProjectReference Include="..\..\src\Correspo.Outgoing\Correspo.Outgoing.csproj" />
+    <ProjectReference Include="..\..\src\Correspo.Formats\Correspo.Formats.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Only)' == ''">
+    <Compile Include="*\**\*.cs" Exclude="bin\**;obj\**" />
+    <ProjectReference Include="..\..\src\Correspo.App\Correspo.App.csproj" />
+  </ItemGroup>
+</Project>

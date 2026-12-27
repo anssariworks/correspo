@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Correspo.Surface</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <ProjectReference Include="..\Correspo.Model\Correspo.Model.csproj" />
+    <InternalsVisibleTo Include="Correspo.Verify" />
+    <EmbeddedResource Include="Editor\*" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

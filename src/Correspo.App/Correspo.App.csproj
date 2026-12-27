@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <AssemblyName>Correspo</AssemblyName>
+    <RootNamespace>Correspo.Shell</RootNamespace>
+    <UseWPF>true</UseWPF>
+    <RuntimeIdentifiers>win-arm64;win-x64</RuntimeIdentifiers>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>correspo.ico</ApplicationIcon>
+    <Description>Correspo mail</Description>
+    <StartupObject>Correspo.Shell.Program</StartupObject>
+    <!-- The page on GitHub that releases are published on, such as https://github.com/name/correspo. Empty until there is one, and then no update is looked for. -->
+    <UpdateFeed Condition="'$(UpdateFeed)' == ''"></UpdateFeed>
+    <!-- Gmail's sign-in on Google's own page. Off until Google has approved Correspo. -->
+    <GoogleSignIn Condition="'$(GoogleSignIn)' == ''">false</GoogleSignIn>
+    <!-- Check hooks exist only in builds made by Verify.ps1. Build.ps1 publishes with Checks=false. -->
+    <Checks Condition="'$(Checks)' == ''">true</Checks>
+    <DefineConstants Condition="'$(Checks)' == 'true'">$(DefineConstants);CHECKS</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Include="System.Windows" />
+    <Using Include="System.Windows.Controls" />
+    <Using Include="System.Windows.Input" />
+    <Using Include="System.Windows.Media" />
+    <Using Include="System.Windows.Threading" />
+    <Using Include="Correspo.Shell.UI" Static="true" />
+    <InternalsVisibleTo Include="Correspo.Verify" Condition="'$(Checks)' == 'true'" />
+    <Resource Include="correspo.ico" />
+    <AssemblyMetadata Include="UpdateFeed" Value="$(UpdateFeed)" />
+    <AssemblyMetadata Include="GoogleSignIn" Value="$(GoogleSignIn)" />
+    <!-- Windows' own API projection. Compiling all of it ahead of time costs 35 MB for the few calls used. -->
+    <PublishReadyToRunExclude Include="Microsoft.Windows.SDK.NET.dll" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Velopack" Version="1.2.161" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Correspo.Model\Correspo.Model.csproj" />
+    <ProjectReference Include="..\Correspo.Formats\Correspo.Formats.csproj" />
+    <ProjectReference Include="..\Correspo.Store\Correspo.Store.csproj" />
+    <ProjectReference Include="..\Correspo.Outgoing\Correspo.Outgoing.csproj" />
+    <ProjectReference Include="..\Correspo.Controlled\Correspo.Controlled.csproj" />
+    <ProjectReference Include="..\Correspo.Live\Correspo.Live.csproj" />
+    <ProjectReference Include="..\Correspo.SignIn\Correspo.SignIn.csproj" />
+    <ProjectReference Include="..\Correspo.Graph\Correspo.Graph.csproj" />
+    <ProjectReference Include="..\Correspo.Imap\Correspo.Imap.csproj" />
+    <ProjectReference Include="..\Correspo.Surface\Correspo.Surface.csproj" />
+  </ItemGroup>
+</Project>

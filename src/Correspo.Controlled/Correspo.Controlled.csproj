@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Correspo.Controlled</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- This module never talks to a network, so the implicit HTTP namespace goes too. -->
+    <Using Remove="System.Net.Http" />
+    <InternalsVisibleTo Include="Correspo.Verify" />
+    <EmbeddedResource Include="World\*.txt" LogicalName="%(Filename)%(Extension)" />
+    <ProjectReference Include="..\Correspo.Model\Correspo.Model.csproj" />
+    <PackageReference Include="Ical.Net" Version="5.2.4" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <PackageReference Include="MimeKit.Core" Version="5.1.1" />
+    <PackageReference Include="SQLite" Version="3.55.0" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <RootNamespace>Correspo.Graph</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Correspo.Model\Correspo.Model.csproj" />
+    <ProjectReference Include="..\Correspo.Formats\Correspo.Formats.csproj" />
+    <InternalsVisibleTo Include="Correspo.Verify" />
+  </ItemGroup>
+</Project>

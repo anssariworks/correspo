@@ -1,0 +1,15 @@
+name: Something is missing
+description: A feature you'd use, not one that would look good on a slide.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What you're trying to do
+      description: Describe the moment you got stuck. Leave out real names and real emails, because everybody can read this page.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How you get by today

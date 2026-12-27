@@ -1,0 +1,34 @@
+name: Something is broken
+description: It crashed, it did the wrong thing, or it did nothing.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**Everybody can read this page.** Leave out real names, addresses, subjects and emails. If you need a picture, take it in the practice mailbox."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you got.
+    validations:
+      required: true
+  - type: dropdown
+    id: mail
+    attributes:
+      label: Your mail
+      options: [Microsoft 365, Gmail, Yahoo, iCloud, Proton Mail, Another IMAP mailbox, Classic Outlook, Outlook.com or Hotmail, Practice mailbox]
+    validations:
+      required: true
+  - type: dropdown
+    id: pc
+    attributes:
+      label: Your PC
+      options: ["Windows 11, Intel or AMD (x64)", "Windows 11 on Arm (ARM64)", "Windows 10"]
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details from Correspo
+      description: "Preferences, About, \"Copy details for a problem report\". It holds versions and errors, and no mail, names or addresses."
+      render: text

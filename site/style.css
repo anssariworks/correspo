@@ -1,0 +1,33 @@
+:root {
+  color-scheme: light dark;
+  --page: #f7f7f7; --paper: #ffffff; --ink: #212121; --sub: #5c5c5c; --line: #dedede; --shade: #eeeeee; --accent: #1565b8;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --page: #27282c; --paper: #1d1f23; --ink: #f2f2f2; --sub: #bcbcbe; --line: #404145; --shade: #2e3034; --accent: #7db8f0; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.6 "Segoe UI", system-ui, sans-serif; overflow-wrap: break-word; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 14px max(24px, calc(50vw - 560px)); background: var(--page); }
+footer { margin-top: 72px; padding: 24px max(24px, calc(50vw - 560px)); border-top: 1px solid var(--line); font-size: 15px; }
+main { max-width: 1168px; margin: 0 auto; padding: 0 24px; }
+.text { max-width: 728px; margin: 0 auto; }
+main.text { padding-top: 32px; }
+.home .text { margin: 0; }
+h1, h2 { font-weight: 600; line-height: 1.25; text-wrap: balance; }
+h1 { font-size: 38px; margin: 0 0 12px; }
+h2 { font-size: 23px; margin: 48px 0 12px; }
+p, ul, ol { margin: 0 0 16px; }
+ul, ol { padding-left: 22px; }
+li { margin-bottom: 8px; padding-left: 4px; }
+a { color: var(--accent); text-underline-offset: 3px; }
+a:hover { text-decoration-thickness: 2px; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); font-weight: 600; text-decoration: none; }
+nav { font-size: 15px; }
+.opening { padding: 64px 0 36px; max-width: 728px; }
+.lead { font-size: 21px; line-height: 1.5; color: var(--sub); }
+figure { margin: 0; }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; }
+figcaption { margin-top: 12px; font-size: 15px; color: var(--sub); }
+code { font: .92em Consolas, monospace; padding: 1px 5px; border-radius: 5px; background: var(--shade); }
+@media (max-width: 560px) { h1 { font-size: 31px; } h2 { font-size: 21px; margin-top: 40px; } .opening { padding: 40px 0 28px; } .lead { font-size: 19px; } }

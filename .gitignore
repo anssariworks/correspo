@@ -1,0 +1,9 @@
+.tools/
+.artifacts/
+bin/
+obj/
+dist/
+evidence/
+TestData/
+*.user
+Personal/

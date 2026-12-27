@@ -1,0 +1,155 @@
+== Meridian Bank | AR26 | Arabic content review
+-- rania > sam + leen, faisal @44 10:30 ; file=Meridian_AR26_Arabic_review_v1.docx
+Dear Sam,
+
+Please find our first comments on the Arabic content. The tone is good. Our main concern is consistency with the terms used in the regulator's rulebook.
+
+السادة الكرام، نرجو مراجعة المصطلحات المالية في الصفحات 12 إلى 18 قبل نهاية الأسبوع.
+-- sam > leen @44 11:15 ; short
+Leen, are you happy to go through these directly with Rania? Her notes are in the file.
+-- leen > rania + sam, faisal @43 09:50
+السيدة رانيا المحترمة،
+
+شكرًا على الملاحظات الواضحة. سأعتمد مصطلحات الجهة الرقابية في جميع الفصول، وسأرسل قائمة موحّدة بالمصطلحات غدًا.
+
+Sam, in short: I'll adopt the regulator's terms throughout and send one list tomorrow.
+-- rania > leen + sam, faisal @43 13:05
+شكرًا لين، هذا مناسب جدًا. نرجو الإبقاء على عبارة "صافي الربح" كما هي.
+-- leen > rania + sam @42 11:40 ; file=قائمة المصطلحات المعتمدة.docx
+مرفق القائمة، وتضم 64 مصطلحًا. أهم ثلاثة تغييرات:
+
+1. "المخاطر الائتمانية" بدلًا من "مخاطر الائتمان"
+2. "حقوق المساهمين" بدلًا من "حقوق الملكية"
+3. "السنة المالية" بدلًا من "العام المالي"
+-- faisal > sam + rania @38 08:55
+Sam, how does this affect the timetable? The board pack closes on the 20th.
+-- sam > faisal + rania, leen @38 09:20 ; short
+No effect. The term changes are text only, so the page numbers hold. You'll have the revised chapters on Wednesday.
+-- leen > sam @36 16:35 ; file=Meridian_AR26_Arabic_review_v2.docx
+Version 2 with every change tracked. Pages 12 to 18 are done. The note on page 15 needs a decision from the bank.
+-- sam > rania + faisal, leen @36 17:00 ; file=Meridian_AR26_Arabic_review_v2.docx ; short
+Dear Rania,
+
+Version 2 is attached with all changes tracked. One question for you on page 15: should the note give amounts in thousands or in millions? The English says millions.
+-- rania @34 10:45
+Millions in both languages, please. بالملايين في النسختين من فضلك.
+-- rania @32 12:20
+Also, the chairman's title should read "رئيس مجلس الإدارة" and not "رئيس المجلس".
+-- leen > rania + sam @32 13:02
+تم التعديل في المواضع الأربعة.
+-- rania > sam, leen + faisal @15 11:10
+Our reviewers have finished pages 1 to 40. Only a few points are left:
+
+- Page 7: the date should read 31 ديسمبر 2026
+- Page 23: remove the space before the percentage sign, as in 12.5%
+- Page 31: the word "الاستدامة" is missing its article
+-- leen @14 09:30 ; file=Meridian_AR26_Arabic_review_v3.docx
+All three corrected. مرفق النسخة الثالثة.
+-- faisal > sam + rania @8 14:40 ; cat=Approved
+Thank you, Sam. The Arabic now reads as if it had been written first. Please pass that on to Leen.
+-- rania > sam + leen @2 10:05 ; unread ; flag=3
+One last request. Could we have a clean Arabic PDF of pages 12 to 18 for the audit committee by Thursday?
+
+هل يمكن إرسال نسخة نظيفة قبل يوم الخميس؟
+
+== مراجعة النسخة العربية | AR26 | الفصل المالي
+-- leen > sam @29 09:15 ; file=الفصل المالي_نسخة المراجعة_v1.docx
+صباح الخير سام،
+
+مرفق الفصل المالي للمراجعة. أكملت 38 صفحة، وبقيت الإيضاحات من 24 إلى 31.
+
+أرجو الانتباه إلى أن الجدول في الصفحة 9 يحتوي على رقمين مختلفين لصافي الربح: 184.6 و186.4 مليون درهم.
+-- sam @29 10:02 ; short
+شكرًا لين. الرقم الصحيح هو 184.6 مليون درهم، وسأؤكد ذلك مع البنك.
+-- sam > yusuf @29 10:10 ; short
+Yusuf, quick check for the Arabic financial chapter: net profit for 2026 is AED 184.6 million, correct? One table says 186.4.
+-- yusuf > sam @28 09:35
+184.6 is correct. The other number was a draft from November.
+-- sam > leen @28 09:50 ; short
+مؤكد من البنك: 184.6 مليون درهم. الرقم الآخر من مسودة قديمة.
+-- leen @25 15:25 ; file=الفصل المالي_نسخة المراجعة_v2.docx
+اكتملت الإيضاحات. النقاط المفتوحة:
+
+- الإيضاح 26: كلمة "العملاء" أم "المتعاملون"؟
+- الإيضاح 29: هل نكتب IFRS 9 أم "المعيار الدولي للتقارير المالية رقم 9"؟
+- الإيضاح 31: التاريخ بصيغة 31/12/2026 أم 31 ديسمبر 2026؟
+-- sam > rania + leen @25 16:10 ; short
+رانيا، نحتاج إلى قرار في النقاط الثلاث أدناه من فضلك. الإيضاح 29 هو الأهم لأنه يتكرر 17 مرة.
+-- rania > sam, leen @22 11:45
+القرارات:
+
+1. "المتعاملون" في جميع الفصول
+2. الاسم الكامل عند أول ذكر، ثم IFRS 9
+3. نكتب 31 ديسمبر 2026
+-- leen > rania, sam @21 10:20 ; file=الفصل المالي_نسخة المراجعة_v3.docx
+تم اعتماد القرارات الثلاثة. النسخة الثالثة جاهزة للتنضيد.
+-- leen > sam @1 09:40 ; unread
+سام، راجعت الصفحات بعد التنضيد ووجدت ملاحظة واحدة: النسبة في الصفحة 14 ظهرت معكوسة (%12.5 بدلًا من 12.5%). هل يمكن إبلاغ يوناس؟
+
+== Meridian Bank | AR26 | Financial statements typesetting
+-- yusuf > sam + faisal @27 10:05 ; file=Meridian income statement 2026.xlsx
+Dear Sam,
+
+The income statement is below and the workbook is attached. Please keep the merged headings. Our auditors compare the layout line by line.
+
+{financials}
+
+The balance sheet follows tomorrow.
+-- sam @27 11:30 ; short
+Received, thank you. We'll keep the headings exactly as they are. May we set negative numbers in brackets throughout?
+-- yusuf @27 12:15
+Yes, brackets everywhere, please.
+-- sam > jonas @27 12:40 ; short ; file=Meridian income statement 2026.xlsx
+Jonas, two-level heading, negatives in brackets, decimals aligned. The Arabic version mirrors the columns.
+-- jonas > sam @23 18:10 ; file=Meridian_FS_proof_1.pdf
+First proof. The Arabic mirrors correctly, but the brackets needed fixing by hand.
+-- sam > yusuf + faisal @22 09:05 ; file=Meridian_FS_proof_1.pdf ; short
+First proof of the financial statements attached. Please check the numbers. We've checked the layout.
+-- yusuf @17 13:55 ; file=Meridian FS proof 1 - auditor comments with replies from Finance and Investor Relations - consolidated and numbered - 17 points.docx
+Seventeen points from the auditors, all small. The consolidated list is attached.
+-- sam @16 10:10 ; short ; flag
+Thank you. We'll work through them and send proof 2 on Monday.
+
+== Meridian Bank | Q3 results one-pager
+-- faisal > sam @95 08:45 ; high
+Can your team produce a one-page summary of our third-quarter results in two days? English and Arabic, same layout as last time.
+-- sam @95 09:05
+Yes. If the numbers arrive by noon today, you'll have both languages tomorrow evening.
+-- faisal @95 11:50 ; file=Meridian Q3 key figures.xlsx
+Numbers attached. They're embargoed until Thursday at 09:00.
+-- sam @94 18:20 ; short ; file=Meridian_Q3_onepager_EN.pdf*Meridian_Q3_onepager_AR.pdf ; confidential
+Both versions attached. Still under embargo, so I've kept the distribution to you alone.
+-- faisal @93 07:55
+Excellent work, and a day early. Published at nine without a single correction.
+
+== Meridian Bank | AR26 | Board photography
+-- rania > sam, nadia @40 14:15
+The board portraits are booked for the 9th. There are eleven people, twelve minutes each. Is there anything the photographer should know?
+-- nadia > rania + sam @40 15:00
+Please ask for a plain grey background and leave space on the left. We'll crop to 4:5.
+
+Dark jackets, if possible. White ones disappear in print.
+-- rania @26 16:30 ; img=portrait-test.png
+A test shot. Is the background light enough?
+-- nadia @25 09:10
+Half a stop lighter and it's perfect.
+
+== Glossary: ESG terms in Arabic
+-- leen > sam, priya @75 10:10
+I keep a shared list of sustainability terms. A few to agree before the season starts:
+
+| English | العربية |
+| Net zero | الحياد المناخي |
+| Materiality | الأهمية النسبية |
+| Stakeholders | أصحاب المصلحة |
+| Supply chain | سلسلة التوريد |
+
+Any objections?
+-- priya > leen + sam @75 13:20
+None from me. Should "net zero" and "carbon neutral" really be the same term?
+-- leen > priya + sam @74 09:05
+No, well spotted. نستخدم "الحياد المناخي" لعبارة net zero و"الحياد الكربوني" لعبارة carbon neutral.
+-- sam @74 09:45 ; short
+Agreed. Please add both to the list and I'll share it with the clients.
+-- leen @73 11:35 ; file=ESG glossary EN-AR.xlsx
+Added. The list now has 118 terms.

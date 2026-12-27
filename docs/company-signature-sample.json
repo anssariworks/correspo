@@ -1,0 +1,57 @@
+{
+  "correspoSignature": 1,
+  "id": "northline-studio",
+  "name": "Northline Studio",
+  "people": [
+    "northline.example"
+  ],
+  "html": [
+    "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"border-collapse:collapse;color:#17212B;\">",
+    "<tr><td valign=\"middle\" width=\"96\" style=\"width:96px;padding:0;font-size:0;line-height:0;\"><a href=\"https://northline.example\" style=\"text-decoration:none;\"><img src=\"https://pictures.northline.example/signature-{{HEIGHT}}.png\" width=\"96\" height=\"{{HEIGHT}}\" alt=\"Northline Studio\" style=\"display:block;border:0;\"></a></td><td valign=\"middle\" style=\"padding:0 0 0 16px;\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"border-collapse:collapse;\">",
+    "<tr><td nowrap style=\"font-family:'Segoe UI',Arial,sans-serif;white-space:nowrap;font-size:16px;line-height:22px;font-weight:bold;{{NAME_PADDING}}\">{{NAME}}</td></tr><!--T-->",
+    "<tr><td nowrap style=\"font-family:'Segoe UI',Arial,sans-serif;white-space:nowrap;font-size:13px;line-height:18px;color:#51606D;padding:0 0 6px 0;\">{{TITLE}}</td></tr><!--/T--><!--M-->",
+    "<tr><td nowrap style=\"font-family:'Segoe UI',Arial,sans-serif;white-space:nowrap;font-size:13px;line-height:20px;\"><a href=\"tel:{{MOBILE_LINK}}\" style=\"color:#17212B;text-decoration:none;\">{{MOBILE}}</a></td></tr><!--/M-->",
+    "<tr><td nowrap style=\"font-family:'Segoe UI',Arial,sans-serif;white-space:nowrap;font-size:13px;line-height:20px;\"><a href=\"mailto:{{EMAIL}}\" style=\"color:#17212B;text-decoration:none;\">{{EMAIL}}</a></td></tr></table></td></tr></table>"
+  ],
+  "optional": {
+    "T": "TITLE",
+    "M": "MOBILE"
+  },
+  "values": {
+    "HEIGHT": {
+      "number": 84,
+      "less": {
+        "MOBILE": 20,
+        "TITLE": 24
+      }
+    },
+    "NAME_PADDING": {
+      "text": "",
+      "without": {
+        "TITLE": "padding:0 0 6px 0;"
+      }
+    },
+    "MOBILE_LINK": {
+      "copy": "MOBILE",
+      "drop": " "
+    }
+  },
+  "text": [
+    "{{NAME}}",
+    "{{TITLE}}",
+    "{{MOBILE}}",
+    "{{EMAIL}}",
+    "Northline Studio"
+  ],
+  "addresses": [
+    {
+      "address": "reports@northline.example",
+      "name": "Reporting desk"
+    },
+    {
+      "address": "accounts@northline.example",
+      "name": "Accounts",
+      "note": "The mail server adds a signature of its own to mail from this address."
+    }
+  ]
+}

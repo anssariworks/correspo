@@ -1,0 +1,195 @@
+== Harbour Logistics | AR26 | Kick-off and timeline
+-- elif > sam + ben @82 09:30
+Hello Sam,
+
+We're ready to start on the 2026 report. Budget approved, same team as last year. When can we meet?
+-- sam > elif + ben, tom @82 10:15
+Hello Elif,
+
+Good to hear from you. Tom will suggest two times this week. Before we meet, could you think about these?
+
+- Which chapters stay as they are
+- Who approves text, and in what order
+- Any date that can't move
+-- tom > elif + sam, ben @82 11:00
+Wednesday at 11:00 or Thursday at 15:00, Dubai time?
+-- elif > tom + sam, ben @81 08:50
+Thursday at 15:00, please.
+-- ben > sam + elif @79 16:40
+The fixed date is the annual meeting on 21 May. Printed copies must be on the chairs that morning.
+-- tom > elif, ben + sam @78 10:05 ; file=Harbour AR26 timeline v1.xlsx
+Timeline attached. The critical points:
+
+1. Text freeze: 6 February
+2. First proof: 27 February
+3. Print approval: 24 April
+4. Delivery: 18 May
+-- elif > tom + sam, ben @77 14:25
+Could the text freeze move to 13 February? Our finance director is away the week before.
+-- tom > elif + sam, ben @77 15:10 ; file=Harbour AR26 timeline v2.xlsx
+Moved. The later dates hold, with three days less for corrections.
+
+== Harbour Logistics | AR26 | Chair's statement draft
+-- ben > sam + elif @50 11:05 ; file=Chair statement draft 1.docx
+First draft of the chair's statement. He wrote it himself, so please be gentle.
+-- priya > sam @50 15:30
+It's rather good. It's also 1,400 words, and the page holds 650. I'd keep the harbour story and cut the thanks to one paragraph.
+-- sam > ben + elif @49 10:20
+Ben, it's a strong piece with a real voice. It needs to lose about half its length to fit the page. May Priya suggest cuts? Nothing will be rewritten.
+-- ben @49 11:45
+Cuts are fine. He'd like to keep the sentence about his father's tugboat.
+-- priya > ben + sam, elif @47 16:15 ; file=Chair statement draft 2 with cuts.docx
+Cut to 660 words. The tugboat stays.
+-- ben > priya, sam + elif @44 09:10
+He's read it and said, "That's exactly what I meant." Approved.
+-- sam @44 09:25 ; short
+That's the best sentence of the week.
+
+== Harbour Logistics | AR26 | Safety statistics
+-- elif > sam + priya @37 13:15
+Our lost-time injury rate rose this year, from 0.8 to 1.1. The board wants to report it openly. How would you present it?
+-- priya > elif + sam @36 10:35
+Put it first, with the reason and what changed as a result. Readers find it anyway, and they trust a company that says it plainly.
+-- elif > priya + sam @36 14:50
+Agreed. There were three incidents, all during the crane replacement. I'll send a paragraph.
+-- elif > priya, sam @34 10:15 ; file=Harbour safety narrative.docx
+Attached. Our safety manager has checked the facts.
+-- sam @34 10:40 ; short
+Clear and honest. We'll set it next to the five-year chart.
+
+== AR26 | Final sign-off
+-- elif > sam + ben @11 09:20
+Sam, who needs to sign the final Harbour Logistics text on our side? I have the chief executive and the chair. Is there anyone else?
+-- sam @11 09:55 ; short
+The auditors for the financial chapter, and the company secretary for the notice of meeting. Four signatures in total.
+-- elif @10 13:30
+Understood. The company secretary is on leave until the 28th. I'll ask her deputy.
+-- ben @7 15:45 ; unread
+The auditors would like one more day. Can we live with Friday?
+
+== AR26 | Final sign-off
+-- ingrid > sam + mats @13 10:50
+Hello Sam, for the Solaria report we'd like to collect the approvals in one document. Do you have a form we could use?
+-- sam @13 11:35 ; short ; file=Approval form.docx
+Of course. One page, one line for each chapter. Names in capitals, please. We've had trouble with signatures before.
+-- mats > sam + ingrid @9 08:40 ; file=Solaria approval form signed.pdf
+Signed by everybody. All chapters are released for print.
+
+== Solaria Foods | SR26 | Packaging case study
+-- ingrid > sam, priya @64 12:30
+We've replaced plastic trays with moulded fibre in 11 of our 14 product lines. Would that make a good case study?
+-- priya > ingrid + sam @64 14:10
+Yes, if we also say why the other three are still in plastic. That's the interesting part.
+-- ingrid > priya + sam @63 09:25
+Fair. Those three are frozen meals, and the fibre softens at the edges. We're testing a coating.
+-- priya > ingrid + sam @60 15:55 ; file=Solaria case study draft.docx
+Draft attached, 420 words, with the coating trial at the end.
+-- ingrid > priya + sam @59 11:20
+Very nice. Please change "customers" to "shoppers" and say "about 190 tonnes" instead of "over 190 tonnes".
+-- sam @59 11:45 ; short
+Changed both.
+
+== Solaria Foods | AR26 | Image selection
+-- mats > sam, nadia @46 13:35 ; img=field-at-dawn.png*packing-line.png
+Two candidates for the cover. I prefer the field. Ingrid prefers the packing line.
+-- nadia > mats + sam @46 14:20
+The field for the cover, the packing line for the operations chapter. Then both of you win.
+-- mats > nadia + sam @45 08:30
+Diplomatic, and correct. Go ahead.
+-- nadia > mats + sam @45 09:15
+Could you send the originals? These are only 240 pixels wide.
+-- mats > nadia + sam @43 10:00 ; file=field-at-dawn-original.png*packing-line-original.png
+Originals attached.
+
+== Tarn Water | AR26 | Regulatory annex
+-- gareth > sam + sunita @72 14:20
+Sam, the regulator has published a new template for the annex. It has 46 tables this year. Last year it was 31.
+-- sam @72 15:05
+That's worth planning for early. Can you send the template, and tell us which tables will really have numbers in them?
+-- sunita > sam + gareth @71 10:30 ; file=Regulator annex template 2026.xlsx
+Template attached. Tables 12 to 19 don't apply to us, but we have to print them and mark them "Not applicable".
+-- sam > sunita, gareth + tom @71 11:15 ; short
+Understood. We'll set those eight as a single compact page, if the regulator accepts that. Could you ask?
+-- gareth > sam + sunita, tom @65 09:45
+They accept it. In writing, no less.
+-- sunita > sam + gareth @30 16:55
+The first 20 tables are final. Table 27 will be late, because the leakage survey ends this month.
+-- sam @30 17:10 ; short ; flag=9
+Fine. We'll reserve the page and mark it as open.
+
+== Tarn Water | AR26 | Supporting documents
+-- sunita > sam @21 14:05 ; file=Tarn Water plc - Annual Report and Financial Statements for the year ended 31 March 2026 - Regulatory annex B - consolidated comments from Legal, Finance and Operations (tracked) v7 FINAL for typesetting.docx*Tarn Water plc - Annual Report and Financial Statements for the year ended 31 March 2026 - Regulatory annex B - consolidated comments from Legal, Finance and Operations (clean) v7 FINAL for typesetting.docx
+Two files, tracked and clean. I'm sorry about the names. Our document system insists on them.
+-- sam @21 14:30 ; short
+No problem. We'll work from the clean one and use the tracked one to check.
+-- sunita @20 09:15 ; file=Tarn Water plc - Annual Report and Financial Statements for the year ended 31 March 2026 - Regulatory annex B - consolidated comments from Legal, Finance and Operations (clean) v8 FINAL for typesetting.docx
+Please use v8 instead. Only the date on page 3 is different.
+
+== Tarn Water | AR26 | Cover options
+-- nadia > sam + jonas @25 13:40 ; file=Tarn cover A.pdf*Tarn cover B.pdf*Tarn cover C.pdf
+Three covers for Tarn. A is the reservoir from above, B the ripple, C type only.
+-- sam > nadia + jonas @25 14:15 ; short
+B is the strongest. A looks like everybody else's. Let me show them all three anyway.
+-- sam > gareth, sunita @24 10:00 ; file=Tarn cover A.pdf*Tarn cover B.pdf*Tarn cover C.pdf ; noquote ; branded
+Gareth, Sunita,
+
+Three directions for the cover are attached. We'd recommend B, because it still works at the size of a thumbnail on your website.
+-- gareth @23 11:50
+The board looked at them over coffee. B, unanimously, and that never happens.
+-- sam @23 12:10 ; short
+B it is.
+
+== Print schedule and paper stock
+-- rolf > sam, tom @53 08:20 ; kind=plain
+Hello Sam, hello Tom,
+
+paper prices go up on the first of the month. If you order now, I can hold these for eight weeks:
+
+- Uncoated 120 g, natural white, 4.2 t
+- Uncoated 300 g for covers, 0.6 t
+
+Delivery to our hall is included.
+
+Regards from the pressroom
+-- tom > rolf + sam @53 10:05 ; kind=plain
+Hello Rolf,
+
+please hold both. That covers Cove and Harbour. Tarn wants recycled stock and will order separately.
+-- rolf @52 07:55 ; kind=plain
+Both held under number HP-2207. Please quote it on the order.
+-- rolf > tom + sam @18 08:10 ; kind=plain
+Friendly reminder: HP-2207 runs out in 14 days.
+-- sam > rolf + tom @18 09:00 ; kind=plain ; flag=1
+Thank you, Rolf. You'll have the order before then.
+
+== Board pack wording
+-- omar > sam @35 17:40 ; kind=winmail
+Sam, these are the phrases the Cove board has agreed on. Please use them exactly, in the report and in the slides.
+
+لا تستخدم الترجمة القديمة لكلمة "المرونة" في النسخة العربية.
+
+The document is attached as well.
+-- sam > omar @34 08:50 ; short
+Thank you, Omar. I'll pass them on to Priya and Leen without the background.
+-- omar @34 09:05
+Good. Keep it that way.
+
+== Quayside Arts | Request for proposal
+-- nina > reports @12 11:25 ; file=Quayside Arts request for proposal.pdf
+Dear Northline team,
+
+We're a small arts charity and need our first impact report: 32 pages, one language, printed in June. Your work for Harbour Logistics was recommended to us.
+
+Would you like to submit a proposal? The brief is attached.
+-- reports > nina @11 10:10
+Dear Nina,
+
+Thank you for thinking of us. We'd be glad to. You'll receive our proposal by the end of next week.
+
+Is there a budget range we should know about?
+-- nina > reports @10 09:35
+Between 14,000 and 18,000, printing included.
+-- reports > nina @2 15:20 ; file=Northline proposal - Quayside Arts.pdf
+Dear Nina,
+
+Our proposal is attached. We've suggested 28 pages on a heavier paper, which keeps you inside the budget.

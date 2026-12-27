@@ -1,0 +1,226 @@
+== Cove Energy | AR26 | Design route 03
+-- sam > dana + marcus, tom @58 10:12 ; file=Cove_AR26_Route03_v1.pdf
+Hi Dana,
+
+Here is the third design route for this year's report. It builds on the tidal pattern you liked in the workshop and gives the numbers more room.
+
+Three things to look at first:
+
+1. The cover, page 1
+2. The chapter openers, pages 8 and 26
+3. The chart style on page 14
+
+Could we have comments by the end of next week?
+-- dana @57 09:40
+Thanks Sam. First impression is very good. It feels calmer than routes 01 and 02 and the cover has real presence.
+
+I'll collect comments from the team and come back to you.
+-- marcus @57 11:25
+Agree with Dana. One question from the investor side: can the five-year summary stay on a single spread? Analysts photocopy it.
+-- sam @57 14:02 ; short
+Yes, it can. We'll protect that spread in every version.
+-- tom > sam + nadia @56 09:15
+Sam, do you want Jonas on this one directly, or shall I keep passing notes across?
+-- sam > tom + nadia, jonas @56 09:31 ; short
+Directly, please. Jonas, welcome to the thread. The PDF is on the first message.
+-- jonas > sam + tom, nadia @56 16:48
+Got it. I'll tidy the baseline grid before the next version. The captions are two points off on the right-hand pages.
+-- dana > sam + marcus, tom @52 10:05
+Collected comments from our side:
+
+- **Cover** approved in principle
+  - The title could be a little larger
+  - Please lose the thin line under the logo
+- **Chapter openers** too dark for print
+- **Charts** good, but the blues are hard to tell apart
+
+Marcus will send the financial highlights separately.
+-- sam @52 11:20 ; short
+Very clear, thank you. We'll have version 2 with you on Thursday.
+-- marcus > sam + dana @51 15:33 ; file=Cove financial highlights 2026.xlsx
+Financial highlights attached. The 2025 column has been restated, so please don't copy it from last year's report.
+-- sam > jonas + tom @51 16:10 ; file=Cove financial highlights 2026.xlsx ; short
+Jonas, use this for page 14 and the summary spread. Note the restated 2025 figures.
+-- jonas > sam + tom @49 17:55 ; file=Cove_AR26_Route03_v2.pdf
+Version 2. Larger title, lighter openers, and the chart blues now step from navy to sky with a pattern on the third series.
+-- sam > dana + marcus, tom @48 09:20 ; file=Cove_AR26_Route03_v2.pdf ; short
+Morning Dana,
+
+Version 2 attached, with all of your points covered. The line under the logo is gone.
+-- dana @48 12:45
+Much better. The openers work now.
+
+The headline still sounds like an advert. Can we try something more grounded?
+-- sam > priya + tom @48 13:10 ; short
+Priya, could you offer three alternatives to "Power with purpose"? Dana wants it more grounded.
+-- priya > sam + tom @47 10:30
+Three options:
+
+1. Steady power for a changing coast
+2. The tide, put to work
+3. A year of reliable energy
+
+My vote is the first. It says what they do and where they do it.
+-- sam > dana + marcus @47 11:15 ; short
+Dana, we'd suggest **Steady power for a changing coast**. It keeps the coastal idea and drops the slogan.
+-- dana @46 09:05
+Love it. Let me check it with Helen in Legal before you set it.
+-- helen > sam + dana @45 14:20
+No objection to the headline from Legal. Please keep the word "reliable" out of the cover text, as it could be read as a service commitment.
+-- sam @45 14:42 ; short
+Understood, and thank you for the quick turnaround.
+-- sam > jonas + tom @45 14:50 ; short
+Headline is approved: Steady power for a changing coast. Sentence case, no full stop.
+-- jonas @42 18:12 ; file=Cove_AR26_Route03_v3.pdf
+Version 3 with the new headline and the financial highlights in place.
+-- sam > dana + marcus, helen @41 09:30 ; file=Cove_AR26_Route03_v3.pdf ; short ; receipt
+Dear all,
+
+Version 3 for comment. The headline and the highlights are in. Could you check the capacity chart on page 14 against your own numbers?
+-- marcus @40 16:05 ; high
+The capacity on page 14 is wrong. It says 412 MW and should be **421 MW**. Two digits swapped.
+
+The text on page 15 has it right.
+-- sam > jonas @40 16:18 ; short ; high
+Can you correct page 14 tonight? 421 MW, not 412. I'd like this out before Dana's meeting.
+-- jonas @40 19:40 ; file=Cove_AR26_Route03_v3_FINAL.pdf
+Done. Only page 14 has changed.
+-- sam > dana + marcus, helen @39 08:35 ; file=Cove_AR26_Route03_v3_FINAL.pdf ; short
+Corrected file attached. Page 14 now reads 421 MW. Apologies for the slip.
+-- dana @39 10:10
+Thank you. Please don't call it final yet, the chief executive hasn't seen it.
+-- sam @39 10:22 ; short
+Noted. The next one will simply be version 4.
+-- dana > marcus, helen + sam @34 09:12 ; subject=Fwd: Cove Energy | AR26 | Design route 03 ; fwd
+Marcus, Helen, please review the attached before Thursday's meeting with the chief executive. Sam is copied for questions.
+-- marcus > dana + sam, helen @34 13:47 ; subject=Re: Fwd: Cove Energy | AR26 | Design route 03
+Reviewed. My only point is the caption on page 22, which describes last year's photograph.
+-- helen > dana + sam, marcus @33 11:30 ; subject=Re: Fwd: Cove Energy | AR26 | Design route 03
+Nothing further from Legal.
+-- dana > sam + tom @31 15:18
+The chief executive likes the route. He asked for one change: the turbine photograph on page 22 should show the Gull Sound site and not the old harbour.
+
+Can you source it from our library?
+-- sam > nadia, jonas + tom @31 15:40 ; short
+Nadia, could you pick a Gull Sound picture with people in it? Jonas, please hold page 22 until she has.
+-- nadia > sam, jonas @30 11:05 ; img=gull-sound-option.png
+This one. Morning light, two engineers, no logos on the jackets.
+-- jonas > sam + nadia @28 17:22
+Placed, and it lifts the whole spread. I'll finish the caption and send version 4 once Priya has read the page.
+-- priya > jonas + sam @27 10:14
+Caption for page 22: "Engineers Mara Voss and Ilya Brandt at the Gull Sound site, May 2026."
+
+Both names checked with Cove.
+-- tom > sam @24 09:00
+Reminder that Halden need the cover on the 14th if we want the uncoated stock. Are we on track?
+-- sam > tom @24 09:12 ; short
+We are, as long as version 4 is approved this month.
+-- jonas > sam @20 18:30 ; file=Cove_AR26_Route03_v4.pdf
+Version 4. New picture and caption on page 22, corrected chart on page 14, nothing else touched.
+-- sam > dana, marcus + tom, priya @6 09:45 ; file=Cove_AR26_Route03_v4.pdf ; branded
+Dear Dana, dear Marcus,
+
+Version 4 of design route 03 is attached for approval. Compared with the last file you saw:
+
+- Page 14: capacity chart corrected to 421 MW
+- Page 22: Gull Sound photograph and a new caption
+
+If you're happy, we'll move the whole report to this route on Monday.
+-- dana > sam + marcus, tom @5 10:20 ; re=41
+Sam, **approved**. We're happy with route 03 as shown in version 4. Please go ahead and set the rest of the report.
+
+Thank you all for your patience with us on this one.
+-- marcus > sam + dana @4 09:05 ; re=41 ; flag=2 ; high
+One correction before you go ahead, please. On page 14 the note under the chart still says "as at 31 December 2025". It should be **2026**.
+
+Everything else is fine from my side.
+-- priya > sam @4 09:50 ; re=41 ; confidential ; unread
+Sam, just between us: please don't forward this one.
+
+Dana's team may ask for a fourth route next week, because their new chair prefers photography on the cover. Omar has agreed that we'd charge for it. I'd get the approval in writing before we mention the correction.
+-- tom > sam @3 11:35 ; re=42
+Shall I tell Halden the cover is approved, or wait for the corrected note on page 14?
+-- sam > tom @3 11:48 ; short
+Please wait. I'll confirm once the note is fixed.
+-- jonas > sam @1 16:25 ; unread
+I can turn the page 14 note around in ten minutes. Just say the word, and tell me whether it's version 4 or version 5.
+
+== Cove Energy | AR26 | Materiality matrix
+-- dana > sam + priya @70 10:15 ; file=Cove materiality workshop notes.docx
+Hi Sam,
+
+Notes from the materiality workshop are attached. We ended up with 14 topics. Could your team propose a way to show them without the usual scatter of dots?
+-- priya > sam @69 11:30
+Fourteen dots will be unreadable on half a page. I'd group them into three bands and list them in order.
+-- sam > dana + priya @69 14:05
+Dana, we'd suggest three bands in place of the matrix:
+
+| Band | Topics | Example |
+| Report in depth | 5 | Grid reliability |
+| Report in brief | 6 | Local hiring |
+| Monitor | 3 | Office waste |
+
+Readers see the ranking at once, and it survives translation.
+-- dana @66 09:22
+I like that. Our auditors will want to see how the ranking was reached, though.
+-- sam @66 10:40 ; short
+We'll add a short method note and put the scores in the appendix.
+-- marcus > sam + dana @62 16:15
+Please move "Supply chain resilience" up to the first band. The board discussed it twice this year.
+-- sam @62 16:30 ; short
+Moved. That makes six topics in the first band.
+-- dana @61 09:10 ; cat=Approved
+Approved. Thank you, this is far clearer than last year.
+
+== Cove Energy | SR26 | Emissions data table
+-- marcus > sam + priya @47 12:10 ; file=Cove SR26 emissions data v2.xlsx
+Scope 1 and 2 figures attached. Scope 3 will follow once the shipping data is in.
+-- priya > marcus + sam @46 10:05
+Marcus, the total for 2025 doesn't equal the sum of the three rows. It's out by 0.4 kt. Rounding, or something else?
+-- marcus > priya + sam @46 13:30
+Rounding. Please add the usual note.
+-- marcus > sam + priya @33 17:20 ; file=Cove SR26 emissions data v3.xlsx
+Version 3 with Scope 3 included:
+
+| kt CO2e | 2026 | 2025 | Change |
+| Scope 1 | 18.2 | 19.6 | -7.1% |
+| Scope 2 | 6.4 | 7.9 | -19.0% |
+| Scope 3 | 142.7 | 139.3 | +2.4% |
+
+Scope 3 went up because the new vessel started work in March.
+-- sam @33 17:45 ; short
+Thank you. We'll explain the increase next to the table and not in a footnote.
+-- helen > sam, marcus @19 10:55
+Please say "decreased by 7.1%" and avoid "cut". The reduction is partly due to a site closing.
+-- sam @19 11:20 ; short ; flag=5
+Agreed. I'll change the wording in both languages.
+
+== Cove Energy | AR26 | Photography library
+-- nadia > sam, jonas @36 10:20
+{cloud}
+
+All the approved photographs are in one place now. The link opens the shared folder, so nobody has to mail 40 MB files around.
+
+Please don't use anything from the folder called Not cleared.
+-- jonas > nadia + sam @36 11:05
+Perfect. I can open it. Can I have edit rights to add the crops?
+-- nadia > jonas + sam @36 11:18
+Done.
+-- sam > dana + nadia @35 09:30 ; short
+Dana, the photography is collected here: [Cove AR26 photography](https://files.northline.example/shared/cove-ar26-photography)
+
+Could someone confirm the model releases for the Gull Sound set?
+
+== Grid and type scale for Cove
+-- jonas > sam, nadia @54 15:10 ; img=grid-sketch.png
+Before I set real pages, here's the grid: 12 columns, 4.5 mm gutters, 13 pt leading.
+
+Type scale: 9.5 / 13 / 18 / 32. Arabic sits one point larger so that the two languages look equal on the page.
+-- nadia @54 16:25
+The Arabic at 10.5 looks right. Have you tested the figures? They're narrower in the Arabic font.
+-- jonas @53 10:40
+Good catch. I'll use the Latin figures in tables for both languages, so the columns line up.
+-- sam @53 11:00 ; short
+Fine with me. Leen prefers that as well.
+-- jonas @52 18:05 ; file=Cove grid specification.pdf
+Specification attached for the archive.

@@ -1,0 +1,124 @@
+# The manual
+
+What Correspo does in detail, how to build it and how to check it. The short version is in the [README](../README.md).
+
+## Run
+
+Install Correspo with its setup program, or unzip the portable copy anywhere and open `Correspo.exe`. A build of your own is in `dist\Correspo-win-x64` or `dist\Correspo-win-arm64`. No administrator rights are needed. The only thing Windows must already have is the Microsoft Edge WebView2 Runtime, which is part of Windows 11.
+
+The first start shows a short introduction and then asks where your mail is:
+
+- **Practice mailbox.** A fictional mail service on this PC with invented people and four months of correspondence. Everything works there, including sending, recall and meetings, and nothing can leave the computer. It stays available whatever else you add.
+- **Microsoft 365, Outlook.com, Gmail, Yahoo, iCloud, Proton Mail or another mail account.** Real mail, reading and sending. [ACCOUNTS.md](ACCOUNTS.md) says what each service wants. Microsoft 365 needs an administrator once: [MICROSOFT-365.md](MICROSOFT-365.md).
+- **Outlook, read-only.** Shows the mailbox of classic Outlook while that is open. This connection has no code that sends, saves, moves or marks anything.
+
+Preferences, Accounts changes the choice at any time and shows the introduction again.
+
+| Start option | Effect |
+|---|---|
+| `--profile <folder>` | Keeps all data in that folder. Use it to try something without touching your normal profile. |
+| `--company-signature <file>` | Adds a company signature: [COMPANY-SIGNATURES.md](COMPANY-SIGNATURES.md). |
+| `mailto:...` | Starts a new message. |
+| `<file>.eml` | Opens a saved message. |
+
+Data lives in `%LOCALAPPDATA%\Correspo`. Closing Correspo and deleting that folder resets everything.
+
+## Good to know
+
+- **Pictures from the internet** load by themselves, except in Junk Email, where Correspo asks first. Preferences, Reading has the switch; with it off, Correspo asks for each email unless you trust the sender. Correspo fetches the pictures itself, without cookies or your identity, but a sender can still see that a picture was loaded.
+- **Read receipts** are sent only when you agree. Preferences, Reading offers three choices: ask each time (the default), always and never.
+- **Saved messages** (`.eml`) open from the More menu, or by dropping them on the window. Outlook's own `.msg` files open in the program Windows uses for them.
+- **Signatures** have a default for each account. Changing From changes the signature with it, unless you picked or edited it yourself.
+- **Several accounts.** From the second one on, real accounts are shown together. The strip at the left shows all of them or one, and the first button of the tool bar hides it. The practice mailbox has two accounts to try this with.
+- **Find in an email:** Ctrl+F. Enter goes on, Shift+Enter goes back. Forward is Ctrl+Shift+F, and Ctrl+Shift+E searches the list on screen.
+- **Storage.** Preferences, Storage shows how much room the copies of your mail take on this PC, clears them with one click, and sets how large and how old they may get by themselves. Mail, drafts, calendar and settings are never cleared.
+- **Leftover pictures.** When somebody deletes a part of an email, Outlook often leaves its pictures behind. Correspo doesn't list them as files. The menu of the email shows them: "Show 3 pictures the text doesn't use".
+- **Suggestions.** Grey words after the caret show how you usually go on. Tab takes them. They are learned on this PC from your sent mail; Preferences, Writing has the switch and "Forget what was learned".
+- **Recall and resend** are in the menu of a sent message. In a Microsoft 365 mailbox Microsoft does the recalling, by its rules: [MICROSOFT-365.md](MICROSOFT-365.md).
+- **Meetings** can carry files, be saved as drafts, and show in the calendar as soon as you send them. Drag the edges of the shaded time in the availability box to make the meeting longer or shorter.
+- **Rules** are a page in Preferences. They belong to the mailbox, so in Microsoft 365 they also work while Correspo is closed. The + beside "Mail folders" makes a folder.
+- **Sending** waits a few seconds, so you can cancel. Closing Correspo while a message is still waiting asks first.
+- **Schedule send** is behind the arrow at the foot of Send. In a Microsoft 365 mailbox Microsoft sends the email at its time, even with this PC switched off. With other accounts Correspo does it, so it has to be open then. The waiting email is in Drafts; right-click it to send it now, change the time, or cancel and edit.
+- **Enter** goes to the next line, and twice leaves an empty one, as in Outlook. Preferences, Writing can leave a small space after every Enter instead.
+- **Colleagues' calendars.** "Add a colleague" under Calendars opens that person's calendar beside yours, with the same hours next to each other. Closing it, or clearing its tick, gives yours the whole width again. An empty place in it starts a meeting with that person.
+- **Folders** can be created, renamed and deleted, and Undo brings a deleted folder back. Emptying Deleted Items or Junk is permanent and asks first.
+- **Subjects** are for correspondence. Invitations, answers to them and cancellations make no subject, and neither does mail without a title. Correspo goes by what an email is, not by its words. Automatic replies, receipts and delivery reports sit with the email they are about.
+- **Two searches.** The field in the title bar searches all mail. "Search" above the messages narrows the list you are looking at; type `from:` for people, or use its filter button.
+- **Dark emails.** In a dark theme emails are shown dark as well, with their pictures unchanged. "Show original colours" in the reader's More menu shows one email in its own colours, and Preferences, Reading turns this off for good. Printing, saving, replying and forwarding always use the original colours.
+- **Showing a file in its folder** opens Foldera when it is on this PC, and File Explorer when it isn't. If Foldera runs as administrator, Windows keeps Correspo away from it. Correspo then says so and uses Windows' own windows. Close Foldera and open it normally to put that right.
+- **Files of earlier emails.** When an answer quotes older emails, their files stand under each quoted Subject line. Double-click to open one, drag it to a folder or another program, or press its arrow for the menu. They come from the original email in your mailbox; if that email isn't there, nothing is shown.
+- **Company signatures** are one file from your company. Your details come from its directory, the address in From decides which one is used, and shared addresses never show a person.
+- **Subjects with the same name** but different people stand under one row. Its arrow opens it.
+- **If something goes wrong,** Preferences, About, "Copy details for a problem report" gathers versions and errors, without mail, names or addresses.
+- **Your Outlook signature** is never copied by itself. If you want it as a backup: Preferences, Signatures, "Import…" opens in Outlook's own signature folder.
+- **Attaching and saving** open Foldera's Quick Picker when Foldera is running and its Quick Picker is switched on (in Foldera's own settings). To attach, choose a file and press "Use file". To save, go to a folder or select one; the bottom row shows the file name and that folder, and Save puts it there. Otherwise Windows' own window opens.
+- **Undo.** Ctrl+Z works in every field, To, Cc and Bcc included.
+- **Subjects** can be sorted by latest mail, by activity (most messages first) or from A to Z. Click the button beside "Subjects", or right-click it to choose.
+- **Writing.** Send, the addresses, the subject, the text tools and the page are one surface. Tools that don't fit a narrow window move into More.
+- **The Alt key does nothing** in Correspo. Alt+F4, Alt+Tab and AltGr letters still work, because those belong to Windows and to the keyboard.
+- **Back and Forward buttons** are off. Preferences, Appearance brings them back; the mouse's own back and forward buttons work either way.
+- **The open email in the list** has an outline or is filled with the accent colour: Preferences, Appearance.
+- **New mail** shows in the corner while you work in another program, with the first words of its text and a flag to press.
+- **Sender circles** show a picture when the mailbox supplies one, and initials otherwise. The read-only Outlook connection supplies none yet.
+- **Updates.** A copy that was installed with the setup program looks for a newer version at its start and once a day: Preferences, About has the switch. The Microsoft Store updates its own copies, and a portable copy is replaced by hand.
+- **Automatic replies** are a page in Preferences. Type in "Search settings" (F3) to find any setting.
+
+## Build
+
+```powershell
+.\Build.ps1                      # ARM64 and x64
+.\Build.ps1 -Architecture arm64  # one of them
+.\Build.ps1 -Zip                 # also makes archives with their SHA-256
+.\Build.ps1 -Wait                # if Correspo is open, the new version takes its place once you close it
+.\Build.ps1 -Installer           # also makes the setup program and the update files: RELEASING.md
+```
+
+Every build writes over the files in the one folder and never takes `Correspo.exe` away. So you can pin it to the taskbar once, and the pin stays through all later builds.
+
+The scripts use the .NET SDK in `.tools\dotnet`, or an installed .NET 10 SDK when that folder is missing. `.tools` isn't part of the source on GitHub.
+
+## Check
+
+```powershell
+.\Verify.ps1                     # everything
+.\Verify.ps1 -Area "Core loop"   # one area
+.\Smoke.ps1                      # the finished package, on clean profiles
+.\SmokeStore.ps1                 # the package for the Store: installs it, tries it and removes it. Needs Developer Mode in Windows
+.\SmokeUpdate.ps1                # installing, updating and removing, with a test version under another name
+.\SmokeFoldera.ps1               # opening, choosing and saving with the real Foldera, if it is on this PC
+```
+
+`Verify.ps1` builds once, runs independent areas side by side on disposable profiles and measures speed alone at the end. It fails when a check fails, when an area hangs, when an area doesn't run, and when an area runs fewer checks than it should.
+
+The checks open real windows, but on a hidden desktop of their own, so nothing appears on your screen and you can keep working. A handful of checks need the real screen or the Windows clipboard and report "untested" there. Run those for a few seconds with the windows visible:
+
+```powershell
+.\Verify.ps1 -Visible -Area "Reader on screen","Editor surface","Dragging by hand","Frames on screen"
+```
+
+`Smoke.ps1` works the same way and takes `-Visible` too.
+
+Run the checks with ordinary rights. In a program that runs as administrator, Windows starts the part that draws emails outside the hidden desktop, and the checks stop with "The message display could not start". Either open PowerShell normally or add `-Visible`.
+
+Results are in `evidence\RESULTS.md`, `evidence\suite.txt` and `evidence\screens`.
+
+## See what is slow
+
+Correspo writes how long the start and each opened email took to `%LOCALAPPDATA%\Correspo\timings.log`: milliseconds, sizes and where the text came from, and no word of any mail. `asked text … sign-in … answer … rest` tells whether the time went to the queue, the sign-in, Microsoft or the line.
+
+If Correspo ever closes by itself, the next start writes down in `problems.log`, in the same folder, which of its own functions were running at that moment. It holds no word of any mail either.
+
+## Go back to an earlier version
+
+Each build updates the one app folder under `dist` in place. The package of the version before it is kept as a zip under `dist\previous`: close Correspo, unzip it anywhere and start its `Correspo.exe`. Settings and drafts are shared between versions. If an older version can't read a newer local index, it rebuilds the index from the mailbox.
+
+## More
+
+- [ARCHITECTURE.md](ARCHITECTURE.md): modules and the rules that hold everywhere.
+- [SENDING.md](SENDING.md): the safety review of sending.
+- [ACCOUNTS.md](ACCOUNTS.md): signing in to each kind of mailbox, and what differs between them.
+- [MICROSOFT-365.md](MICROSOFT-365.md): registering Correspo with Microsoft, its permissions, and what a real mailbox still has to show.
+- [COMPANY-SIGNATURES.md](COMPANY-SIGNATURES.md): the file, the promises and the checks before clients see one.
+- [PRIVACY.md](PRIVACY.md): the privacy policy. `site` holds the same text and a home page for a website.
+- [RELEASING.md](RELEASING.md): the installer and the updates. `BuildStore.ps1` makes the package for the Microsoft Store.
+- [THIRD-PARTY-NOTICES.txt](../THIRD-PARTY-NOTICES.txt): licences of the libraries it contains.

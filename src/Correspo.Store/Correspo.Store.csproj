@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Correspo</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Correspo.Model\Correspo.Model.csproj" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <!-- Pinned above the bundle's default, which predates two FTS5 heap overflow fixes in 3.54.0. -->
+    <PackageReference Include="SQLite" Version="3.55.0" />
+    <InternalsVisibleTo Include="Correspo.Verify" />
+  </ItemGroup>
+</Project>

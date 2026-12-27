@@ -1,0 +1,281 @@
+== Weekly status
+-- tom > team @66 08:30
+Good morning all,
+
+This week:
+
+- Cove: version 1 of route 03 goes out on Monday
+- Harbour: timeline agreed
+- Solaria: case study in draft
+- Tarn: waiting for the regulator
+
+Anything missing?
+-- omar > team @66 08:52
+Meridian. Always mention Meridian.
+-- tom > team @52 08:35
+This week:
+
+- Cove: comments on version 1 are in
+- Meridian: the first Arabic review starts next week
+- Harbour: the chair's statement arrives on Friday
+
+Priya is out on Wednesday.
+-- tom > team @38 08:28
+This week:
+
+1. Meridian Arabic, version 2 due on Wednesday
+2. Cove version 3 with the client
+3. Solaria images chosen
+
+Paper is held at Halden until next month.
+-- nadia > tom + sam @38 09:05
+Could we add picture deadlines to this list? I hear about them last.
+-- tom > nadia + sam @38 09:20
+Fair point. From next week.
+-- tom > team @17 08:31
+This week:
+
+- Cove: route 03, version 4 in preparation
+  - Picture deadline: today
+- Meridian: financial statements, auditor comments
+- Tarn: cover chosen
+  - Picture deadline: none
+- Quayside Arts: new request in the reports mailbox
+-- omar > team @17 09:10
+Good month so far. Thank you, everyone.
+-- tom > team @3 08:33
+This week:
+
+- Cove: approval of version 4 is coming in
+- Meridian: clean Arabic pages for the audit committee
+- Harbour and Solaria: final sign-off
+-- priya > tom + sam @3 09:00
+I'm at the dentist on Thursday morning. Back at eleven.
+
+== Holiday cover
+-- priya > sam, tom @41 13:10
+I'd like to take the last week of next month off. Is anything in the way?
+-- tom > priya + sam @41 13:40
+Meridian proof 3, but Leen and I can manage that.
+-- sam > priya, tom @41 14:00 ; short
+Enjoy it. I'll cover the Cove texts.
+-- priya > sam, tom @41 14:05
+You're both very kind. I'll leave notes that a stranger could follow.
+
+== Invoice 2026-118
+-- leen > sam @23 17:05 ; file=Invoice 2026-118.pdf
+Hello Sam,
+
+The invoice for November is attached: 41,300 words of translation and 12 hours of review.
+-- sam > leen @22 10:35 ; short
+Thank you, Leen. All correct. It's with accounts and will be paid on the 1st.
+-- leen > sam @22 10:50 ; folder=Admin
+Wonderful, thank you.
+
+== Per cent or %?
+-- tom > priya, sam @60 11:15
+Harbour writes "per cent" and Cove writes "%". Do we have a house rule?
+-- priya > tom, sam @60 11:40
+In running text "per cent", in tables and charts "%". Unless the client has a style guide, in which case the client wins.
+-- sam > priya, tom + leen @60 12:05 ; short
+And in Arabic, Leen?
+-- leen > sam, priya + tom @60 13:20
+في النص "في المئة"، وفي الجداول الرمز %. The same rule, in fact.
+-- priya > leen, sam + tom @60 13:30
+I'll put it in the style guide.
+
+== Proofreading queue
+-- priya > sam, tom @31 09:20 ; file=Proofreading queue.xlsx
+I've started a list, because three people asked me today which file comes first. It's sorted by print date and not by who shouts loudest.
+-- tom > priya, sam @31 09:45
+Can the list shout too?
+-- priya > tom, sam @31 09:50
+Only in bold.
+-- sam > priya, tom @31 10:10 ; short
+Very useful. Please add the Meridian audit committee pages at the top.
+
+== New proposal template
+-- nadia > omar, sam @68 15:20 ; file=Proposal template v1.docx
+First version of the new proposal template. Shorter, with the price on page 2 and not on page 19.
+-- omar > nadia, sam @67 08:40
+I like it. Is page 2 brave, or just early?
+-- sam > nadia, omar @67 09:15
+Early is kind. They all turn to the price first anyway. Could the team page show what people do, and not where they studied?
+-- nadia > sam, omar @65 14:30 ; file=Proposal template v2.docx
+Done, and the photographs are smaller. Nobody complained about that.
+
+== Contract renewal 2027
+-- omar > sam @14 18:20 ; confidential ; high ; file=Northline contracts overview 2027.xlsx
+Sam, for your eyes only. The overview of client contracts for 2027 is attached. Two of them aren't safe yet. Let's talk before the end of the week, not by email.
+-- sam > omar @13 08:15 ; short ; confidential
+Read, and kept to myself. Does Thursday at four suit you?
+-- omar > sam @13 08:22 ; confidential
+Thursday at four.
+
+== Congratulations
+-- elif > sam @26 12:05 ; personal
+Sam, I just saw that last year's Harbour report won silver at the Gulf Report Awards. Congratulations to you and your team!
+-- sam > elif @26 12:30 ; short
+Congratulations to you too. The tugboat did it.
+-- omar > team @26 13:00
+Silver! Cake at four in the kitchen.
+
+== Quick question
+-- jonas > sam @32 10:15
+Quick question: is there a maximum number of colours for the Tarn charts?
+-- sam > jonas @32 10:25 ; short
+Four, plus grey. They print a lot in black and white.
+-- jonas > sam @31 16:40 ; subject=Tarn charts: palette with four colours ; file=Tarn palette.pdf
+Changed the subject so that we can find this again. Palette attached, tested in greyscale.
+
+== (blank)
+-- omar > sam @19 13:12
+Call me when you have a minute, please. Nothing bad.
+
+== (blank)
+-- ben > sam @16 07:50 ; file=IMG_4471.png
+Sent from my phone. That's the crane I meant.
+
+== (blank)
+-- nadia > sam @5 17:35 ; unread
+Forgot the subject and nearly forgot the message: the Cove pictures are cleared until the end of 2028.
+
+== Original sign-off from the board
+-- helen > dana @49 10:00
+Dana, the board approved the themes for the 2026 report on Monday, without conditions. Please keep this message for the file.
+-- dana > sam @48 16:20 ; subject=FW: Original sign-off from the board ; attach=1 ; noquote ; fwd
+Sam, for your records. The original message is attached, so that the date and the sender stay intact.
+-- sam > dana @48 16:45 ; short
+Filed. Thank you.
+
+== Old address for Marcus
+-- sam > oldmarcus @29 11:20 ; short
+Marcus, a short test of your new address before I send the large file.
+
+== Planned maintenance on Saturday
+-- helpdesk > team @20 14:00
+The file server will be unavailable on Saturday from 08:00 to 12:00. Please close your documents on Friday evening.
+
+Mail isn't affected.
+-- helpdesk > team @18 12:10 ; folder=Admin
+Maintenance finished at 10:40. Everything is running again.
+
+== Your booking SKY-48213
+-- skylark > sam @28 19:25 ; folder=Admin ; file=Booking SKY-48213.pdf
+Thank you for booking with Skylark.
+
+| Leg | Date | Time |
+| Dubai – London | 14 January | 07:45 |
+| London – Dubai | 17 January | 21:10 |
+
+Seat 14A, one bag included.
+
+== ReportCraft Weekly | Issue 41
+-- digest > sam @34 06:00 ; kind=newsletter
+**Reports people actually read**
+
+We asked 200 investors how long they spend with an annual report. The median answer was eleven minutes. Here's what they look at in that time.
+
+1. The five-year summary
+2. The chair's statement
+3. Whatever is on page 14
+
+[Read the full survey](https://www.reportcraft.example/issues/41)
+
+== ReportCraft Weekly | Issue 42
+-- digest > sam @27 06:00 ; kind=newsletter
+**Tables without tears**
+
+Merged headings, negative numbers and the eternal question of brackets. A designer and an auditor sit down at the same table.
+
+[Read the interview](https://www.reportcraft.example/issues/42)
+
+== ReportCraft Weekly | Issue 43
+-- digest > sam @20 06:00 ; kind=newsletter
+**Two scripts, one page**
+
+How to set Arabic and English side by side without either looking like a guest. With twelve examples from the Gulf.
+
+[See the examples](https://www.reportcraft.example/issues/43)
+
+== ReportCraft Weekly | Issue 44
+-- digest > sam @6 06:00 ; kind=newsletter ; unread
+**The price of one more round**
+
+What late changes cost, page by page. Plus a template for a polite text freeze.
+
+[Read more](https://www.reportcraft.example/issues/44)
+
+== Type Notes: figures that line up
+-- typenotes > sam @12 07:30 ; kind=newsletter
+Old-style figures are charming in running text and a nuisance in a balance sheet. This month we compare tabular figures in nine typefaces, four of them Arabic.
+
+[Open the comparison](https://www.typenotes.example/tabular)
+
+== You've been selected for a prize
+-- lucky > sam @15 03:12 ; junk ; high
+Dear customer,
+
+Your address was drawn from 40,000 entries. Confirm your details within 24 hours to receive your prize.
+
+[Confirm now](https://claim.lucky-draw.invalid/confirm?id=88121)
+
+== Toner at half price!!!
+-- cheapink > sam @8 04:40 ; junk ; unread
+All cartridges -50%, today only. Reply STOP to receive more offers.
+
+== RE: RE: Your unpaid parcel
+-- lucky > sam @3 02:05 ; junk ; unread
+Your parcel is waiting. A small fee is due before delivery.
+
+[Pay the fee](https://parcel.lucky-draw.invalid/pay)
+
+== Lunch on Thursday?
+-- tom > team @45 10:40 ; deleted
+The new place on the corner has opened. Who's in?
+-- nadia > tom + sam @45 10:44 ; deleted
+Me.
+-- sam > tom, nadia @45 11:02 ; short ; deleted
+Me too. A table for four at 12:30?
+
+== Oak & Quill | Autumn catalogue
+-- bea > sam2 @51 11:30 ; file=Oak and Quill catalogue text.docx
+Hello Sam,
+
+Would you have time to edit our autumn catalogue? It's 24 books, about 90 words each. There's no hurry, but we'd love to have it before the fair.
+-- sam2 > bea @51 20:15
+Hello Bea,
+
+With pleasure. I do this kind of work in the evenings, so please allow two weeks.
+-- bea > sam2 @50 09:10
+Two weeks is perfect.
+-- sam2 > bea @39 21:05 ; file=Oak and Quill catalogue text edited.docx
+All 24 texts edited. I've left two questions in the margin about the poetry titles.
+-- bea > sam2 + otis @38 10:20
+These are lovely. Otis answers both questions: yes, and no.
+-- otis > bea, sam2 @38 11:45
+To be precise: yes to the hyphen, no to the exclamation mark.
+
+== Oak & Quill | Invoice query
+-- sam2 > otis @30 19:40 ; file=Invoice H-0032.pdf
+Hello Otis,
+
+My invoice for the catalogue is attached.
+-- otis > sam2 + bea @29 08:55
+Received. Could you add our order number, OQ-771? Then it goes straight through.
+-- sam2 > otis + bea @29 20:10 ; file=Invoice H-0032 with order number.pdf
+Added.
+
+== Workshop handout
+-- otis > sam2 @4 15:30 ; unread ; file=Workshop handout draft.docx
+Hello Sam, we're running an evening workshop for self-publishers. Would you look over the handout, and perhaps say a few words about indexes?
+
+== دعوة إلى ورشة الترجمة المالية
+-- leen > sam2, sam @9 12:15
+مساء الخير سام،
+
+أنظّم ورشة قصيرة عن ترجمة التقارير المالية في 20 يناير، عبر الإنترنت، من الساعة 17:00 إلى 18:30. هل تود المشاركة بكلمة قصيرة عن العمل مع المصممين؟
+-- sam > leen @9 13:05 ; short
+بكل سرور. عشر دقائق عن الجداول والأرقام، مع أمثلة من الصفحات التي عملنا عليها معًا.
+-- leen > sam @9 13:20
+ممتاز، هذا ما كنت أتمناه.

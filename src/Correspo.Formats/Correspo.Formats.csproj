@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Correspo.Formats</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <InternalsVisibleTo Include="Correspo.Verify" />
+    <ProjectReference Include="..\Correspo.Model\Correspo.Model.csproj" />
+    <PackageReference Include="MimeKit.Core" Version="5.1.1" />
+    <PackageReference Include="HtmlSanitizer" Version="11.0.90" />
+    <PackageReference Include="AngleSharp" Version="1.11.3" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <RootNamespace>Correspo.Imap</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Correspo.Model\Correspo.Model.csproj" />
+    <ProjectReference Include="..\Correspo.Formats\Correspo.Formats.csproj" />
+    <!-- Same version as MimeKit.Core in Correspo.Formats. MailKit 5.1.1 is built on it. -->
+    <PackageReference Include="MailKit" Version="5.1.1" />
+    <InternalsVisibleTo Include="Correspo.Verify" />
+  </ItemGroup>
+</Project>
