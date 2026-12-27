@@ -34,6 +34,8 @@ function Test-Fact([string]$Id,[bool]$Ok,[string]$Detail=''){ $results.Add([pscu
 function Wait-For([scriptblock]$What,[string]$Name,[double]$Seconds=20){ $end=[DateTime]::UtcNow.AddSeconds($Seconds); while([DateTime]::UtcNow -lt $end){ try { $v=& $What } catch { $v=$null }; if($v){ return $v }; Start-Sleep -Milliseconds 80 }; throw "Timed out waiting for $Name" }
 function Get-ById($Root,[string]$Id){ $Root.FindFirst($Under,(New-Object Windows.Automation.PropertyCondition($A::AutomationIdProperty,$Id))) }
 function Invoke-Element($Element){ $Element.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+# On a busy PC a button may not be drawn yet, or be drawn anew in the very moment it is pressed. A button that never comes or never answers still fails.
+function Push-Button($Root,[string]$Id,[scriptblock]$Where){ if(!$Where){ $Where={ Get-ById $Root $Id } }; $end=[DateTime]::UtcNow.AddSeconds(20); while($true){ $b=Wait-For $Where "the button $Id"; try { Invoke-Element $b; return } catch { if([DateTime]::UtcNow -gt $end){ throw }; Start-Sleep -Milliseconds 250 } } }
 function Get-Installed{ @(Get-Process Correspo -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$place\",[StringComparison]::OrdinalIgnoreCase) }) }
 function Get-Release{ ([xml](Get-Content -LiteralPath "$place\current\sq.version" -Raw)).package.metadata.version }
 function Get-Windows([int]$Process){ $A::RootElement.FindAll([Windows.Automation.TreeScope]::Children,(New-Object Windows.Automation.PropertyCondition($A::ProcessIdProperty,$Process))) }
@@ -43,17 +45,17 @@ function Get-Main([int]$Process){ foreach($w in Get-Windows $Process){ if((Get-B
 function Open-Correspo([switch]$Already,[string[]]$With=@()){
     if(!$Already){ Start-Process -FilePath "$place\current\Correspo.exe" -ArgumentList (@('--profile',"`"$mail`"")+$With) | Out-Null }
     $w=Wait-For { $p=Get-Installed; if($p.Count -eq 1){ Get-Main $p[0].Id } } 'Correspo to open' 60
-    if(Get-ById $w 'Welcome.Skip'){ Invoke-Element (Get-ById $w 'Welcome.Skip'); Invoke-Element (Wait-For { Get-ById $w 'SignIn.Practice' } 'the choice of a mailbox') }
+    if(Get-ById $w 'Welcome.Skip'){ Push-Button $w 'Welcome.Skip'; Push-Button $w 'SignIn.Practice' }
     [void](Wait-For { $s=Get-ById $w 'Reader.ReplyAll'; if(!$s){ $s=Get-ById $w 'Compose.Send' }; $s -and !$s.Current.IsOffscreen } 'the mailbox' 40); $w
 }
 function Close-Correspo($Window){ $p=Get-Installed; $Window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close(); foreach($one in $p){ [void]$one.WaitForExit(20000) } }
 function Open-About($Window){
-    Invoke-Element (Get-ById $Window 'Command.Settings'); $process=(Get-Installed)[0].Id
-    $link=Wait-For { foreach($w in Get-Windows $process){ if($l=Get-ById $w 'Page.About'){ return $l } }; Get-ById $Window 'Page.About' } 'the preferences'; Invoke-Element $link
+    Push-Button $Window 'Command.Settings'; $process=(Get-Installed)[0].Id
+    Push-Button $Window 'Page.About' { foreach($w in Get-Windows $process){ if($l=Get-ById $w 'Page.About'){ return $l } }; Get-ById $Window 'Page.About' }
     $script:sheet=Wait-For { foreach($w in @(Get-Windows $process)+$Window){ if(Get-ById $w 'About.Updates'){ return $w } } } 'the page About'
 }
 function Get-Said{ (Get-ById $script:sheet 'About.Updates').Current.Name }
-function Find-Update([string]$Expected,[double]$Seconds=60){ Invoke-Element (Get-ById $script:sheet 'About.Check'); try { [void](Wait-For { (Get-Said) -like $Expected } $Expected $Seconds) } catch { }; Get-Said }
+function Find-Update([string]$Expected,[double]$Seconds=60){ Push-Button $script:sheet 'About.Check'; try { [void](Wait-For { (Get-Said) -like $Expected } $Expected $Seconds) } catch { }; Get-Said }
 function Add-Release([string]$Version){ Copy-Item -Path "$packs\$Version\*" -Destination $feed -Force }
 # What Windows keeps about programs, by name only, to compare before and after.
 function Get-Traces{
@@ -103,9 +105,9 @@ try {
     $w=Open-Correspo; Open-About $w
     Test-Fact 'the installed copy knows that it can update itself' ([bool](Get-ById $sheet 'About.Check')) (Get-Said)
     Test-Fact 'it finds that it is up to date' ((Find-Update 'Correspo is up to date*') -like 'Correspo is up to date*') (Get-Said)
-    Invoke-Element (Get-ById $w 'Command.New'); $box=Wait-For { $s=Get-ById $w 'Compose.Subject'; if($s -and !$s.Current.IsOffscreen){ $s } } 'a new message'; $mark="Before the update $(Get-Random -Maximum 99999)"; $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($mark)
+    Push-Button $w 'Command.New'; $box=Wait-For { $s=Get-ById $w 'Compose.Subject'; if($s -and !$s.Current.IsOffscreen){ $s } } 'a new message'; $mark="Before the update $(Get-Random -Maximum 99999)"; $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($mark)
     Add-Release '9.1.0'; $clock.Restart(); Test-Fact 'it finds a newer version and fetches it' ((Find-Update '*9.1.0 is ready*') -like '*9.1.0 is ready*') "$(Get-Said) $($clock.ElapsedMilliseconds) ms"
-    $first=Get-Installed; $clock.Restart(); Invoke-Element (Get-ById $sheet 'About.Restart'); $gone=$first[0].WaitForExit(20000)
+    $first=Get-Installed; $clock.Restart(); Push-Button $sheet 'About.Restart'; $gone=$first[0].WaitForExit(20000)
     $w=Open-Correspo -Already; Test-Fact 'Restart now closes it and opens the newer version' ($gone -and (Get-Release) -eq '9.1.0' -and (Get-Content "$place\current\release.txt") -eq '9.1.0') "$(Get-Release), $($clock.ElapsedMilliseconds) ms"
     Test-Fact 'with the same data and the draft that was being written' ([bool](Wait-For { $w.FindFirst($Under,(New-Object Windows.Automation.PropertyCondition($A::NameProperty,$mark))) } 'the draft'))
     Test-Fact 'the list of programs shows the new version' ((Get-ItemProperty $key).DisplayVersion -eq '9.1.0') (Get-ItemProperty $key).DisplayVersion
