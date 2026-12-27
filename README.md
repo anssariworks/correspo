@@ -33,7 +33,7 @@ Every subject is also a folder from the moment its first email lands. The replie
 <td width="50%" valign="top">
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/searches-dark.png"><img src="docs/images/searches-light.png" width="100%" alt="Four search fields: all mail, the subjects, the list, and the open email with 1 of 2 matches."></picture>
 <h3>A search bar in every pane</h3>
-One for all your mail. One for the subjects, one for the list, one inside the email you have open. The settings have one too, because nobody should have to read settings.
+One for all your mail. One for the subjects, one for the list, one inside the email you have open. The settings have one too, because nobody should have to read through the settings.
 </td>
 </tr>
 <tr>
