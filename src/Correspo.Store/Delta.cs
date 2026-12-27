@@ -18,7 +18,8 @@ internal sealed class Delta
 
     public void Add(MessageKey key) { if (Removed.Remove(key)) Updated.Add(key); else Added.Add(key); }
     public void Update(MessageKey key) { if (!Added.Contains(key)) Updated.Add(key); }
-    public void Remove(MessageKey key) { Updated.Remove(key); if (!Added.Remove(key)) Removed.Add(key); }
+    /// <summary>Also told of what came and went before anybody heard of it. Somebody may know that message from the mail service itself.</summary>
+    public void Remove(MessageKey key) { Updated.Remove(key); Added.Remove(key); Removed.Add(key); }
 
     public void Merge(MailboxChange change)
     {

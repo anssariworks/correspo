@@ -13,6 +13,7 @@ public static class Icons
     public const string Link = "\uE71B", Signature = "\uEDC6", OpenWindow = "\uE8A7", Table = "\uE80A", Picture = "\uE91B", Bold = "\uE8DD", Italic = "\uE8DB", Underline = "\uE8DC", Highlight = "\uE7E6", FontGrow = "\uE8E8", FontShrink = "\uE8E7", Bullets = "\uE8FD", Eraser = "\uE75C", AlignLeft = "\uE8E4", AlignCentre = "\uE8E3", AlignRight = "\uE8E2";
     public const string Calendar = "\uE787", Edit = "\uE70F", Copy = "\uE8C8", Delete = "\uE74D", Play = "\uE768", Video = "\uE714", Repeat = "\uE8EE", Globe = "\uE909", Warning = "\uE7BA", Bell = "\uEA8F", Person = "\uE716", AddPerson = "\uE8FA";
     public const string Attach = "\uE723", Important = "\uE8C9", Paste = "\uE77F", Cut = "\uE8C6", Redo = "\uE7A6", Strike = "\uEDE0", Quote = "\uE9B1", Painter = "\uE771";
+    public const string Save = "\uE74E", Print = "\uE749", Info = "\uE946", Day = "\uE8BF", ToToday = "\uE8D1", Week = "\uE8C0", Pin = "\uE718", Unpin = "\uE77A", NewFolder = "\uE8F4", Rename = "\uE8AC", Hide = "\uED1A", Eye = "\uE890", Question = "\uE9CE", Page = "\uE7C3", All = "\uE8B3", Zoom = "\uE71E", Book = "\uE82D", Away = "\uE8F2";
     /// <summary>Mail folders with a meaning of their own. The inbox is the closed envelope beside Unread's open one, junk the sign for "no", and the outbox an envelope on its way out.</summary>
     public const string Inbox = Mail, Junk = "\uE733", Outbox = "\uE89C";
 }
@@ -45,6 +46,8 @@ public static class MailIcons
         var cross = Stroke(plus, brush, 2); cross.StrokeStartLineCap = cross.StrokeEndLineCap = PenLineCap.Flat; cross.SnapsToDevicePixels = true;
         return Sized(size, Stroke(envelope, brush, 1.4), cross);
     }
+    /// <summary>A window with tabs in it.</summary>
+    public static FrameworkElement Tab(double size = 16, string brush = "Ink") => Sized(size, Stroke("M4.7,3.5 H15.3 C16.5,3.5 17.5,4.5 17.5,5.7 V14.3 C17.5,15.5 16.5,16.5 15.3,16.5 H4.7 C3.5,16.5 2.5,15.5 2.5,14.3 V5.7 C2.5,4.5 3.5,3.5 4.7,3.5 Z M10,3.5 V8 M10,8 H17.5", brush, 1.4));
     /// <summary>A sheet of the calendar with the same plus.</summary>
     public static FrameworkElement NewEvent(double size = 20, string brush = "Ink")
     {

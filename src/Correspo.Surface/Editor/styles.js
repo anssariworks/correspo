@@ -12,6 +12,13 @@ function wordAt() {
   for (const m of node.data.matchAll(/[\p{L}\p{M}\p{N}'’_-]+/gu)) if (m.index <= at && m.index + m[0].length >= at) return { node, from: m.index, to: m.index + m[0].length };
   return null;
 }
+/** The word at the caret, or the selection when it is one word. */
+export function oneWord() {
+  const r = range(), word = wordAt();
+  if (!word || !r.collapsed && !(r.endContainer === word.node && r.endOffset <= word.to && r.startOffset >= word.from)) return null;
+  const text = word.node.data.slice(word.from, word.to), at = /^['’_-]*/.exec(text)[0].length, own = text.slice(at).replace(/['’_-]+$/, '');
+  return own ? { node: word.node, from: word.from + at, to: word.from + at + own.length, text: own } : null;
+}
 /** Selects the word the caret is in. False when it is in none. */
 export function selectWord() {
   const word = wordAt();

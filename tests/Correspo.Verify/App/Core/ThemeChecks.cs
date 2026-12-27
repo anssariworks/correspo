@@ -29,17 +29,17 @@ sealed class ThemeChecks : IChecks
         foreach (var (theme, hex) in Palette.Bases.Append(new("green of one's own", "#12302A")))
         {
             var c = Palette.ColorsFor("Cobalt", null, UI.ColorOf(hex).Color); double least = new[] { "Ink", "Sub", "Accent" }.Min(t => Palette.Ratio(c[t], c["Menu"]));
-            suite.Check(least >= 4.4, $"on {theme} everything in a menu can be read", least.ToString("0.00"));
+            suite.Check(least >= 4.4, $"on {theme} everything in a menu can be read", string.Join(", ", new[] { "Ink", "Sub", "Accent" }.Select(t => $"{t} {Palette.Ratio(c[t], c["Menu"]):0.00}")) + $"; menu on page {Palette.Ratio(c["Menu"], c["Paper"]):0.00}");
         }
 
         // ---- What opens over the page
         await using var w = await World.OpenAsync(suite, "theme"); var main = w.Main;
         foreach (var (name, theme, custom) in new[] { ("green", "Custom", "#12302A"), ("coal", "Coal", "#050403"), ("sand", "Sand", "") })
         {
-            w.Desk.Pref.Theme = theme; if (custom.Length > 0) w.Desk.Pref.CustomMain = custom; w.Desk.Pref.Palette = "Cobalt"; w.Desk.Restyle(); await World.SettleAsync(250); Color ground = Palette.Of("Menu"), line = Palette.Of("MenuLine");
+            w.Desk.Pref.Theme = theme; if (custom.Length > 0) w.Desk.Pref.CustomMain = custom; w.Desk.Pref.Palette = "Cobalt"; w.Desk.Restyle(); await World.SettleAsync(250); Color ground = Palette.Of("Menu");
             var more = new MenuItem { Header = "Second level" }; more.Items.Add(UI.Option("Inside", () => { })); more.Items.Add(UI.Option("Also inside", () => { }, "Ctrl+I", check: true));
             var menu = UI.Pop(main.List, [UI.Option("Reply", () => { }, "Ctrl+R"), UI.Option("Not now", () => { }, enabled: false), new Separator(), more, UI.Option("Delete", () => { }, "Delete").Red()], PlacementMode.Center); await World.SettleAsync(200);
-            var frame = World.All<Border>(menu).First(); suite.Check(Fill(frame.Background) == ground && Fill(frame.BorderBrush) == line, $"{name}: a menu has the theme's colour", $"{Fill(frame.Background)}, not {ground}");
+            var frame = World.All<Border>(menu).First(); suite.Check(Fill(frame.Background) == ground && (frame.BorderThickness == default || Fill(frame.BorderBrush) == ground), $"{name}: a menu has the theme's colour, and no outline", $"{Fill(frame.Background)} inside {Fill(frame.BorderBrush)}, not {ground}");
             suite.Check(World.All<TextBlock>(menu).Where(t => t.IsVisible && t.Text is "Reply" or "Second level").All(t => Fill(t.Foreground) == Palette.Of("Ink")), $"{name}: with its text colour");
             more.IsSubmenuOpen = true; await World.SettleAsync(250); var second = more.Template.FindName("SubmenuBorder", more) as Border; suite.Check(second != null && Fill(second.Background) == ground, $"{name}: and so has its second level", $"{Fill(second?.Background)}");
             Save(frame, Path.Combine(suite.Evidence, $"menu-{name}.png")); if (second != null) Save(second, Path.Combine(suite.Evidence, $"menu-{name}-second.png")); menu.IsOpen = false; await World.SettleAsync(80);

@@ -68,6 +68,34 @@ public sealed class ReplyPlanner(IMailbox mailbox, IDraftStore drafts, IMessageF
         };
     }
 
+    /// <summary>A draft that lies in the mailbox, as one that can be written on here. It is read afresh, because what this PC keeps of it may be older.</summary>
+    /// <param name="before">The same draft as this PC had it. What the mailbox doesn't keep is taken from there.</param>
+    internal async Task<Draft> ContinueAsync(MessageHeader source, Account account, Draft? before, CancellationToken cancel)
+    {
+        var raw = await mailbox.Provider.ContentAsync(source.Key, cancel).ConfigureAwait(false); var content = formats.Read(source.Key, raw) with { Key = source.Key };
+        string body = formats.EditableHtml(content); var identity = account.Identities.FirstOrDefault(i => i.Address.Same(source.From.Address)) ?? DefaultIdentity(account);
+        var (files, _) = await CarryAsync(ComposeMode.Resend, source.Key, content, body, cancel, async id => formats.Attachment(raw, id) ?? await mailbox.Provider.AttachmentAsync(source.Key, id, cancel).ConfigureAwait(false)).ConfigureAwait(false);
+        var people = new People();
+        foreach (var (role, given) in new[] { (people.To, source.To), (people.Cc, source.Cc), (people.Bcc, source.Bcc) }) people.Add(role, given, _ => false);
+        static string Both(string? mine, string theirs) => string.Join("; ", new[] { mine ?? "", theirs }.Where(t => t.Trim().Length > 0).Distinct());
+        // Another program may drop the name of the signature and keep the class. Without either, nobody can take the signature out again when the sender changes, so its writer has to know.
+        if (SignatureIn(body) == null && before?.SignatureId is { } mine) body = System.Text.RegularExpressions.Regex.Replace(body, "<div(?=[^>]*\\sclass=\"[^\"]*correspo-signature)", $"<div data-signature=\"{WebUtility.HtmlEncode(mine).Replace("$", "$$")}\"");
+        string? signature = SignatureIn(body); bool lost = signature == null && before?.SignatureId != null; SealedSignature? company = signature?.StartsWith(CompanySignature.Prefix, StringComparison.Ordinal) != true ? null
+            : before?.SignatureId == signature && before.Sealed is { } kept ? kept : (await SignatureAsync(account, identity.Address, signature, cancel).ConfigureAwait(false)).Sealed;
+        var now = clock.GetUtcNow();
+        return new Draft
+        {
+            Id = before?.Id ?? Guid.NewGuid(), Revision = before?.Revision ?? 0, Created = before?.Created ?? now, Updated = now, Account = account.Id, From = Named(identity.Address), SharedMailbox = identity.SharedMailbox,
+            Mode = before?.Mode ?? (source.InReplyTo is { Length: > 0 } ? ComposeMode.Reply : ComposeMode.New), Source = before?.Source,
+            InReplyTo = source.InReplyTo is { Length: > 0 } parent ? parent : before?.InReplyTo, References = source.References.Count > 0 ? source.References : before?.References ?? [],
+            To = people.To, Cc = people.Cc, Bcc = people.Bcc, UnresolvedTo = Both(before?.UnresolvedTo, people.Unresolved(people.To)), UnresolvedCc = Both(before?.UnresolvedCc, people.Unresolved(people.Cc)), UnresolvedBcc = Both(before?.UnresolvedBcc, people.Unresolved(people.Bcc)),
+            Subject = source.Subject, Html = body.Trim().Length > 0 ? body : Opening(false), Format = content.Native == BodyFormat.PlainText ? BodyFormat.PlainText : BodyFormat.Html, Attachments = files,
+            Importance = source.Importance, Sensitivity = source.Sensitivity, ReadReceipt = before?.ReadReceipt == true, DeliveryReceipt = before?.DeliveryReceipt == true, DeferUntil = before?.DeferUntil, SignatureId = signature, Sealed = company,
+            Problem = content.Problem != null ? "Part of this draft couldn't be read. Check that nothing is missing before you send it." : lost ? "Another program changed the signature in this draft. Check it before you send, above all if you send from another address." : null
+        };
+    }
+    static string? SignatureIn(string html) => System.Text.RegularExpressions.Regex.Match(html, "<div[^>]*\\sdata-signature=\"([^\"]*)\"") is { Success: true } mark && WebUtility.HtmlDecode(mark.Groups[1].Value) is { Length: > 0 } id ? id : null;
+
     MailAddress Named(MailAddress from) => named?.Invoke(from) ?? from;
     /// <summary>An empty line above the signature and one below it, so it touches neither the text nor the message under it. Without a signature a single one keeps those two apart.</summary>
     static string Apart(string signature, bool rightToLeft) => signature.Length == 0 ? "" : Line(rightToLeft) + signature + Line(rightToLeft);
@@ -151,7 +179,7 @@ public sealed class ReplyPlanner(IMailbox mailbox, IDraftStore drafts, IMessageF
     }
 
     /// <summary>Copies what the new message must carry out of the original, so later changes to the original can't affect it.</summary>
-    async Task<(List<DraftAttachment> Files, string? Problem)> CarryAsync(ComposeMode mode, MessageKey key, MessageContent content, string quote, CancellationToken cancel)
+    async Task<(List<DraftAttachment> Files, string? Problem)> CarryAsync(ComposeMode mode, MessageKey key, MessageContent content, string quote, CancellationToken cancel, Func<string, Task<byte[]>>? read = null)
     {
         var shown = Markup.ContentIds(quote);
         bool whole = mode is ComposeMode.Forward or ComposeMode.Resend;
@@ -171,7 +199,7 @@ public sealed class ReplyPlanner(IMailbox mailbox, IDraftStore drafts, IMessageF
             }
             try
             {
-                var bytes = await mailbox.AttachmentAsync(key, info.Id, cancel).ConfigureAwait(false);
+                var bytes = await (read?.Invoke(info.Id) ?? mailbox.AttachmentAsync(key, info.Id, cancel)).ConfigureAwait(false);
                 var stored = await drafts.AttachBytesAsync(info.Name, info.ContentType, bytes, inline, inline ? shownAs : null, cancel).ConfigureAwait(false);
                 files.Add(stored with { Kind = info.Kind == AttachmentKind.CloudLink ? AttachmentKind.File : info.Kind });
             }

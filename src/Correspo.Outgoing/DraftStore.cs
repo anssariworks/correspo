@@ -11,6 +11,16 @@ interface IStoredFiles
     bool Has(DraftAttachment attachment);
 }
 
+/// <summary>What is known of the copy of a draft in the mailbox.</summary>
+/// <param name="Id">What the service calls it. Null until it is there.</param>
+/// <param name="Mark">What it was put there with, to find it again. Empty when the draft began somewhere else.</param>
+/// <param name="Stamp">The service's change stamp, and with <paramref name="Words"/> what it said when both were last the same.</param>
+/// <param name="Revision">The draft it was made from, and with <paramref name="Print"/> what that one said.</param>
+/// <param name="Files">The files that lie with it, and whatever else only a new copy can change.</param>
+/// <param name="Next">The mark of one that was on its way. After a crash or a lost line nobody knows whether it arrived.</param>
+/// <param name="Old">One that a newer copy replaced and that is still to be taken away.</param>
+sealed record OnlineCopy(Guid Draft, string Account, string? Id = null, string Mark = "", string Stamp = "", string Words = "", int Revision = 0, string Print = "", string Files = "", string? Next = null, string? NextPrint = null, string? Old = null);
+
 /// <summary>Drafts, the recoverable bin and signatures in one SQLite file, with attachment bytes beside it.</summary>
 public sealed class DraftStore : IDraftStore, IStoredFiles
 {
@@ -27,6 +37,7 @@ public sealed class DraftStore : IDraftStore, IStoredFiles
         CREATE TABLE IF NOT EXISTS uses(owner TEXT NOT NULL, sha TEXT NOT NULL, PRIMARY KEY(owner, sha)) WITHOUT ROWID;
         CREATE INDEX IF NOT EXISTS uses_sha ON uses(sha);
         CREATE TABLE IF NOT EXISTS blobs(sha TEXT PRIMARY KEY, released INTEGER NOT NULL) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS online(draft TEXT PRIMARY KEY, json TEXT NOT NULL) WITHOUT ROWID;
         """;
 
     readonly TimeProvider clock;
@@ -56,7 +67,9 @@ public sealed class DraftStore : IDraftStore, IStoredFiles
     static Draft? Stored(Session s, Guid id) =>
         s.Query("SELECT json FROM drafts WHERE id=$id", r => r.GetString(0), ("$id", Name(id))) is [var json] ? Read(json) : null;
 
-    public async Task<Draft> SaveAsync(Draft draft, CancellationToken cancel)
+    public Task<Draft> SaveAsync(Draft draft, CancellationToken cancel) => SaveAsync(draft, null, cancel);
+    /// <param name="link">What is known of its copy in the mailbox, noted together with the draft or not at all.</param>
+    internal async Task<Draft> SaveAsync(Draft draft, Func<Draft, OnlineCopy>? link, CancellationToken cancel)
     {
         ArgumentNullException.ThrowIfNull(draft);
         if (draft.Id == Guid.Empty) throw new MailException(MailError.Invalid, "A draft needs an identity before it can be saved.");
@@ -68,7 +81,9 @@ public sealed class DraftStore : IDraftStore, IStoredFiles
             if (stored is [var revision] ? revision != draft.Revision : draft.Revision != 0 || s.Any("SELECT 1 FROM bin WHERE id=$id", id))
                 throw new MailException(MailError.Conflict, stored.Count > 0
                     ? "This draft was changed somewhere else since it was opened." : "This draft was already sent or discarded.");
-            return Write(s, draft);
+            var next = Write(s, draft);
+            if (link != null) Note(s, link(next));
+            return next;
         }, cancel).ConfigureAwait(false);
         foreach (var a in saved.Attachments) unsaved.TryRemove(a.Sha256, out _);
         Raise(saved.Id);
@@ -143,12 +158,13 @@ public sealed class DraftStore : IDraftStore, IStoredFiles
         }
         var known = (await SignaturesAsync(cancel).ConfigureAwait(false)).Select(s => s.Id).ToHashSet();
         foreach (var s in await other.SignaturesAsync(cancel).ConfigureAwait(false)) if (!known.Contains(s.Id)) { await FilesAsync(s.Images).ConfigureAwait(false); await SaveSignatureAsync(s, cancel).ConfigureAwait(false); }
+        var copies = (await other.CopiesAsync(cancel).ConfigureAwait(false)).ToDictionary(c => c.Draft);
         foreach (var d in await other.AllAsync(cancel).ConfigureAwait(false))
         {
             if (d.State == DraftState.Sent || await GetAsync(d.Id, cancel).ConfigureAwait(false) != null) continue;
             await FilesAsync(d.Attachments).ConfigureAwait(false);
             var next = d with { Revision = 0, Token = null }; if (d.State is not (DraftState.Editing or DraftState.Failed)) next = next with { State = DraftState.Failed, Problem = held };
-            try { await SaveAsync(next, cancel).ConfigureAwait(false); } catch (MailException ex) when (ex.Error == MailError.Conflict) { }
+            try { await SaveAsync(next, copies.GetValueOrDefault(d.Id) is { } copy ? _ => copy with { Revision = 0 } : null, cancel).ConfigureAwait(false); } catch (MailException ex) when (ex.Error == MailError.Conflict) { }
         }
     }
     /// <summary>Removes every draft of an account for good, also those that could still be restored.</summary>
@@ -157,8 +173,25 @@ public sealed class DraftStore : IDraftStore, IStoredFiles
         foreach (var table in new[] { "drafts", "bin" })
             foreach (var (id, json) in s.Query($"SELECT id, json FROM {table} WHERE json IS NOT NULL", r => (r.GetString(0), r.GetString(1))))
                 if (Read(json).Account == account) { s.Execute($"DELETE FROM {table} WHERE id=$id", ("$id", id)); Use(s, id, []); }
+        // Only what this PC knows of them. The drafts in the mailbox belong to the account and stay there.
+        foreach (var copy in Copies(s).Where(c => c.Account == account)) s.Execute("DELETE FROM online WHERE draft=$draft", ("$draft", Name(copy.Draft)));
         return true;
     }, cancel);
+
+    // The copies in the mailbox
+
+    static void Note(Session s, OnlineCopy copy) => s.Execute("INSERT OR REPLACE INTO online(draft, json) VALUES($draft, $json)", ("$draft", Name(copy.Draft)), ("$json", JsonSerializer.Serialize(copy, Json)));
+    static OnlineCopy[] Copies(Session s) => [.. s.Query("SELECT json FROM online", r => r.GetString(0)).Select(json => JsonSerializer.Deserialize<OnlineCopy>(json, Json)!)];
+    internal Task<OnlineCopy[]> CopiesAsync(CancellationToken cancel) => db.RunAsync(Copies, cancel);
+    internal Task<OnlineCopy?> CopyAsync(Guid draft, CancellationToken cancel) => db.RunAsync(s =>
+        s.Query("SELECT json FROM online WHERE draft=$draft", r => r.GetString(0), ("$draft", Name(draft))) is [var json] ? JsonSerializer.Deserialize<OnlineCopy>(json, Json) : null, cancel);
+    internal async Task NoteAsync(OnlineCopy copy, CancellationToken cancel) { await db.RunAsync(s => { Note(s, copy); return true; }, cancel).ConfigureAwait(false); Raise(copy.Draft); }
+    internal async Task ForgetCopyAsync(Guid draft, CancellationToken cancel) { if (await db.RunAsync(s => { bool any = s.Any("SELECT 1 FROM online WHERE draft=$draft", ("$draft", Name(draft))); s.Execute("DELETE FROM online WHERE draft=$draft", ("$draft", Name(draft))); return any; }, cancel).ConfigureAwait(false)) Raise(draft); }
+    public Task<IReadOnlyCollection<MessageKey>> OnlineAsync(CancellationToken cancel) => db.RunAsync<IReadOnlyCollection<MessageKey>>(s =>
+        [.. Copies(s).SelectMany(c => new[] { c.Id, c.Old }.OfType<string>().Select(id => new MessageKey(c.Account, id)))], cancel);
+    /// <summary>What became of a draft that isn't here any more. Null when nobody knows, because its time in the bin is over or its account was removed.</summary>
+    internal Task<DraftState?> FateAsync(Guid id, CancellationToken cancel) => db.RunAsync<DraftState?>(s =>
+        s.Query("SELECT json IS NULL FROM bin WHERE id=$id", r => r.GetInt64(0) == 1, ("$id", Name(id))) is [var sent] ? sent ? DraftState.Sent : DraftState.Editing : null, cancel);
 
     long OldestInBin() => (clock.GetUtcNow() - BinPeriod).UtcTicks;
 

@@ -9,7 +9,8 @@ public sealed partial class MainWindow
     readonly Dictionary<string, SubjectItem> subjectsById = [];
     IReadOnlyList<SubjectFolder> allSubjects = [];
     readonly TextBox subjectQuery = new(); readonly TextBlock subjectHint = LabelText("Search subjects", "Sub"), noSubjects = Wrapped("", "Sub", Type.Secondary), orderText = LabelText("", "Ink", Type.Secondary);
-    readonly StackPanel quick = new(), folderRows = new(); readonly ScrollViewer folderScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, MaxHeight = 280 };
+    readonly StackPanel quick = new(), folderRows = new();
+    /// <summary>The links and the mail folders are one list, and they scroll as one.</summary>
     readonly ScrollViewer linkScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
     /// <summary>The subjects the sidebar keeps in view however low the window is.</summary>
     const int LeastSubjects = 2;
@@ -46,21 +47,22 @@ public sealed partial class MainWindow
         }
         makeLink = Link;
         unreadCount = LabelText("", "Accent", Type.Caption, true); draftCount = LabelText("", "Sub", Type.Caption);
-        quick.Children.Add(Link("Latest mail", Icons.Clock, () => Go(new Place(ListScope.Latest)), () => place.Scope.Kind == ScopeKind.Latest && place.Filter != BoxFilter.Sent, id: "Latest"));
+        quick.Children.Add(Link("Latest mail", Icons.Clock, () => Go(Start), () => place.Scope.Kind == ScopeKind.Latest && place.Filter != BoxFilter.Sent, id: "Latest"));
         quick.Children.Add(Link("Unread", Icons.Read, () => Go(new Place(new ListScope(ScopeKind.Unread))), () => place.Scope.Kind == ScopeKind.Unread, unreadCount));
         quick.Children.Add(Link("Sent", Icons.Sent, () => Go(new Place(ListScope.Latest, BoxFilter.Sent)), () => place.Scope.Kind == ScopeKind.Latest && place.Filter == BoxFilter.Sent));
         quick.Children.Add(Link("Drafts", Icons.Edit, () => Go(new Place(new ListScope(ScopeKind.Drafts))), () => place.Scope.Kind == ScopeKind.Drafts, draftCount));
         quick.Children.Add(Link("Flagged", Icons.Flag, () => Go(new Place(new ListScope(ScopeKind.Flagged))), () => place.Scope.Kind == ScopeKind.Flagged));
         KeyboardNavigation.SetDirectionalNavigation(quick, KeyboardNavigationMode.Contained); KeyboardNavigation.SetTabNavigation(quick, KeyboardNavigationMode.Once);
 
-        var chevron = SideIcon(Icons.ChevronRight, "Sub", Type.Caption); var folders = LabelText("Mail folders", "Sub", Type.Secondary); folders.SetResourceReference(MarginProperty, "IconLabelGap");
-        var heading = new DockPanel(); heading.DockIn(chevron); heading.DockIn(folders);
-        void Unfold() { chevron.Text = Pref.FoldersOpen ? Icons.ChevronDown : Icons.ChevronRight; folderScroll.Show(Pref.FoldersOpen); }
+        // The next row of the same list, so it looks like the links above it. The little arrow after its name says that it opens.
+        var chevron = Symbol(Icons.ChevronRight, "Sub", 10); chevron.Margin = new(Space.X2, 1, 0, 0); chevron.VerticalAlignment = VerticalAlignment.Center; var folders = LabelText("Mail folders"); folders.SetResourceReference(MarginProperty, "IconLabelGap");
+        var heading = new DockPanel { LastChildFill = false }; heading.DockIn(SideIcon(Icons.Folder)); heading.DockIn(folders); heading.DockIn(chevron);
+        void Unfold() { chevron.Text = Pref.FoldersOpen ? Icons.ChevronDown : Icons.ChevronRight; folderRows.Show(Pref.FoldersOpen); fitSidebar(); }
         foldersLink = Sized(Btn("Show or hide mail folders", heading, () => { Pref.FoldersOpen = !Pref.FoldersOpen; Unfold(); Desk.SavePreferences(); }).Id("Go.Folders")); foldersLink.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         // The plus lies over the end of the row, as the row's own button can't hold another.
         addFolder = IconButton("New mail folder", Icons.Add, () => _ = NewFolderAsync(null)).Id("Folders.Add"); addFolder.HorizontalAlignment = HorizontalAlignment.Right; addFolder.VerticalAlignment = VerticalAlignment.Center; ToolTipService.SetShowOnDisabled(addFolder, true);
         foldersRow.Children.Add(foldersLink); foldersRow.Children.Add(addFolder);
-        folderScroll.Content = folderRows; Unfold();
+        Unfold();
         KeyboardNavigation.SetDirectionalNavigation(folderRows, KeyboardNavigationMode.Contained); KeyboardNavigation.SetTabNavigation(folderRows, KeyboardNavigationMode.Once);
 
         // Subjects: one heading, the order they come in, and their own search field.
@@ -96,16 +98,25 @@ public sealed partial class MainWindow
         subjects.PreviewMouseLeftButtonUp += (_, e) => { if (Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is SubjectItem s && s == subjects.SelectedItem && place.Scope.Kind == ScopeKind.Subject && place.Scope.Id == s.Folder.Id && active != null) ReturnToReader(); };
         noSubjects.VerticalAlignment = VerticalAlignment.Top; noSubjects.IsHitTestVisible = false;
         var well = new Grid(); well.Children.Add(subjects); well.Children.Add(noSubjects);
-        var above = new StackPanel(); above.Children.Add(quick); above.Children.Add(foldersRow); above.Children.Add(folderScroll); linkScroll.Content = above;
+        var above = new StackPanel(); above.Children.Add(quick); above.Children.Add(foldersRow); above.Children.Add(folderRows); linkScroll.Content = above;
         side.DockIn(linkScroll, Dock.Top); side.DockIn(subjectsHead, Dock.Top); side.DockIn(subjectFrame, Dock.Top); side.DockIn(well);
-        // In a short window the folder tree gives way before the subjects do. In a lower one still the links above scroll,
-        // so the subjects keep their heading, their search field and their first rows.
+        // Links and folders take what they need, up to a little over half of the pane. The subjects have the rest.
+        // In a low window they give way further, so the subjects keep their heading, their search field and their first rows.
         fitSidebar = () =>
         {
-            folderScroll.MaxHeight = Math.Clamp(side.ActualHeight * .34, 90, 360);
             double subjectsNeed = subjectsHead.Margin.Top + orderLink.Height + subjectsHead.Margin.Bottom + subjectFrame.Height + subjectFrame.Margin.Bottom + LeastSubjects * (Metric.SubjectRow + 4);
-            linkScroll.MaxHeight = Math.Max(Metric.SidebarRow + 2, side.ActualHeight - subjectsNeed);
+            // Closed, the list is short and never scrolls while the window has room for it.
+            double most = side.ActualHeight - subjectsNeed, share = Pref.FoldersOpen ? Math.Max(side.ActualHeight * .56, (quick.Children.Count + 1) * (Metric.SidebarRow + 2)) : most;
+            linkScroll.MaxHeight = Math.Max(Metric.SidebarRow + 2, Hinted(Math.Min(most, share)));
         };
+        // The list never ends just under a whole row while there is more. A row cut in half says that it goes on.
+        double Hinted(double room)
+        {
+            if (!Pref.FoldersOpen) return room;
+            double end = 0, cut = room; var parts = quick.Children.Cast<FrameworkElement>().Append(foldersRow).Concat(folderRows.Children.Cast<FrameworkElement>()).ToList();
+            foreach (var part in parts) { double tall = part is Button b ? b.Height + b.Margin.Top + b.Margin.Bottom : part.DesiredSize.Height; if (end + tall * .6 <= room) cut = end + tall * .6; end += tall; }
+            return end <= room ? room : cut;
+        }
         side.SizeChanged += (_, _) => fitSidebar();
         sideFrame.Child = side;
         ShowOrder(); DressSidebar();
@@ -180,7 +191,7 @@ public sealed partial class MainWindow
         }
         if (held != null) (atTop ? pinned : folderRows.Children.OfType<Button>()).FirstOrDefault(b => Equals(b.Tag, held.Tag))?.Focus();
         string? closed = Desk.Obstacle(Capability.ManageFolders); addFolder.IsEnabled = closed == null; addFolder.ToolTip = closed ?? "New mail folder";
-        _ = CountAsync(); MarkLinks();
+        _ = CountAsync(); MarkLinks(); fitSidebar();
     }
     readonly List<Button> pinned = [];
     async Task CountAsync()
@@ -188,7 +199,7 @@ public sealed partial class MainWindow
         var work = Desk.Work; string? account = place.Account; var mine = Around.Select(a => a.Id).ToHashSet();
         try
         {
-            int n = (await work.Drafts.AllAsync(work.Life)).Count(d => d.State is DraftState.Editing or DraftState.Failed && mine.Contains(d.Account)) + work.Mailbox.Folders.Where(f => f.Kind == FolderKind.Drafts && mine.Contains(f.Account)).Sum(f => f.Total);
+            int n = (await work.Drafts.AllAsync(work.Life)).Count(d => d.State is DraftState.Editing or DraftState.Failed && mine.Contains(d.Account)) + (await work.Mailbox.ListAsync(new ListScope(ScopeKind.Drafts, account), BoxFilter.All, work.Life)).Rows.Count(r => !r.Key.IsLocalDraft && mine.Contains(r.Key.Account));
             // Counted the way the Unread list counts, where a message in two folders is one message.
             int unread = (await work.Mailbox.ListAsync(new ListScope(ScopeKind.Unread, account), BoxFilter.All, work.Life)).Rows.Count(m => m.Header.Unread);
             if (work != Desk.Work || account != place.Account) return;
@@ -225,7 +236,7 @@ public sealed partial class MainWindow
     async Task DeleteFolderAsync(MailFolder f)
     {
         await Desk.DeleteFolderAsync(this, f); ShowFolders();
-        if (place.Scope is { Kind: ScopeKind.Folder } s && !Desk.Work.Mailbox.Folders.Any(x => x.Account == s.Account && x.Id == s.Id)) Go(new Place(ListScope.Latest));
+        if (place.Scope is { Kind: ScopeKind.Folder } s && !Desk.Work.Mailbox.Folders.Any(x => x.Account == s.Account && x.Id == s.Id)) Go(Start);
     }
     async Task NewFolderAsync(MailFolder? near)
     {

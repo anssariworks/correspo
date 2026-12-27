@@ -72,7 +72,12 @@ public partial class App : Application
         TaskScheduler.UnobservedTaskException += (_, x) => { desk.Record(x.Exception); x.SetObserved(); };
         var main = new MainWindow(desk);
         MainWindow = main;
-        main.Closed += (_, _) => launch.Dispose();
+        main.Closed += (_, _) =>
+        {
+            launch.Dispose();
+            if (main.Next is { } again && Environment.ProcessPath is { } self)
+                try { Process.Start(self, [.. Updates.Again, .. again.Handover is { } what ? new[] { what } : []])?.Dispose(); } catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException) { desk.Record(ex); }
+        };
         long made = Since(); card.Cover(main); main.Told = card.Say; main.Show(); long drawn = Since();
         _ = main.Opened.ContinueWith(_ => desk.Timings.Note($"started in {Since()} ms: launch window asked for at {begun}, shown at {shown}, main window made at {made}, laid out at {drawn}"), TaskScheduler.Default);
         // The launch window goes when the first mail is on screen. A question or a sign-in must not wait behind it.

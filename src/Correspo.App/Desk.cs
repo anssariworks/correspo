@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Correspo.Outgoing;
 using Correspo.SignIn;
 using Correspo.Surface;
 
@@ -55,8 +56,8 @@ public sealed partial class Desk
         next.Places = Pref.Places; next.OpenDrafts = Pref.OpenDrafts; next.W = Pref.W; next.H = Pref.H; next.Maximized = Pref.Maximized;
         next.SidebarWidth = Pref.SidebarWidth; next.ListWidth = Pref.ListWidth; next.Collapse = Pref.Collapse; next.AccountsHidden = Pref.AccountsHidden; next.AccountNames = Pref.AccountNames; next.FoldersOpen = Pref.FoldersOpen;
         next.Mailbox = Pref.Mailbox; next.Welcomed = Pref.Welcomed; next.SubjectOrder = Pref.SubjectOrder; next.Favourites = Pref.Favourites;
-        bool words = next.SuggestWords != Pref.SuggestWords;
-        Pref = next; SavePreferences(); Restyle(); Work.Copies.Limit(Pref.CopiesRoom, Pref.CopiesDays); if (words) _ = SuggestedWords.ChangedAsync(this);
+        bool words = next.SuggestWords != Pref.SuggestWords, online = next.DraftsOnline && !Pref.DraftsOnline;
+        Pref = next; SavePreferences(); Restyle(); Work.Copies.Limit(Pref.CopiesRoom, Pref.CopiesDays); if (words) _ = SuggestedWords.ChangedAsync(this); if (online) _ = Guard(Work.Online.ReviewAsync, "Not every draft could be put into the mailbox.");
     }
     public void Restyle() { Palette.Apply(Pref); Restyled?.Invoke(); }
     internal void SystemThemeChanged() { if (Pref.Theme == "System") Restyle(); }
@@ -190,9 +191,9 @@ public sealed partial class Desk
     }
     internal void Attach(Workspace next)
     {
-        if (Work != null) Work.Outbox.Progress -= OnProgress;
+        if (Work != null) { Work.Outbox.Progress -= OnProgress; Work.Online.News -= OnDraftNews; }
         if (next.Kind == Workspace.Together) Pref.Join(next.Owners.Select(o => o.Id));
-        Work = next; next.Provider.Timed += Timings.Note; Pref.Mailbox = next.Kind; next.Company = Company; next.KeepsScheduled = () => Pref.ScheduleHere; next.SpacesParagraphs = () => Pref.ParagraphGap; next.Copies.Limit(Pref.CopiesRoom, Pref.CopiesDays); _ = SuggestedWords.OpenedAsync(this);
+        Work = next; next.Provider.Timed += Timings.Note; Pref.Mailbox = next.Kind; next.Company = Company; next.KeepsScheduled = () => Pref.ScheduleHere; next.Online.Wanted = () => Pref.DraftsOnline; next.Online.Open = Writing; next.Online.News += OnDraftNews; next.SpacesParagraphs = () => Pref.ParagraphGap; next.Copies.Limit(Pref.CopiesRoom, Pref.CopiesDays); _ = SuggestedWords.OpenedAsync(this);
         undo.Clear();
         Work.Outbox.Progress += OnProgress;
         MessageRowView.ReadOnly = !Work.Can(Capability.ChangeState);
@@ -479,6 +480,33 @@ public sealed partial class Desk
         else if (ShowInline?.Invoke(id) != true) ComposeWindow(id);
         return Task.CompletedTask;
     }
+    /// <summary>Goes on with a draft that lies in the mailbox. From then on it is a draft of this PC too.</summary>
+    /// <returns>Its number here, or null when it can only be read.</returns>
+    public async Task<Guid?> ContinueAsync(MessageRow row)
+    {
+        Guid? id = null; var work = Work;
+        await Guard(async () => { if (await Task.Run(() => work.Online.ContinueAsync(row.Header, work.Life)) is { } draft && work == Work) id = draft.Id; }, "This draft could not be opened for writing.");
+        return id;
+    }
+    /// <summary>Opens a draft for writing, wherever it was begun. False when it isn't a draft or can only be read.</summary>
+    public async Task<bool> WriteOnAsync(MessageRow row)
+    {
+        if (row.Key.IsLocalDraft) { await OpenDraftAsync(row.Key.DraftId); return true; }
+        if (!Writable(row) || await ContinueAsync(row) is not { } id) return false;
+        await OpenDraftAsync(id); return true;
+    }
+    internal bool Writable(MessageRow row) => row.Header is { Draft: true, Kind: ItemKind.Mail } && !row.Key.IsLocalDraft && Connected && Work.Online.Holds(row.Key.Account) && Work.Can(Capability.Send, row.Key.Account);
+    /// <summary>Asked from any thread, so it only looks at a list that is replaced as a whole.</summary>
+    bool Writing(Guid id) => writing.Contains(id);
+    volatile IReadOnlySet<Guid> writing = new HashSet<Guid>();
+    /// <summary>A draft is open from now on, or was closed.</summary>
+    internal void Writes(Guid id, bool open) { var next = writing.ToHashSet(); if (open ? next.Add(id) : next.Remove(id)) writing = next; if (!open && Connected) Work.Online.Closed(id); }
+    void OnDraftNews(DraftNews news) => ui.InvokeAsync(() =>
+    {
+        string what = news.Subject.Trim().Length > 0 ? $"“{(news.Subject.Trim().Length > 60 ? news.Subject.Trim()[..59] + "…" : news.Subject.Trim())}”" : "A draft without a subject";
+        if (news.Both) Say(what + " was also changed on another device. Both versions are in Drafts.");
+        else Say(what + " is no longer in your mailbox. It was changed, sent or deleted on another device.", "Keep it here", () => _ = Guard(async () => { if (await Work.Drafts.RestoreAsync(news.Draft, Work.Life) is { } d) await OpenDraftAsync(d.Id); }, "Could not bring the draft back."));
+    });
     /// <summary>Plans a message from the exact row given and opens it in the window that asked.</summary>
     public async Task<Draft?> ComposeAsync(FrameWindow window, ComposeMode mode, MessageRow? source, string? account = null, Identity? from = null, Func<Draft, Task<Draft>>? adjust = null)
     {

@@ -132,7 +132,7 @@ The stand-in behaves as Microsoft's documentation says. Where the documentation 
 | Leaving rules alone when their folder is deleted | Correspo switches off rules that file mail into a folder you delete, so no mail follows it. It doesn't delete them |
 | Repeats on day 29, 30 or 31 of a month | Microsoft would move them to the last day of shorter months, so Correspo refuses and says so |
 
-Drafts, subject folders and search live on this PC, as with every account. A draft begun here isn't in Outlook, and the other way round.
+Subject folders and search live on this PC, as with every account. Drafts are in the mailbox too: one begun here can be finished in Outlook or on a phone, and the other way round.
 
 ## Privacy and safety
 

@@ -146,7 +146,7 @@ sealed class CoreLoop : IChecks
         }
 
         // The same mailbox after a restart.
-        w = await World.OpenAsync(suite, "core", profile, p => p.Theme = "Dark");
+        w = await World.OpenAsync(suite, "core", profile, p => { p.Theme = "Dark"; p.StartWith = StartWith.LastPlace; });
         await using (w)
         {
             var main = w.Main; await w.IndexedAsync();

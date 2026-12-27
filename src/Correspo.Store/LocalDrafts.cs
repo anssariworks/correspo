@@ -45,7 +45,7 @@ internal sealed class LocalDrafts : IDisposable
             var known = before.Items.ToDictionary(d => d.Draft.Id);
             var drafts = await store!.AllAsync(stopping.Token).ConfigureAwait(false);
             after = new(drafts.Where(d => d.State != DraftState.Sent)
-                .Select(d => known.TryGetValue(d.Id, out var same) && same.Draft.Html == d.Html ? (d, same.Text) : (d, formats.PlainText(d.Html))).ToArray(), false);
+                .Select(d => known.TryGetValue(d.Id, out var same) && same.Draft.Html == d.Html ? (d, same.Text) : (d, formats.PlainText(d.Html))).ToArray(), false) { Online = (await store.OnlineAsync(stopping.Token).ConfigureAwait(false)).ToHashSet() };
         }
         catch (Exception) { return before with { Failed = true }; }
 
@@ -55,6 +55,8 @@ internal sealed class LocalDrafts : IDisposable
             if (!old.Remove(Key(draft), out var was)) delta.Add(Key(draft));
             else if (was.Revision != draft.Revision || was.State != draft.State || was.Problem != draft.Problem) delta.Update(Key(draft));
         foreach (var key in old.Keys) delta.Remove(key);
+        // A copy that begins or ceases to belong to a draft of this PC leaves the lists or comes back to them.
+        foreach (var key in before.Online.Except(after.Online).Concat(after.Online.Except(before.Online))) delta.Update(key);
         if (delta.TouchesMessages) changed(delta.ToChange());
         return after;
     }

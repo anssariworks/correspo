@@ -4,7 +4,9 @@ import * as lists from './lists.js';
 import * as tables from './tables.js';
 import * as styles from './styles.js';
 import * as handles from './handles.js';
+import * as mention from './mention.js'; // before the next one, whose keys it takes while its list is open
 import * as ghost from './ghost.js';
+import * as fix from './fix.js';
 import { atStart, caretLeaf, caretStart, cellOf, editor, fill, firstStrong, isBlank, isBlock, itemOf, keepSelection, make, paragraphOf,
   range, rtl, selectedLeaves, selectedParagraphs, textBefore } from './dom.js';
 import { imageAddress, imagesFrom, insert, mailHtml, parse, removeSelection, textFragment } from './insert.js';
@@ -222,6 +224,9 @@ function overCells(name, work) {
   tables.choose(block.first, block.last);
 }
 const perCell = new Set([...Object.keys(flags), 'font', 'size', 'color', 'highlight', 'toggleHighlight', 'clearFormatting', 'grow', 'shrink', 'growPoint', 'shrinkPoint', 'changeCase']);
+/** A change after which the numbers are counted again, in the same undo step. */
+const change = work => step(() => { work(); lists.count(editor); });
+const atItem = work => () => { const li = itemOf(caretLeaf()); if (li) keepSelection(() => work(li)); };
 function list(tag, style) {
   if (!style || !selectedParagraphs(true).every(p => lists.isListed(p, tag))) keepSelection(() => lists.toggle(style ? selectedParagraphs(true).filter(p => !lists.isListed(p, tag)) : selectedParagraphs(true), tag));
   if (style) keepSelection(() => lists.mark(selectedParagraphs(true), style));
@@ -236,6 +241,8 @@ const commands = {
   alignLeft: () => align('left'), alignCenter: () => align('center'), alignRight: () => align('right'), justify: () => align('justify'),
   leftToRight: () => direct('ltr'), rightToLeft: () => direct('rtl'),
   bullets: v => list('UL', v), numbering: v => list('OL', v),
+  restartList: atItem(li => lists.restart(li)), separateList: atItem(li => lists.separate(li, paragraph())), continueList: atItem(lists.carryOn),
+  setNumber: v => atItem(li => lists.setNumber(li, Math.round(Number(v))))(),
   indent: () => keepSelection(() => lists.shift(selectedParagraphs(true), true)),
   outdent: () => keepSelection(() => lists.shift(selectedParagraphs(true), false)),
   link, unlink, insertTable,
@@ -256,13 +263,13 @@ function exec(name, value) {
   ghost.hide();
   editor.focus({ preventScroll: true });
   range();
-  if (name === 'undo' || name === 'redo') { history[name](); pending = null; settle(); }
+  if (name === 'undo' || name === 'redo') { history[name](); if (name === 'undo') fix.undone(); pending = null; settle(); }
   else if (name === 'selectAll') getSelection().selectAllChildren(editor);
   else if (name === 'cut') { step(() => document.execCommand('cut')); settle(); }
   else if (name === 'copy') document.execCommand('copy');
   else if (name === 'cropPicture') handles.startCrop();
   else if (pendingFormat(name)) { history.cut(); commands[name](value); }
-  else { step(() => perCell.has(name) ? overCells(name, () => commands[name](value)) : commands[name](value)); settle(); }
+  else { change(() => perCell.has(name) ? overCells(name, () => commands[name](value)) : commands[name](value)); settle(); }
   handles.changed();
   tell();
   return true;
@@ -322,22 +329,27 @@ function typed(data) {
     if (p) { if (fresh.blank) dress(p); if (fresh.undecided) detect(p); }
     fresh = null;
   }
-  if (data === ' ') autoList();
+  if (data === ' ' && !autoList()) fix.ended();
 }
 function autoList() {
   const { startContainer: node, startOffset: offset } = range();
   if (node.nodeType !== 3 || itemOf(node)) return;
-  const found = /^(?:([-*])|([1١])[.)])[ \u00a0]$/.exec(node.data.slice(0, offset));
-  if (!found) return;
+  // As in Word: a dash or a star, and 1. 1) (1) a. a) i. and so on.
+  const found = /^(?:([-–*•])|(\(?)(\d{1,3}|[aAiI١])([.)]))[ \u00a0]$/.exec(node.data.slice(0, offset));
+  if (!found || found[2] && found[4] !== ')') return;
   const p = keepSelection(() => paragraphOf(node, true));
   if (!p || !['P', 'DIV'].includes(p.tagName) || textBefore(p).length !== offset) return;
-  step(() => { // a step of its own, so one undo gives back the typed characters
+  const digits = /^\d/.test(found[3]), from = digits ? Number(found[3]) : 1;
+  if (from < 1 || from > 1 && !lists.follows(p, from)) return;
+  const kind = found[1] ? (/[-–]/.test(found[1]) ? 'dash' : 'disc') : digits ? 'decimal' : { a: 'lower-alpha', A: 'upper-alpha', i: 'lower-roman', I: 'upper-roman', '١': 'arabic-indic' }[found[3]];
+  change(() => { // a step of its own, so one undo gives back the typed characters
     const marker = document.createRange();
     marker.setStart(p, 0);
     marker.setEnd(node, offset);
     marker.deleteContents();
-    lists.start(p, found[1] ? 'UL' : 'OL', found[2] === '١');
+    lists.start(p, found[1] ? 'UL' : 'OL', found[4] === ')' && kind !== 'arabic-indic' ? found[2] + kind + ')' : kind, from);
   });
+  return true;
 }
 
 editor.addEventListener('beforeinput', e => {
@@ -363,14 +375,16 @@ editor.addEventListener('beforeinput', e => {
   }
   if (type === 'deleteContentBackward' && range().collapsed) {
     const node = caretLeaf(), li = itemOf(node);
-    if (li && atStart(li)) { e.preventDefault(); step(() => caretStart(lists.outdent(li))); tell(); return; }
+    if (li && atStart(li)) { e.preventDefault(); change(() => caretStart(lists.outdent(li))); tell(); return; }
   }
   if (type === 'insertParagraph') {
     const li = itemOf(caretLeaf());
-    if (li && range().collapsed && isBlank(li)) { e.preventDefault(); step(() => caretStart(lists.outdent(li))); tell(); return; }
+    if (li && range().collapsed && isBlank(li)) { e.preventDefault(); change(() => caretStart(lists.outdent(li))); tell(); return; }
+    if (range().collapsed) fix.ended(true);
     source = paragraphOf(caretLeaf());
     if (!li && source && range().collapsed && isBlank(source) && styles.endsQuote(source)) { e.preventDefault(); step(() => styles.leaveQuote(source)); source = null; tell(); return; }
   }
+  if (type === 'insertLineBreak' && range().collapsed) fix.ended(true);
   history.expect(type, type.startsWith('delete'));
 });
 editor.addEventListener('compositionstart', () => { composing = true; ghost.hide(); history.expect('type', true); inspect(); });
@@ -387,8 +401,11 @@ editor.addEventListener('input', e => {
     source = null;
   }
   if (e.inputType.startsWith('delete')) settle();
+  if (/^(delete|insertParagraph)/.test(e.inputType)) lists.count(editor); // still part of the same step
   tell();
-  ghost.typed(e);
+  fix.check();
+  mention.typed();
+  if (mention.isOpen()) ghost.hide(); else ghost.typed(e);
 });
 
 /* ---------- Keys ---------- */
@@ -466,7 +483,7 @@ function returnTo(id) {
 }
 function insertHtml(html, id = 0) {
   editor.focus({ preventScroll: true });
-  step(() => { const back = returnTo(id); insert(parse(html)); back(); });
+  change(() => { const back = returnTo(id); insert(parse(html)); back(); });
   reveal();
   settle();
   tell();
@@ -609,14 +626,32 @@ function state() {
   const align = { center: 'center', '-webkit-center': 'center', justify: 'justify', left: 'left', '-webkit-left': 'left', right: 'right', '-webkit-right': 'right', end: right ? 'left' : 'right' }[style.textAlign] ?? (right ? 'right' : 'left');
   return { bold: on('bold'), italic: on('italic'), underline: on('underline'), strike: on('strikeThrough'), bullets: list === 'UL', numbering: list === 'OL', align,
     rightToLeft: right, ...look(), canUndo: history.canUndo(), canRedo: history.canRedo(), link: linkAt()?.getAttribute('href') ?? null,
-    hasSelection: !range().collapsed, ...about(), bulletStyle: list ? getComputedStyle(itemOf(node).parentNode).listStyleType : '', subscript: on('subscript'), superscript: on('superscript'), painting: !!painter, ...styles.state(node, block) };
+    hasSelection: !range().collapsed, ...about(), bulletStyle: list ? lists.styleOf(itemOf(node).parentNode) : '', ...lists.about(itemOf(node)), subscript: on('subscript'), superscript: on('superscript'), painting: !!painter, ...styles.state(node, block) };
 }
 
 /** What the tools for tables and pictures need to know. */
 function about() {
   const at = tables.span(), shades = at ? [...new Set(at.cells.map(c => hex(getComputedStyle(c).backgroundColor)))] : [];
-  return { inTable: !!at, cells: tables.chosen()?.cells.length ?? 0, merged: tables.isMerged(at), shade: shades.length === 1 ? shades[0] : '', picture: !!handles.picture(), held: handles.isHeld() };
+  return { inTable: !!at, cells: tables.chosen()?.cells.length ?? 0, merged: tables.isMerged(at), shade: shades.length === 1 ? shades[0] : '', picture: !!handles.picture(), held: handles.isHeld() || mention.isOpen() };
 }
+/** The same for the menu of the right mouse button, with the word under the pointer and what is marked there. */
+let word = null, slip = null;
+function offers() {
+  word = styles.oneWord(); slip = fix.at();
+  const li = itemOf(caretLeaf());
+  return { ...about(), word: word?.text ?? '', before: /([\p{L}'’]+)\s+$/u.exec(word?.node.data.slice(0, word.from) ?? '')?.[1] ?? '', slip: slip?.text ?? '', put: slip?.put ?? '', bullets: li?.parentNode.tagName === 'UL', ...lists.about(li), selected: !range().collapsed };
+}
+/** Puts another word in the place of the one the menu was opened on. */
+function swapWord(text) {
+  if (!word?.node.isConnected || word.node.data.slice(word.from, word.to) !== word.text) return false;
+  const { node, from, to } = word;
+  word = null;
+  step(() => node.replaceData(from, to - from, text));
+  getSelection().collapse(node, from + text.length);
+  tell();
+  return true;
+}
+function settleSlip(take) { if (slip) { fix.settle(slip, take); slip = null; tell(); } return true; }
 
 let telling = 0, saving = 0, told = '';
 function tell() {
@@ -631,7 +666,7 @@ document.addEventListener('selectionchange', () => {
   if (pending && moved(pending.at)) pending = null;
   if (armed && moved(armed)) armed = null;
   if (editor.contains(getSelection().anchorNode)) tell();
-  handles.soon(); ghost.check();
+  handles.soon(); ghost.check(); mention.check();
 });
 history.onChange(() => {
   tell(); handles.changed(); ghost.check();
@@ -674,7 +709,7 @@ function load(next) {
   imagesFrom(next.images);
   document.documentElement.lang = editor.lang = next.language;
   paper(next.background, next.foreground, next.dark, next.tones);
-  handles.reset(); ghost.reset(!!next.suggest);
+  handles.reset(); ghost.reset(!!next.suggest); mention.reset(!!next.people); fix.reset(next.help);
   editor.style.paddingRight = next.edge ? 'max(8px, calc(24px - ' + next.edge + 'px))' : ''; // the scroll bar beside the page has its room there
   Object.assign(editor.style, { fontFamily: next.fontFamily, fontSize: next.fontSize + 'pt' });
   editor.dir = next.rightToLeft ? 'rtl' : 'ltr';
@@ -694,9 +729,11 @@ function load(next) {
 document.execCommand('defaultParagraphSeparator', false, 'div');
 handles.start({ exec, tell, post, quote: quoteMarks });
 ghost.start({ post, step, quote: quoteMarks });
+fix.start({ step, quote: quoteMarks });
+mention.start({ post, change, opened: () => { ghost.hide(); tell(); } });
 window.correspo = {
-  suggest: ghost.show,
-  about, cropped: (ticket, id) => handles.cropped(ticket, id ? imageAddress(id) : null),
+  suggest: ghost.show, people: mention.show, help: next => { fix.wants(next); return true; },
+  about: offers, swapWord, settleSlip, cropped: (ticket, id) => handles.cropped(ticket, id ? imageAddress(id) : null),
   load, exec, insertHtml, insertText, insertImage, replaceSignature, paper,
   html: () => { if (!loaded) throw new Error('No document'); return mailHtml(editor.innerHTML.replace(/(<div\b[^<>]*\bdata-signature="company:[^<>]*?) contenteditable="false"/g, '$1')); },
   hold: () => { held.set(++ticket, range().cloneRange()); return ticket; },

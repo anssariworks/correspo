@@ -110,11 +110,11 @@ Preferences, Accounts, "Also send from" adds addresses such as a shared one. Cor
 
 ## Signing in again
 
-When a service wants a new sign-in, the status bar says so and offers it. Servers you change there count at once. Nothing is lost meanwhile. Drafts, and mail that waits to be sent, stay on this PC.
+When a service wants a new sign-in, the status bar says so and offers it. Servers you change there count at once. Nothing is lost meanwhile. Drafts, and mail that waits to be sent, are kept on this PC until then.
 
 ## Removing an account
 
-"Remove from this PC" deletes the sign-in, the local copy of its mail, its drafts and the words learned from its mail here. Nothing changes in the mailbox itself. Correspo asks first and says that drafts you haven't sent go with it.
+"Remove from this PC" deletes the sign-in, the local copy of its mail, its drafts and the words learned from its mail here. Nothing changes in the mailbox itself, and drafts that are in it stay there. Correspo asks first and says that a draft which hasn't reached the mailbox is lost.
 
 ## Where it is kept
 

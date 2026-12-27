@@ -70,6 +70,16 @@ public sealed partial class MailEditorView : Grid, IDisposable
     public event Action<string, string, int>? Suggested;
     bool suggesting;
 
+    /// <summary>What to help with while writing. Asked for whenever a document opens or the look of the page changes.</summary>
+    public Func<WritingHelp>? Help { get; set; }
+    object? Helping => Help?.Invoke() is { } h ? new { capitals = h.Capitals, mistakes = h.Mistakes, grammar = h.Grammar, foreign = h.Foreign } : null;
+    /// <summary>The people whose name begins like the text after an @. Empty text asks for those of this message. Without it an @ is only a letter.</summary>
+    public Func<string, Task<IReadOnlyList<Mentioned>>>? People { get; set; }
+    /// <summary>Somebody was named in the text with an @.</summary>
+    public event Action<Mentioned>? PersonMentioned;
+    /// <summary>Draws the menu of the right mouse button. Without it the browser draws a plain one of its own.</summary>
+    public Action<EditorMenu>? DrawMenu { get; set; }
+
     /// <summary>The document changed. Raised within 100 ms of the first change, and again while changes continue.</summary>
     public event Action? Changed;
     public event Action<EditorState>? StateChanged;
@@ -104,7 +114,7 @@ public sealed partial class MailEditorView : Grid, IDisposable
         await pane.ScriptAsync($"correspo.load({Pane.Literal(new
         {
             html = next.Html, images = next.Images, token = next.Token, rightToLeft = d.RightToLeft, readOnly = d.ReadOnly, fontFamily = d.FontFamily, fontSize = d.FontSize,
-            background = next.Paper.Back, foreground = next.Paper.Text, language = d.Language, dark = Dark(next.Paper.Back), tones = SurfaceTones.Current, edge = Math.Round(Edge.Width / pane.Zoom, 1), suggest = Suggest != null
+            background = next.Paper.Back, foreground = next.Paper.Text, language = d.Language, dark = Dark(next.Paper.Back), tones = SurfaceTones.Current, edge = Math.Round(Edge.Width / pane.Zoom, 1), suggest = Suggest != null, people = People != null, help = Helping
         })})");
         Current(next);
         Ready = true;
@@ -118,7 +128,7 @@ public sealed partial class MailEditorView : Grid, IDisposable
     {
         var now = Open();
         now.Paper = (background, foreground);
-        return pane.ScriptAsync($"correspo.paper({Pane.Literal(background)},{Pane.Literal(foreground)},{(Dark(background) ? "true" : "false")},{Pane.Literal(SurfaceTones.Current)})");
+        return pane.ScriptAsync($"correspo.help({Pane.Literal(Helping)});correspo.paper({Pane.Literal(background)},{Pane.Literal(foreground)},{(Dark(background) ? "true" : "false")},{Pane.Literal(SurfaceTones.Current)})");
     }
 
     void Current(Session expected)
@@ -159,6 +169,7 @@ public sealed partial class MailEditorView : Grid, IDisposable
         core.ContextMenuRequested += async (_, e) =>
         {
             using var wait = e.GetDeferral();
+            if (DrawMenu is { } draw) { e.Handled = true; try { await DrawnAsync(e, draw); } catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException or COMException or JsonException) { } return; }
             // Spelling and the clipboard. The browser's own commands have no meaning in a draft, and its undo doesn't know this one.
             for (int i = e.MenuItems.Count - 1; i >= 0; i--)
                 if (!Offered().IsMatch(e.MenuItems[i].Name) && e.MenuItems[i].Kind != CoreWebView2ContextMenuItemKind.Separator) e.MenuItems.RemoveAt(i);
@@ -173,7 +184,28 @@ public sealed partial class MailEditorView : Grid, IDisposable
     }
 
     /// <summary>What the page says about the place of the caret.</summary>
-    sealed record About(bool InTable = false, int Cells = 0, bool Merged = false, string Shade = "", bool Picture = false);
+    sealed record About(bool InTable = false, int Cells = 0, bool Merged = false, string Shade = "", bool Picture = false, string Word = "", string Before = "", string Slip = "", string Put = "", bool Selected = false, bool Bullets = false, int Number = 0, bool ListAbove = false);
+    /// <summary>The application draws the menu, in the look of all its others. Only the browser can put a spelling right, so it waits for the choice.</summary>
+    async Task DrawnAsync(CoreWebView2ContextMenuRequestedEventArgs e, Action<EditorMenu> draw)
+    {
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX; var at = new Point(e.Location.X / scale, e.Location.Y / scale); int chosen = -1;
+        List<(string, Action)> spelling = []; Action? learn = null;
+        foreach (var item in e.MenuItems)
+        {
+            int id = item.CommandId;
+            if (item.Name.StartsWith("spell", StringComparison.OrdinalIgnoreCase) && item is { IsEnabled: true, Kind: CoreWebView2ContextMenuItemKind.Command }) spelling.Add((item.Label.Replace("&", ""), () => chosen = id));
+            else if (item.Name.Contains("dictionary", StringComparison.OrdinalIgnoreCase)) learn = () => chosen = id;
+        }
+        var about = JsonSerializer.Deserialize<About>(await pane.ScriptAsync("correspo.about()"), json) ?? new();
+        var closed = new TaskCompletionSource();
+        draw(new(at, spelling, learn, about.Word, about.Before, about.Slip, about.Put, about.Selected, about.Bullets, about.Number, about.ListAbove, about.InTable, about.Picture) { Closed = () => closed.TrySetResult() });
+        await closed.Task.WaitAsync(pane.Life);
+        if (chosen >= 0) e.SelectedCommandId = chosen;
+    }
+    /// <summary>Puts another word in the place of the one the menu was opened on.</summary>
+    public Task SwapWordAsync(string word) { Open(); return pane.ScriptAsync($"correspo.swapWord({Pane.Literal(word)})"); }
+    /// <summary>Puts right what was marked where the menu was opened, or leaves it as it is and doesn't mark it again in this draft.</summary>
+    public Task SettleSlipAsync(bool take) { Open(); return pane.ScriptAsync($"correspo.settleSlip({(take ? "true" : "false")})"); }
     /// <summary>The colours offered behind cells in menus. The page's own palette has these and more.</summary>
     static readonly (string Name, string Colour)[] shades = [("No shading", ""), ("Light grey", "#F2F2F2"), ("Light blue", "#DEEBF7"), ("Light green", "#E2F0D9"), ("Light yellow", "#FFF6CC"), ("Light orange", "#FCE5D4"), ("Light red", "#FADBDB"),
         ("Light purple", "#E9E0F3"), ("Grey", "#BFBFBF"), ("Blue", "#9DC3E6"), ("Green", "#A9D18E"), ("Yellow", "#FFE083"), ("Dark grey", "#595959"), ("Dark blue", "#1F5FA8"), ("Dark green", "#3F7D2A")];
@@ -289,6 +321,8 @@ public sealed partial class MailEditorView : Grid, IDisposable
                 var paths = e.AdditionalObjects.OfType<CoreWebView2File>().Select(f => f.Path).Where(p => File.Exists(p) || Directory.Exists(p)).ToArray();
                 if (paths.Length > 0) Later(() => FilesDropped?.Invoke(paths));
                 break;
+            case "people" when People is { } find: Run(() => PeopleAsync(now, find, m)); break;
+            case "mentioned" when m.Href is { Length: > 0 } address: PersonMentioned?.Invoke(new(m.Name ?? "", address)); break;
             case "suggest" when Suggest is { } ask: Run(() => SuggestAsync(now, ask, m)); break;
             case "ghost": suggesting = true; break;
             case "gone": suggesting = false; if (m.Words is { Length: > 0 } words) Suggested?.Invoke(m.Text ?? "", words, m.Taken); break;
@@ -311,6 +345,12 @@ public sealed partial class MailEditorView : Grid, IDisposable
     async Task SuggestAsync(Session now, Func<string, Task<string?>> ask, Message m)
     {
         if (await ask(m.Text ?? "") is { Length: > 0 } words && ReferenceEquals(session, now) && !pane.Disposed) await pane.ScriptAsync($"correspo.suggest({m.Ticket},{Pane.Literal(words)})");
+    }
+
+    async Task PeopleAsync(Session now, Func<string, Task<IReadOnlyList<Mentioned>>> find, Message m)
+    {
+        var people = await find(m.Text ?? "");
+        if (ReferenceEquals(session, now) && !pane.Disposed) await pane.ScriptAsync($"correspo.people({m.Ticket},{Pane.Literal(people.Select(p => new { name = p.Name, address = p.Address }))})");
     }
 
     int pasting;

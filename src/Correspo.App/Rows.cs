@@ -217,6 +217,10 @@ public static class RowShade
     public static readonly DependencyProperty ChosenProperty = DependencyProperty.RegisterAttached("Chosen", typeof(Brush), typeof(RowShade));
     public static Brush? GetChosen(DependencyObject o) => (Brush?)o.GetValue(ChosenProperty);
     public static void SetChosen(DependencyObject o, Brush? shade) => o.SetValue(ChosenProperty, shade);
+    /// <summary>The shade of a row under the pointer.</summary>
+    public static readonly DependencyProperty OverProperty = DependencyProperty.RegisterAttached("Over", typeof(Brush), typeof(RowShade));
+    public static Brush? GetOver(DependencyObject o) => (Brush?)o.GetValue(OverProperty);
+    public static void SetOver(DependencyObject o, Brush? shade) => o.SetValue(OverProperty, shade);
 }
 
 public enum RowCommand { ToggleFlag, Delete, OpenDraft, ToggleRead }

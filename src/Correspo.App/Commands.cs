@@ -3,9 +3,9 @@ namespace Correspo.Shell;
 
 public enum MailCommand
 {
-    New, NewMeeting, Reply, ReplyAll, Forward, ForwardAsAttachment, ReplyWithMeeting,
+    New, NewMeeting, NewOnline, Reply, ReplyAll, Forward, ForwardAsAttachment, ReplyWithMeeting,
     Delete, DeletePermanently, Archive, Junk, Move, Copy, ToggleRead, MarkRead, MarkUnread, ToggleFlag, Flag, Complete, ClearFlag, Categorise,
-    Open, Recall, Resend, Print, SaveAs, Source, WholeSubject, FindFromSender, Undo
+    Open, OpenTab, Recall, Resend, Print, SaveAs, Source, WholeSubject, FindFromSender, Undo
 }
 
 /// <summary>Every mail command in one place. A command acts on exactly the rows passed in, whichever window or menu started it.</summary>
@@ -17,7 +17,7 @@ public static class Commands
         MailCommand.Archive or MailCommand.Junk or MailCommand.Move or MailCommand.Copy => Capability.Move,
         MailCommand.ToggleRead or MailCommand.MarkRead or MailCommand.MarkUnread or MailCommand.ToggleFlag or MailCommand.Flag or MailCommand.Complete or MailCommand.ClearFlag or MailCommand.Categorise => Capability.ChangeState,
         MailCommand.Recall => Capability.Recall,
-        MailCommand.NewMeeting or MailCommand.ReplyWithMeeting => Capability.Calendar,
+        MailCommand.NewMeeting or MailCommand.NewOnline or MailCommand.ReplyWithMeeting => Capability.Calendar,
         _ => Capability.None
     };
     /// <summary>Null when the command can run on these rows, otherwise a sentence saying why it can't.</summary>
@@ -28,11 +28,12 @@ public static class Commands
         bool drafts = rows.Any(r => r.Key.IsLocalDraft);
         if (command == MailCommand.Delete && rows.Count > 0 && rows.All(r => r.Key.IsLocalDraft)) return null;
         if (desk.Obstacle(Needs(command)) is { } why) return why;
+        if (command == MailCommand.NewOnline) return CalendarBook.For(desk).MeetsOnline() ? null : MeetingWindow.NoMeetings;
         if (command == MailCommand.NewMeeting) return null;
         // Two accounts can be with services that differ in what they offer.
         if (Needs(command) != Capability.None && rows.Select(r => r.Key.Account).Distinct().Select(a => desk.Obstacle(Needs(command), a)).FirstOrDefault(w => w != null) is { } no) return no;
         if (rows.Count == 0) return "Select a message first.";
-        if (drafts && command is not (MailCommand.Delete or MailCommand.Open or MailCommand.WholeSubject)) return "This is a draft. Open it to edit or send it.";
+        if (drafts && command is not (MailCommand.Delete or MailCommand.Open or MailCommand.OpenTab or MailCommand.WholeSubject)) return "This is a draft. Open it to edit or send it.";
         if (rows.Count > 1 && command is MailCommand.Reply or MailCommand.ReplyAll or MailCommand.Recall or MailCommand.Resend or MailCommand.Print or MailCommand.Source or MailCommand.ReplyWithMeeting or MailCommand.WholeSubject or MailCommand.FindFromSender)
             return "Select one message for this.";
         if (command == MailCommand.Recall && !rows[0].Header.Outgoing) return "Only messages you sent can be recalled.";
@@ -71,7 +72,10 @@ public static class Commands
             case MailCommand.Flag: if (anchor != null) Pop(anchor, FlagMenu(window, rows)); break;
             case MailCommand.Categorise: if (anchor != null) Pop(anchor, CategoryMenu(window, rows)); break;
             case MailCommand.Open:
-                foreach (var r in rows.Take(10)) if (r.Key.IsLocalDraft) await desk.OpenDraftAsync(r.Key.DraftId); else MessageWindow.Open(desk, r);
+                foreach (var r in rows.Take(10)) if (await desk.WriteOnAsync(r)) { } else MessageWindow.Open(desk, r, (window as MainWindow)?.Searched());
+                break;
+            case MailCommand.OpenTab:
+                foreach (var r in rows.Take(10)) if (await desk.WriteOnAsync(r)) { } else if (Owner(window) is { } main) await main.OpenTabAsync(r);
                 break;
             case MailCommand.Resend: await desk.ComposeAsync(window, ComposeMode.Resend, rows[0]); break;
             case MailCommand.Recall: await Recall.AskAsync(window, rows[0]); break;
@@ -79,12 +83,14 @@ public static class Commands
             case MailCommand.SaveAs: await SaveAsync(window, rows); break;
             case MailCommand.Source: MessageSource.Show(desk, window, rows[0]); break;
             case MailCommand.NewMeeting: Meetings.New(window, null); break;
+            case MailCommand.NewOnline: Meetings.New(window, null, true); break;
             case MailCommand.ReplyWithMeeting: Meetings.New(window, rows[0]); break;
             case MailCommand.WholeSubject: Owner(window)?.OpenSubject(rows[0]); break;
             case MailCommand.FindFromSender: Owner(window)?.Find($"from:{Quote(rows[0].Header.From.Address)}"); break;
             case MailCommand.Undo: await desk.UndoAsync(); return;
         }
         if (window is MessageWindow own && rows.Count == 1 && command != MailCommand.Copy && Needs(command) is Capability.Delete or Capability.Move) await own.LeaveAsync(rows[0]);
+        if (window is MainWindow home && command != MailCommand.Copy && Needs(command) is Capability.Delete or Capability.Move) foreach (var r in rows) await home.LeaveTabAsync(r);
     }
     /// <summary>In Junk Email the same command says the opposite and brings the mail back.</summary>
     static bool InJunk(Desk desk, IReadOnlyList<MessageRow> rows) => rows.Count > 0 && rows.All(r => desk.Work.Folder(r.Key.Account, FolderKind.Junk)?.Id == r.Header.FolderId);
@@ -107,7 +113,7 @@ public static class Commands
         }
         MenuItem Group(string name, IEnumerable<Control> items, MailCommand c)
         {
-            var why = Obstacle(desk, c, rows); var g = new MenuItem { Header = name, IsEnabled = why == null };
+            var why = Obstacle(desk, c, rows); var g = new MenuItem { Header = name, IsEnabled = why == null }.Signed();
             if (why != null) { g.ToolTip = why; ToolTipService.SetShowOnDisabled(g, true); }
             foreach (var i in items) g.Items.Add(i);
             return g.Id("Menu." + c);
@@ -117,7 +123,8 @@ public static class Commands
             yield return Option("Send now", () => _ = SendTimes.MoveAsync(desk, planned, null)).Id("Menu.SendNow"); yield return Option("Change time…", () => _ = SendTimes.AskAsync(window, planned)).Id("Menu.SendTime");
             yield return Option("Cancel and edit", () => _ = SendTimes.EditAsync(desk, planned)).Id("Menu.SendEdit"); yield return new Separator();
         }
-        yield return Item(rows is [{ Key.IsLocalDraft: true }] ? "Open draft" : "Open in new window", MailCommand.Open, "Ctrl+O");
+        yield return Item(rows is [var single] && (single.Key.IsLocalDraft || desk.Writable(single)) ? "Open draft" : "Open in new window", MailCommand.Open, "Ctrl+O");
+        if (!(rows is [var alone] && (alone.Key.IsLocalDraft || desk.Writable(alone))) && (window as MainWindow)?.InTab(rows) != true) yield return Item("Open in new tab", MailCommand.OpenTab, window is MainWindow ? "Ctrl+Click" : "", MailIcons.Tab(16));
         yield return Item("Whole correspondence", MailCommand.WholeSubject);
         yield return new Separator();
         yield return Item("Reply", MailCommand.Reply, "Ctrl+R", MailIcons.Reply(16));
@@ -321,7 +328,7 @@ public static class Folders
         FolderKind.Inbox => Icons.Inbox, FolderKind.Sent => Icons.Sent, FolderKind.Drafts => Icons.Edit, FolderKind.Deleted => Icons.Delete, FolderKind.Junk => Icons.Junk,
         FolderKind.Archive => Icons.Archive, FolderKind.Outbox => Icons.Outbox, _ => Icons.Folder
     };
-    static int Rank(FolderKind kind) => kind switch { FolderKind.Inbox => 0, FolderKind.Drafts => 1, FolderKind.Sent => 2, FolderKind.Archive => 3, FolderKind.Outbox => 5, FolderKind.Junk => 6, FolderKind.Deleted => 7, _ => 4 };
+    static int Rank(FolderKind kind) => kind switch { FolderKind.Inbox => 0, FolderKind.Drafts => 1, FolderKind.Sent => 2, FolderKind.Deleted => 3, FolderKind.Archive => 4, FolderKind.Junk => 5, FolderKind.Outbox => 6, _ => 7 };
     /// <summary>Depth-first, default folders in Outlook's order, others by name. A folder whose parent is unknown still appears at the top level.</summary>
     public static IEnumerable<(MailFolder Folder, int Depth)> Ordered(IEnumerable<MailFolder> source)
     {

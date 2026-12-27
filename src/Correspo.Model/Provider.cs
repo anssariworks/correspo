@@ -59,6 +59,23 @@ public sealed record SubmitResult(SubmitOutcome Outcome, string? Message = null,
 /// </summary>
 public enum SubmissionState { NotFound, Accepted, Rejected, Pending }
 
+/// <summary>A draft as it stands in the mailbox right now.</summary>
+/// <param name="Words">Stands for what it says. A service may touch a draft without changing a word of it, and then its stamp is a new one and this isn't. Empty where that never happens.</param>
+public sealed record OnlineDraft(MessageHeader Header, string Words);
+/// <summary>A mail service that keeps drafts, so that what is begun on one device can be finished on another.</summary>
+public interface IDraftFolder
+{
+    /// <param name="id">What the service calls the draft. Null to look for it by its mark alone.</param>
+    /// <param name="mark">What it was put there with. Empty when it began somewhere else.</param>
+    /// <returns>No draft when it isn't among the drafts any more. Kept then says that the service still has it elsewhere: it was sent, or lies in Deleted Items.</returns>
+    Task<(OnlineDraft? Draft, bool Kept)> DraftAsync(string account, string? id, string mark, CancellationToken cancel);
+    /// <summary>Whether new words can take the place of the old ones in a draft that is there. Otherwise a new one is put beside it, and the old one is taken away afterwards.</summary>
+    bool Replaces => true;
+    /// <summary>Puts a draft into the mailbox. The token of what is handed over is its mark, and nothing is ever sent by this.</summary>
+    /// <param name="over">The draft whose words these replace, when its files stay the same. Only for a service that <see cref="Replaces"/>.</param>
+    Task<OnlineDraft> PutDraftAsync(Submission draft, string? over, CancellationToken cancel);
+}
+
 /// <summary>
 /// The only boundary between Correspo and a mail system. The controlled mailbox and classic Outlook implement the same contract,
 /// so the rest of the application cannot tell them apart. Implementations are thread-safe and never touch the UI thread.
@@ -240,7 +257,8 @@ public interface ICalendar
     /// Creates or updates. When there are attendees and notify is set, invitations or updates are delivered as real messages.
     /// A new event has no Id and brings a Uid of its own. Saving it again with the same Uid, because the first answer was lost, creates nothing new and invites nobody a second time.
     /// </summary>
-    Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel);
+    /// <param name="onlyChanged">Of the people in the meeting, only those who were added or removed are told. For a change that leaves everything else as it is.</param>
+    Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel, bool onlyChanged = false);
     Task CancelEventAsync(string account, string id, DateTimeOffset? occurrence, SeriesScope scope, bool notify, string? comment, CancellationToken cancel);
     Task<CalendarEvent> RespondAsync(string account, string uid, DateTimeOffset? occurrence, ResponseStatus response, string? comment,
         bool sendResponse, (DateTimeOffset Start, DateTimeOffset End)? proposed, CancellationToken cancel);

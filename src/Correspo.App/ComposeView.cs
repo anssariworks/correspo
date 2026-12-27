@@ -114,12 +114,14 @@ public sealed class ComposeView : DockPanel, IDisposable
         // A name that is carried from one line to another lands wherever it is let go in the header, in the line nearest to it. Words for the subject stay the subject's.
         RecipientBox.Landing(form, () => [to, cc, bcc], at => at != null && (at == subject || Ancestor<TextBox>(at) == subject));
 
-        files = new AttachmentStrip(desk, window) { Margin = new(Side, 0, Side, Space.X3) };
+        // What goes along with the message stands under the tools, at the top of what is written.
+        files = new AttachmentStrip(desk, window) { Margin = new(Side, Space.X3, Side, 0) };
+        var along = new DockPanel(); along.DockIn(arriving, Dock.Bottom); along.DockIn(files); enclosed.Child = along; enclosed.Id("Compose.Enclosed").Tint(Ground);
         BuildTools();
         // Everything above the tools. In a very low window these lines scroll, so that the tools and some of the text are always there.
-        head.Children.Add(form); head.Children.Add(bars); head.Children.Add(files); head.Children.Add(arriving); above.Content = head;
+        head.Children.Add(form); head.Children.Add(bars); above.Content = head;
         // They move a whole line at a time, so none is left half in sight.
-        var cut = Rule(); cut.Margin = new(Side, 0, Side, 0);
+        var cut = Rule(); // from edge to edge, like the line under the tools
         above.ScrollChanged += (_, e) => { if (e.VerticalChange != 0) Step(e.VerticalChange > 0, true); Trim(); };
         int turned = 0;
         above.PreviewMouseWheel += (_, e) =>
@@ -136,13 +138,13 @@ public sealed class ComposeView : DockPanel, IDisposable
         // Undo and Redo belong to what was written in last: an address line, the subject or the text.
         form.GotKeyboardFocus += (_, e) => { if (e.NewFocus is DependencyObject at) Took(Ancestor<RecipientBox>(at) is { } box ? box : at == subject ? subject : wrote); };
         editor.GotFocus += (_, _) => Took(null); names.Changed += Ways;
-        this.DockIn(header, Dock.Top);
+        this.DockIn(header, Dock.Top); this.DockIn(enclosed, Dock.Top);
         this.DockIn(editor);
-        SizeChanged += (_, _) => { if (close != ActualHeight < Low || nearer != ActualHeight < Middling) Rows(); Fit(); Room(); }; band.SizeChanged += (_, _) => Room(); head.SizeChanged += (_, _) => { Fit(); Room(); }; Loaded += (_, _) => { Gauge(); Fit(); Room(); };
+        SizeChanged += (_, _) => { if (close != ActualHeight < Low || nearer != ActualHeight < Middling) Rows(); Fit(); Room(); }; band.SizeChanged += (_, _) => Room(); enclosed.SizeChanged += (_, _) => { Fit(); Room(); }; head.SizeChanged += (_, _) => { Fit(); Room(); }; Loaded += (_, _) => { Gauge(); Fit(); Room(); };
 
         editor.CleanPaste = html => work.Formats.CleanPaste(html, desk.Pref.Paste);
         editor.CleanPasteAs = (html, way) => work.Formats.CleanPaste(html, Enum.Parse<PasteMode>(way));
-        editor.ImagePasted = InlineAsync;
+        editor.ImagePasted = InlineAsync; WritingTools.Equip(editor, desk, window); WritingTools.Mentions(editor, to, cc, bcc);
         editor.Changed += () => { if (!Ready) return; if (bars.Tag is "blockers" && !dirty) _ = LateAsync(); else Touch(); };
         editor.StateChanged += Reflect;
         editor.FilesDropped += paths => _ = AttachAsync(paths);
@@ -189,7 +191,7 @@ public sealed class ComposeView : DockPanel, IDisposable
     const double TextRoom = 180;
     /// <summary>The least the text itself is given. It gives way down to this before a line from the sender to the subject goes out of sight.</summary>
     const double TextLeast = 60;
-    /// <summary>What the text keeps for itself before the notes and files under the subject scroll.</summary>
+    /// <summary>What the text keeps for itself before the notes under the subject and the files under the tools scroll.</summary>
     const double TextKept = 104;
     /// <summary>Beside the strip, From keeps at least this much of the sender's address: all but a very long one, and in few words the name alone.</summary>
     const double FromFull = 150, FromLeast = 40;
@@ -200,6 +202,11 @@ public sealed class ComposeView : DockPanel, IDisposable
     readonly ScrollViewer above = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
     readonly StackPanel strip, head = new();
     readonly Border header = new();
+    /// <summary>The files of the message, and those that are still on their way into it.</summary>
+    readonly Border enclosed = new();
+    internal Border Enclosed => enclosed;
+    /// <summary>One row of files. However low the window is, they keep that much and scroll in it.</summary>
+    const double OneRow = 48;
     readonly Button discard;
     readonly List<TextBlock> labels = [];
     readonly Border subjectLine;
@@ -208,7 +215,7 @@ public sealed class ComposeView : DockPanel, IDisposable
     /// <summary>Send stands beside all the lines. When they don't all fit it stands beside the people only, so that the lines can scroll and Send stays whole.</summary>
     bool parted;
     string told = "";
-    void Tell(string text) { told = text; saved.Text = brief && text.StartsWith("Saved ", StringComparison.Ordinal) ? quiet ? "" : "Saved" : text; saved.ToolTip = saved.Text == text ? null : text; }
+    void Tell(string text) { told = text; saved.Text = brief && text.StartsWith("Saved ", StringComparison.Ordinal) ? quiet ? "" : "Saved" : text; saved.ToolTip = !finished && desk.Connected && text.StartsWith("Saved ", StringComparison.Ordinal) && work.Online.Refusal(Id) is { } why ? $"{text}, on this PC only. {why}" : saved.Text == text ? null : text; }
 
     /// <summary>The lines above the tools as the blocks they scroll by, each named by its last line and measured from the top of them all. Send keeps the lines beside it together.</summary>
     List<(double Top, double End, FrameworkElement Line)> Blocks()
@@ -223,19 +230,19 @@ public sealed class ComposeView : DockPanel, IDisposable
         if (!beside) Add(strip);
         if (parted) { Add(top, cc); Add(bcc); Add(subjectLine); } else Add(top, subjectLine);
         foreach (FrameworkElement bar in bars.Children) Add(bar);
-        Add(files);
-        foreach (FrameworkElement file in arriving.Children) Add(file);
         return all;
     }
     /// <summary>Where the lines may stand when they scroll: at rest, and then each with the start of a block at the very top, so that nothing is left of the one before it.</summary>
     static IEnumerable<double> Stops(List<(double Top, double End, FrameworkElement Line)> blocks) => blocks.Select((b, i) => i == 0 ? 0 : b.Top);
     /// <summary>
     /// Shares the height between the lines above the tools and the text. The text gives way first: down to a few lines of it for the lines from the sender to the subject,
-    /// less far for the notes and files under them. When that is not enough the lines scroll, and they end with a whole line, after Cc at the least, so that Send and the people are in sight.
+    /// less far for the notes under them. The files under the tools take what is left over above that, one row of them at the least. When that is not enough the lines scroll, and they end with a whole line, after Cc at the least, so that Send and the people are in sight.
     /// </summary>
     void Room()
     {
         double free = ActualHeight - band.ActualHeight - 2 - editor.Margin.Top - editor.Margin.Bottom;
+        if (ActualHeight > 0) files.MaxHeight = Math.Max(OneRow, free - head.Children.Cast<UIElement>().Sum(c => c.DesiredSize.Height) - TextKept);
+        free -= enclosed.ActualHeight;
         bool apart = ActualHeight > 0 && form.DesiredSize.Height + TextLeast > free;
         if (apart != parted) { parted = apart; Fields(); head.UpdateLayout(); }
         double whole = head.Children.Cast<UIElement>().Sum(c => c.DesiredSize.Height), fold = double.PositiveInfinity, under = 0;
@@ -283,6 +290,7 @@ public sealed class ComposeView : DockPanel, IDisposable
         fromText.Height = double.NaN; Rows();
         // The header fills the top of the pane, corners included. The page under it stays clear of the pane's round corners.
         double round = !own && desk.Pref.Rounded ? Metric.PanelRadius - (desk.Pref.PanelOutlines ? 1 : 0) : 0; header.CornerRadius = new(round, round, 0, 0);
+        attach.Resources["IconCorner"] = new CornerRadius(desk.Pref.Rounded ? 12 : corner);
         editor.Margin = new(0, 0, 0, desk.Pref.Rounded ? Space.X3 : 0);
         band.Padding = new(Side, Space.X3, Side, Space.X3);
         Fields();
@@ -297,7 +305,7 @@ public sealed class ComposeView : DockPanel, IDisposable
         get;
         set
         {
-            if (field == value) return; field = value; header.Tint(value); var (back, text) = Sheet; editor.Surround = ColorOf(back).Color;
+            if (field == value) return; field = value; header.Tint(value); enclosed.Tint(value); var (back, text) = Sheet; editor.Surround = ColorOf(back).Color;
             if (editor.Ready) _ = desk.Guard(() => editor.PaperAsync(back, text), "Could not change the colours of the page.");
         }
     } = "Paper";
@@ -321,6 +329,7 @@ public sealed class ComposeView : DockPanel, IDisposable
             stored = await work.Drafts.GetAsync(Id, work.Life) ?? stored;
         }
         else if (stored.State is DraftState.Sending or DraftState.Checking) { desk.Say("This message is being sent and can't be edited."); End(); return; }
+        desk.Writes(Id, true);
         await FillAsync(stored); await ElsewhereAsync(stored);
         if (focus && !disposed) await FocusAsync();
     }
@@ -457,7 +466,7 @@ public sealed class ComposeView : DockPanel, IDisposable
             {
                 // Another window saved this draft. Neither version may be lost, so this one becomes its own draft.
                 draft = await work.Drafts.SaveAsync(next with { Id = Guid.NewGuid(), Revision = 0, Token = null }, CancellationToken.None);
-                Id = draft.Id;
+                desk.Writes(Id, false); Id = draft.Id; if (!disposed) desk.Writes(Id, true);
                 desk.Say("This draft was also changed somewhere else. Your version is saved as a separate draft.", problem: true);
             }
             if (!dirty) Tell("Saved " + draft.Updated.ToLocalTime().ToString("t"));
@@ -492,7 +501,8 @@ public sealed class ComposeView : DockPanel, IDisposable
     {
         bool kept = await KeepAsync();
         if (finished || draft == null) return true;
-        if (!touched && draft.Revision <= 1 && draft.State == DraftState.Editing)
+        // One that also lies in the mailbox was begun somewhere else. Only looking at it must not throw it away there.
+        if (!touched && draft.Revision <= 1 && draft.State == DraftState.Editing && !await work.Online.LinkedAsync(Id))
         {
             finished = true;
             await desk.Guard(() => work.Drafts.DiscardAsync(Id, CancellationToken.None), "Could not remove the empty draft.");
@@ -636,7 +646,7 @@ public sealed class ComposeView : DockPanel, IDisposable
     {
         arriving.Children.Clear();
         foreach (var i in incoming) arriving.Children.Add(ReaderView.Bar("\uE723", $"Attaching {i.Name}…", false, ("Stop", i.Stop.Cancel)));
-        foreach (FrameworkElement bar in arriving.Children) bar.Margin = new(Side, 0, Side, Space.X2);
+        foreach (FrameworkElement bar in arriving.Children) bar.Margin = new(Side, bar == arriving.Children[0] ? Space.X3 : Space.X2, Side, 0);
     }
     /// <summary>Waits for everything that is still being attached and returns what didn't arrive.</summary>
     async Task<List<string>> FilesAsync()
@@ -735,7 +745,7 @@ public sealed class ComposeView : DockPanel, IDisposable
     {
         MenuItem Choice<T>(string name, T now, Action<T> set, params (string, T)[] values) where T : notnull
         {
-            var g = new MenuItem { Header = name };
+            var g = new MenuItem { Header = name }.Signed();
             foreach (var (text, value) in values) g.Items.Add(Option(text, () => { set(value); ShowBars(); Touch(); }, check: now.Equals(value)));
             return g;
         }
@@ -744,7 +754,7 @@ public sealed class ComposeView : DockPanel, IDisposable
         if (!sign.IsVisible) yield return Option("Signature…", () => _ = SignatureMenuAsync(more), icon: Symbol(Icons.Signature)).Id("More.Signature");
         // Three parts. First everything that is put into the message, each with its icon: the large buttons the band had no room for stand with the others of their kind.
         if (!editor.State.InTable) yield return Option("Table…", () => TableGrid(more), icon: Symbol(Icons.Table));
-        yield return Option("Picture…", PickPicture, icon: Symbol(Icons.Picture));
+        if (!picture.IsVisible) yield return Option("Picture…", PickPicture, icon: Symbol(Icons.Picture)).Id("More.Picture");
         yield return Option("Attach an email…", () => _ = AttachMessagesAsync(MailPicker.Ask(window, work)), icon: Symbol(Icons.Mail)).Id("Compose.AttachEmail");
         yield return new Separator();
         // Then the text: the table the caret stands in, and the tools the band had no room for.
@@ -788,29 +798,37 @@ public sealed class ComposeView : DockPanel, IDisposable
         public bool Floor => floor;
         public Func<IEnumerable<Control>> Menu => menu;
         public double Width; public bool Shed;
+        /// <summary>The row it stands in now. In a narrow window it can be the other one, when that has room.</summary>
+        public int At;
     }
-    /// <summary>How the large buttons stand: each with its word beside two rows of tools, or everything small in one row. A narrow band hands Signature and then Link to More; it never mixes the two sizes.</summary>
-    internal enum Shape { Wide, Low }
+    /// <summary>
+    /// How the things that are put into a message stand at the end of the tools. Attach is one tall button at the very edge, beside all the rows, and the others stand before it, each on a row of the tools.
+    /// They have their words where there is room to spare. In a low window everything stands in one row.
+    /// </summary>
+    internal enum Shape { Wide, Slim, Low }
     static readonly (string Colour, string Name)[] inks = [("#1B1B1B", "Black"), ("#595959", "Grey"), ("#C00000", "Dark red"), ("#E8590C", "Orange"), ("#9A6700", "Brown"), ("#107C41", "Green"), ("#0B7285", "Teal"), ("#0B63B6", "Blue"), ("#5F3DC4", "Purple"), ("#A61E4D", "Pink")];
     static readonly (string Colour, string Name)[] markers = [("transparent", "No highlight"), ("#FFF59D", "Yellow"), ("#C8E6C9", "Green"), ("#B3E5FC", "Blue"), ("#F8BBD0", "Pink"), ("#FFE0B2", "Orange"), ("#E1BEE7", "Purple"), ("#D7DBDF", "Grey")];
     static readonly string[] fontNames = ["Aptos", "Arial", "Calibri", "Cambria", "Georgia", "Segoe UI", "Tahoma", "Times New Roman", "Verdana", "Sakkal Majalla", "Dubai", "Simplified Arabic", "Traditional Arabic"];
     static readonly string[] sizeNames = ["8", "9", "10", "10.5", "11", "12", "14", "16", "18", "20", "24", "28", "36", "48"];
     static readonly Size open = new(double.PositiveInfinity, double.PositiveInfinity);
-    readonly Border band = new(), divider = Rule(true), inkBar = PenBar(), markerBar = PenBar();
+    readonly Border band = new(), inkBar = PenBar(), markerBar = PenBar();
     readonly Decorator alignFace = new(), directionFace = new();
     Button undo = null!, redo = null!, cut = null!, copy = null!, painter = null!;
     bool keepPainting;
     const string justified = "M2,3 H14 M2,6.3 H14 M2,9.6 H14 M2,12.9 H14";
     static double ToolHeight => Metric.IconButton;
-    readonly StackPanel[] lines = [Line(), Line()];
+    readonly StackPanel[] lines = [Line(), Line(), Line()];
     readonly Grid side = new();
     readonly List<ToolGroup> groups = [];
     readonly Dictionary<string, Button> toggles = [];
+    /// <summary>The width of each with its word.</summary>
     readonly Dictionary<Button, double> wide = [];
-    /// <summary>Large buttons the band has no room for. More offers them.</summary>
+    /// <summary>The width of Attach when it is as low as a tool and has its word beside it.</summary>
+    double flat;
+    /// <summary>Those of them the band has no room for. More offers them.</summary>
     readonly HashSet<Button> stowed = [];
     readonly ComboBox fonts = new(), sizes = new();
-    Button attach = null!, link = null!, sign = null!, more = null!;
+    Button attach = null!, link = null!, picture = null!, sign = null!, more = null!;
     /// <summary>What the two pens hold: the colours chosen last, as in Outlook.</summary>
     string ink = "#C00000", marker = "#FFF59D";
     string aligned = "left"; bool rightToLeft;
@@ -842,7 +860,7 @@ public sealed class ComposeView : DockPanel, IDisposable
             Option(name, () => { Exec(command, value); if (editor.Ready) _ = editor.FocusAsync(false); }, shortcut, check, enabled, icon).Id("Menu." + command + (value is null ? "" : "." + value));
         void Group(int row, string kind, bool floor, Func<IEnumerable<Control>> menu, params UIElement[] tools)
         {
-            var view = Line(tools); if (lines[row].Children.Count > 0) view.Margin = new(Space.X2, 0, 0, 0);
+            var view = Line(tools); view.Margin = new(Least, 0, 0, 0);
             lines[row].Children.Add(view); groups.Add(new(view, row, kind, floor, menu));
         }
         // A pen puts on the colour it holds. The arrow beside it changes the colour.
@@ -865,10 +883,10 @@ public sealed class ComposeView : DockPanel, IDisposable
         {
             Button arrow = null!; arrow = Fmt(choose, Symbol(Icons.ChevronDown, "Sub", 8), () => Pop(make, items()), id); arrow.Width = Space.X4; return Line(make, arrow);
         }
-        IEnumerable<Control> BulletItems() => TextMenus.Bullets(editor.State, Mark); IEnumerable<Control> NumberItems() => TextMenus.Numbers(editor.State, Mark);
+        IEnumerable<Control> BulletItems() => TextMenus.Bullets(editor.State, Mark, window); IEnumerable<Control> NumberItems() => TextMenus.Numbers(editor.State, Mark, window);
         void Mark(EditorCommand command, string? style) { Exec(command, style); if (editor.Ready) _ = editor.FocusAsync(false); }
 
-        fonts.IsEditable = sizes.IsEditable = true; fonts.Width = 116; sizes.Width = 68; fonts.Padding = sizes.Padding = new(Space.X2, 0, 0, 0); sizes.Margin = new(Space.X1, 0, 0, 0);
+        fonts.IsEditable = sizes.IsEditable = true; fonts.Width = FontLeast; sizes.Width = 68; fonts.Padding = sizes.Padding = new(Space.X2, 0, 0, 0); sizes.Margin = new(Space.X1, 0, 0, 0);
         fonts.VerticalAlignment = sizes.VerticalAlignment = VerticalAlignment.Center; fonts.Named("Font").Id("Format.Font"); sizes.Named("Font size").Id("Format.Size");
         // The theme makes room in these boxes for a row of its own height. Here they are as low as the tools beside them, and a size needs its few digits whole.
         foreach (var box in new[] { fonts, sizes }) box.Loaded += (_, _) => { if (box.Template.FindName("PART_EditableTextBox", box) is TextBox field) { field.MinHeight = 0; field.MinWidth = 0; field.Margin = new(0); field.Padding = new(Space.X2, 0, 0, 0); field.VerticalAlignment = VerticalAlignment.Stretch; field.VerticalContentAlignment = VerticalAlignment.Center; } };
@@ -898,7 +916,7 @@ public sealed class ComposeView : DockPanel, IDisposable
         // First row: the look of the letters, then lists and paragraphs, and the way back.
         Group(0, "Text", true, () => [Folded("Font", fontNames.Select(f => (Control)Option(f, () => SetFont(f), check: editor.State.Font == f))), Folded("Size", sizeNames.Select(s => (Control)Option(s, () => SetSize(s), check: editor.State.Size.ToString("0.#", CultureInfo.InvariantCulture) == s)))], fonts, sizes);
         Group(0, "Text", false, () => [Folded("Change case", CaseItems()), Item("Clear formatting", EditorCommand.ClearFormatting, "Ctrl+Space")],
-            Drop("Change case  Shift+F3", Letters("Aa", 12), "ChangeCase", CaseItems), Cmd("Clear formatting  Ctrl+Space", Icons.Eraser, EditorCommand.ClearFormatting));
+            Drop("Change case  Shift+F3", Letters("Aa", 14), "ChangeCase", CaseItems), Cmd("Clear formatting  Ctrl+Space", Icons.Eraser, EditorCommand.ClearFormatting));
         Group(0, "Paragraph", false, () => [Item("Bullets", EditorCommand.Bullets, "Ctrl+Shift+L", editor.State.Bullets), Folded("Bullet style", BulletItems()), Item("Numbering", EditorCommand.Numbering, check: editor.State.Numbering), Folded("Number style", NumberItems()), Item("Decrease indent", EditorCommand.Outdent), Item("Increase indent", EditorCommand.Indent)],
             Listed(Cmd("Bullets  Ctrl+Shift+L", Icons.Bullets, EditorCommand.Bullets, "bullets"), "Bullet style", "BulletStyle", BulletItems), Listed(Cmd("Numbering", ListIcon(), EditorCommand.Numbering, "numbering"), "Number style", "NumberStyle", NumberItems),
             Cmd("Decrease indent", Drawn("M2,3 H14 M8,6.5 H14 M8,9.5 H14 M2,13 H14 M5,6 L2.5,8 L5,10"), EditorCommand.Outdent), Cmd("Increase indent", Drawn("M2,3 H14 M8,6.5 H14 M8,9.5 H14 M2,13 H14 M2.5,6 L5,8 L2.5,10"), EditorCommand.Indent));
@@ -929,26 +947,27 @@ public sealed class ComposeView : DockPanel, IDisposable
             Cmd("Paste  Ctrl+V", Icons.Paste, EditorCommand.Paste), pasteArrow, cut, copy, painter);
 
         // To the right: what is put into a message. These take the keyboard like any other button.
-        Button Big(string hint, string glyph, string word, Action run, string id)
+        Button Put(string hint, string glyph, string word, Action run, string id)
         {
-            var icon = Symbol(glyph, "Ink", 20); icon.HorizontalAlignment = HorizontalAlignment.Center;
-            var label = LabelText(word, "Ink", Type.Caption); label.HorizontalAlignment = HorizontalAlignment.Center; label.Margin = new(0, Space.X1, 0, 0);
-            var face = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; face.Children.Add(icon); face.Children.Add(label);
+            var face = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; face.Children.Add(Symbol(glyph)); face.Children.Add(LabelText(word, "Ink", Type.Caption));
             var b = IconButton(hint, face, run).Id(id); side.Children.Add(b); return b;
         }
-        attach = Big("Attach files", Icons.Attach, "Attach", PickFiles, "Compose.Attach");
-        link = Big("Link  Ctrl+K", Icons.Link, "Link", AskLink, "Format.Link");
-        sign = Big("Signature", Icons.Signature, "Signature", () => _ = SignatureMenuAsync(sign), "Compose.Signature");
-        more = Big("More", Icons.More, "More", () => Pop(more, MoreMenu()), "Compose.Options");
+        link = Put("Link  Ctrl+K", Icons.Link, "Link", AskLink, "Format.Link");
+        picture = Put("Picture", Icons.Picture, "Picture", PickPicture, "Format.Picture");
+        sign = Put("Signature", Icons.Signature, "Signature", () => _ = SignatureMenuAsync(sign), "Compose.Signature");
+        more = Put("More", Icons.More, "More", () => Pop(more, MoreMenu()), "Compose.Options");
+        // Attach is wanted most, so it is the large one, at the edge, and has a ground of its own like Send above it.
+        attach = Put("Attach files", Icons.Attach, "Attach", PickFiles, "Compose.Attach"); attach.SetResourceReference(Control.BackgroundProperty, "HoverVeil");
 
-        var rows = new StackPanel { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center }; rows.Children.Add(lines[0]); rows.Children.Add(lines[1]);
-        side.RowDefinitions.Add(new()); side.RowDefinitions.Add(new()); for (int i = 0; i < 4; i++) side.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        divider.Margin = new(Space.X2, Space.X1, Space.X2, Space.X1);
-        var tools = new Grid(); tools.ColumnDefinitions.Add(new()); tools.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); tools.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        tools.Children.Add(rows); tools.Children.Add(divider.At(0, 1)); tools.Children.Add(side.At(0, 2));
+        var rows = new StackPanel { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center }; foreach (var line in lines) rows.Children.Add(line);
+        for (int i = 0; i < 3; i++) side.RowDefinitions.Add(new() { Height = GridLength.Auto }); for (int i = 0; i < 4; i++) side.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        // No line between the two: the distance and the shared rows say what belongs together.
+        side.VerticalAlignment = VerticalAlignment.Center; side.Margin = new(Apart, 0, 0, 0);
+        var tools = new Grid(); tools.ColumnDefinitions.Add(new()); tools.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        tools.Children.Add(rows); tools.Children.Add(side.At(0, 1));
         band.Child = tools; band.Id("Compose.Tools");
     }
-    static MenuItem Folded(string name, IEnumerable<Control> items) { var m = new MenuItem { Header = name }; foreach (var i in items) m.Items.Add(i); return m; }
+    static MenuItem Folded(string name, IEnumerable<Control> items) { var m = new MenuItem { Header = name }.Signed(); foreach (var i in items) m.Items.Add(i); return m; }
     /// <summary>One letter is a letter of the app's own font. The sign for a text colour in the icon font has a line of its own under the A.</summary>
     internal const string InkSign = "A";
     internal static Grid PenFace(string glyph, Border bar)
@@ -965,64 +984,122 @@ public sealed class ComposeView : DockPanel, IDisposable
         yield return new Separator(); yield return Option("More colours…", () => { if (Palette.Pick(window, Colors.Black) is { } c) set(c); });
     }
 
-    /// <summary>A large button with its word under the icon, or the same button as a small one.</summary>
-    static void Face(Button b, bool large)
+    /// <summary>The distance between the tools for the text and what is put into the message.</summary>
+    const double Apart = Space.X4;
+    /// <summary>The least distance between two groups of tools. Each button keeps some room around its picture already.</summary>
+    const double Least = Space.X1;
+    /// <summary>The box with the name of the font. It takes some of the room its row has to spare, so that a long name can be read.</summary>
+    const double FontLeast = 104, FontFull = 160;
+    /// <summary>Three faces for one button: tall with its word under the icon, as high as a tool with its word after the icon, or the icon alone.</summary>
+    static void Face(Button b, bool tall, bool word)
     {
-        var face = (StackPanel)b.Content; ((TextBlock)face.Children[0]).FontSize = large ? 20 : Metric.Glyph; face.Children[1].Show(large);
-        b.Width = b.Height = large ? double.NaN : Metric.IconButton; b.MinWidth = large ? Space.X8 + Space.X4 : 0; b.Padding = large ? new(Space.X2, Space.X1, Space.X2, Space.X1) : new(0);
-        b.VerticalAlignment = large ? VerticalAlignment.Stretch : VerticalAlignment.Center;
+        var face = (StackPanel)b.Content; var icon = (TextBlock)face.Children[0]; var label = (TextBlock)face.Children[1];
+        face.Orientation = tall ? Orientation.Vertical : Orientation.Horizontal; icon.FontSize = tall ? 20 : Metric.Glyph; label.Show(tall || word); label.Margin = tall ? new(0, Space.X1, 0, 0) : new(Space.X2, 0, 0, 0);
+        icon.HorizontalAlignment = label.HorizontalAlignment = HorizontalAlignment.Center; icon.VerticalAlignment = label.VerticalAlignment = VerticalAlignment.Center;
+        b.Width = tall || word ? double.NaN : Metric.IconButton; b.Height = tall ? double.NaN : ToolHeight; b.MinWidth = tall ? Space.X8 + Space.X6 : 0;
+        b.Padding = tall ? new(Space.X2, Space.X1, Space.X2, Space.X1) : word ? new(Space.X2, 0, Space.X3, 0) : new(0);
+        // Under each other the icons stand in one line and the words begin in one line.
+        b.HorizontalContentAlignment = !tall && word ? HorizontalAlignment.Left : HorizontalAlignment.Center; b.VerticalAlignment = tall ? VerticalAlignment.Stretch : VerticalAlignment.Center;
     }
     /// <summary>How wide each group and each large button wants to be. That changes with the text size and the density.</summary>
     void Gauge()
     {
-        foreach (var g in groups) { g.View.Visibility = Visibility.Visible; g.View.Measure(open); g.Width = g.View.DesiredSize.Width; }
-        foreach (var b in new[] { attach, link, sign, more }) { Face(b, true); b.Margin = new(0); b.Visibility = Visibility.Visible; b.Measure(open); wide[b] = b.DesiredSize.Width; }
+        fonts.Width = FontLeast;
+        foreach (var g in groups) { g.View.Visibility = Visibility.Visible; g.View.Margin = new(Least, 0, 0, 0); g.View.Measure(open); g.Width = g.View.DesiredSize.Width; }
+        foreach (var b in new[] { attach, link, sign, picture, more }) { Face(b, b == attach, true); b.Margin = new(0); b.Visibility = Visibility.Visible; b.Measure(open); wide[b] = b.DesiredSize.Width; }
+        Face(attach, false, true); attach.Measure(open); flat = attach.DesiredSize.Width;
         rowHeight = groups.Max(g => g.View.DesiredSize.Height); gauged = true;
     }
+    // The groups by the order they were made in: font, capitals, lists, styles, undo, then bold and its neighbours, pens, small letters, alignment, clipboard.
+    /// <summary>What a narrow window keeps first, and the order the groups stand in when they flow from one row into the next.</summary>
+    static readonly int[] Wanted = [5, 6, 0, 2, 8, 1, 4, 3, 7, 9], Along = [0, 5, 6, 2, 8, 1, 3, 7, 4, 9];
+    /// <summary>The groups that can stand at the end of the other row when their own is too long. Everything else keeps its place then.</summary>
+    static readonly int[] Movable = [3, 4];
+    /// <summary>The small letters and the clipboard, which most people use by their keys. They alone don't make a third row.</summary>
+    static readonly int[] Spare = [7, 9];
+    /// <summary>The room the text has beside three rows of tools.</summary>
+    const double TextWide = 300;
+    /// <summary>How much further apart the groups of a row may stand so that it ends where the others end.</summary>
+    const double Loose = 72;
     /// <summary>
-    /// Gives the band what fits. Groups go into More from the right, the longer row first, then Signature and Link,
-    /// then the last groups, and Attach last of all. More always stays, so nothing is out of reach.
+    /// Gives the band what fits. The tools for the text fill two rows from the first edge to Attach, which stands at the other edge and is as tall as they are, with its small neighbours before it. In a narrower window they
+    /// flow over three rows, where there is height for them. What finds no room goes into More: first the groups that are wanted least, then Signature and Link, then the last groups, and Attach last of all.
+    /// More always stays, so nothing is out of reach.
     /// </summary>
     void Fit()
     {
         if (!gauged || band.ActualWidth <= 0) return;
+        double over = head.Children.Cast<UIElement>().Sum(c => c.DesiredSize.Height) + enclosed.ActualHeight;
+        double Tall(int n) => rowHeight * n + Space.X1 * (n - 1) + band.Padding.Top + band.Padding.Bottom;
         // A window too low for the lines above the tools, two rows of them and the text gets one row.
-        double tall = rowHeight * 2 + Space.X1 + band.Padding.Top + band.Padding.Bottom;
-        bool low = head.Children.Cast<UIElement>().Sum(c => c.DesiredSize.Height) + tall + TextRoom > ActualHeight;
-        double room = band.ActualWidth - band.Padding.Left - band.Padding.Right, gap = Metric.ButtonGap, small = Metric.IconButton, rule = divider.Margin.Left + divider.Margin.Right + 1;
-        var shape = low ? Shape.Low : Shape.Wide; Button[] all = [attach, link, sign, more];
-        stowed.Clear(); foreach (var g in groups) g.Shed = low && g.Row == 0;
-        double Row(int r) => groups.Where(g => g.Row == r && !g.Shed).Sum(g => g.Width);
+        bool low = over + Tall(2) + TextRoom > ActualHeight; int most = low ? 1 : over + Tall(3) + TextWide > ActualHeight ? 2 : 3;
+        double room = band.ActualWidth - band.Padding.Left - band.Padding.Right, gap = Metric.ButtonGap, small = Metric.IconButton;
+        var shape = low ? Shape.Low : Shape.Wide; int rows = low ? 1 : 2; bool named = low && room > 480;
+        stowed.Clear();
+        // The columns before Attach, from top to bottom. A picture has a button of its own where two rows would leave a hole, and More has it otherwise.
+        List<Button[]> Columns() => rows == 2 && !stowed.Contains(sign) ? [[link, sign], [picture, more]] : [.. new[] { link, sign, more }.Where(b => !stowed.Contains(b)).Chunk(rows)];
         double Side()
         {
-            var parts = all.Where(b => !stowed.Contains(b)).Select(b => shape == Shape.Wide ? wide[b] : small).ToList();
-            return rule + parts.Sum() + gap * Math.Max(0, parts.Count - 1);
+            var parts = Columns().Select(c => shape == Shape.Wide ? c.Max(b => wide[b]) : small).ToList(); double before = Apart + parts.Sum() + gap * (parts.Count - 1);
+            return stowed.Contains(attach) ? before : before + Space.X2 + (!low ? wide[attach] : named ? flat : small);
         }
-        bool Tight() => Math.Max(Row(0), Row(1)) + Side() > room;
-        bool Shed(bool keepFloor)
+        // Every group keeps the space before it, and a row takes the first of them back.
+        double Used(int r, IEnumerable<int> some) => some.Where(i => groups[i].At == r).Sum(i => groups[i].Width) - Least;
+        // Two rows hold every group in its own place, or with one of them moved. Only where that isn't enough do they flow freely.
+        bool Flow(List<int> some, bool freely = true)
         {
-            foreach (int r in Row(0) >= Row(1) ? new[] { 0, 1 } : [1, 0])
-                if (groups.LastOrDefault(g => g.Row == r && !g.Shed && !(keepFloor && g.Floor)) is { } last) { last.Shed = true; return true; }
-            return false;
+            double free = room - Side();
+            if (rows == 2)
+            {
+                bool Fits() => Math.Max(Used(0, some), Used(1, some)) <= free;
+                foreach (int i in some) groups[i].At = groups[i].Row; if (Fits()) return true;
+                foreach (int i in Movable.Where(some.Contains)) { groups[i].At = 1 - groups[i].Row; if (Fits()) return true; groups[i].At = groups[i].Row; }
+                if (!freely) return false;
+            }
+            var used = new double[rows];
+            foreach (int i in Along.Where(some.Contains)) { int r = Array.FindIndex(used, u => u + groups[i].Width <= free + Least); if (r < 0) return false; used[r] += groups[i].Width; groups[i].At = r; }
+            return true;
         }
-        while (Tight() && Shed(true)) { }
-        if (Tight()) stowed.Add(sign);
-        if (Tight()) stowed.Add(link);
-        while (Tight() && Shed(false)) { }
-        if (Tight()) stowed.Add(attach);
-        // A large button that went leaves room, and the tools that went before it come back into it.
-        if (!low) foreach (int r in new[] { 0, 1 }) foreach (var g in groups.Where(g => g.Row == r && g.Shed)) { g.Shed = false; if (Tight()) { g.Shed = true; break; } }
-
-        bool first = groups.Any(g => g.Row == 0 && !g.Shed), second = groups.Any(g => g.Row == 1 && !g.Shed);
+        List<int> kept = [.. Wanted]; bool whole = false;
+        if (!low)
+        {
+            // Everything with its words, then without the words, then without the tools that can be spared. Only after that comes a third row.
+            whole = Flow(kept, false); if (!whole) { shape = Shape.Slim; whole = Flow(kept, false); }
+            for (int n = 2; n <= most && !whole; n++) { rows = n; kept = [.. Wanted.Except(Spare)]; whole = Flow(kept, n > 2); }
+        }
+        if (!whole)
+        {
+            kept = [.. Wanted.Take(low ? 2 : 3)];
+            if (!Flow(kept)) stowed.Add(sign); if (!Flow(kept)) stowed.Add(link);
+            while (kept.Count > 0 && !Flow(kept)) kept.RemoveAt(kept.Count - 1);
+            if (Side() > room || kept.Count == 0) stowed.Add(attach);
+        }
+        foreach (int i in Wanted) if (!kept.Contains(i) && Flow([.. kept, i], !whole || rows > 2)) kept.Add(i);
+        Flow(kept, !whole || rows > 2); bool placed = rows == 2 && kept.Count(i => groups[i].At != groups[i].Row) <= 1;
+        for (int i = 0; i < groups.Count; i++) groups[i].Shed = !kept.Contains(i);
+        // The rows end at one edge, as far from what comes after them as their groups are from each other. In a very wide window the groups don't drift apart for that.
+        double free = room - Side(), widen = low || !kept.Contains(0) ? 0 : Math.Clamp((free - Used(groups[0].At, kept)) / 2, 0, FontFull - FontLeast); fonts.Width = FontLeast + Math.Floor(widen);
+        double Taken(int r) => Used(r, kept) + (kept.Contains(0) && groups[0].At == r ? Math.Floor(widen) : 0);
+        var inRow = Enumerable.Range(0, rows).Select(r => (Used: Taken(r), Count: kept.Count(i => groups[i].At == r))).Where(r => r.Count > 1).ToList();
+        double end = inRow.Count == 0 ? 0 : Math.Max(inRow.Max(r => r.Used), free - Math.Max(0, inRow.Min(r => (free - r.Used) / r.Count))); if (rows == 2 && inRow.Count > 0) end = Math.Min(end, Math.Max(inRow.Max(r => r.Used), inRow.Min(r => r.Used + Loose * (r.Count - 1))));
+        for (int r = 0; r < lines.Length; r++)
+        {
+            var now = Along.Where(i => !groups[i].Shed && groups[i].At == r).OrderBy(i => !placed ? 0 : groups[i].At != groups[i].Row ? groups.Count : i).Select(i => groups[i].View).ToList();
+            // The ones in More wait at the end of their row, out of sight.
+            var held = now.Concat(groups.Where(g => g.Shed && g.Row == r).Select(g => g.View)).ToList();
+            if (!held.SequenceEqual(lines[r].Children.Cast<FrameworkElement>()))
+            {
+                lines[r].Children.Clear(); foreach (var view in held) { (view.Parent as Panel)?.Children.Remove(view); lines[r].Children.Add(view); }
+            }
+            double further = low || now.Count < 2 ? 0 : Math.Floor(Math.Clamp((end - Taken(r)) / (now.Count - 1), 0, Loose));
+            for (int i = 0; i < now.Count; i++) now[i].Margin = new(Least + (i > 0 ? further : 0), 0, 0, 0);
+            lines[r].Show(now.Count > 0); lines[r].Margin = new(-Least, r > 0 ? Space.X1 : 0, 0, 0);
+        }
         foreach (var g in groups) g.View.Show(!g.Shed);
-        lines[0].Show(first); lines[1].Show(second); lines[1].Margin = new(0, first ? Space.X1 : 0, 0, 0);
-        int column = 0;
-        // The large buttons are all of one kind at a time: each with its word, or in a low window each a small one.
-        foreach (var b in stowed) b.Visibility = Visibility.Collapsed;
-        foreach (var b in all.Where(b => !stowed.Contains(b)))
-        {
-            Face(b, shape == Shape.Wide); b.Visibility = Visibility.Visible; b.Margin = new(column > 0 ? gap : 0, 0, 0, 0); Grid.SetColumn(b, column++); Grid.SetRowSpan(b, 2);
-        }
+        int column = 0; var columns = Columns(); foreach (var b in new[] { attach, link, sign, picture, more }) b.Show(b == attach ? !stowed.Contains(b) : columns.Any(c => c.Contains(b)));
+        void Stand(Button b, int row, int span, bool tall, bool word, double before) { Face(b, tall, word); b.Margin = new(before, row > 0 ? Space.X1 : 0, 0, 0); Grid.SetColumn(b, column); Grid.SetRow(b, row); Grid.SetRowSpan(b, span); }
+        foreach (var c in columns) { for (int r = 0; r < c.Length; r++) Stand(c[r], r, 1, false, shape == Shape.Wide, column > 0 ? gap : 0); column++; }
+        Stand(attach, 0, rows, !low, named, column > 0 ? Space.X2 : 0);
         Standing = shape;
     }
 
@@ -1077,7 +1154,7 @@ public sealed class ComposeView : DockPanel, IDisposable
         }
         var custom = Btn("More colours…", LabelText("More colours…", "Ink", Type.Secondary), () => { popup.IsOpen = false; if (Palette.Pick(window, Colors.Black) is { } c) set(c); }); custom.Margin = new(Space.X2, 0, Space.X2, Space.X2);
         var stack = new StackPanel(); stack.Children.Add(grid); stack.Children.Add(custom);
-        var frame = new Border { Child = stack, BorderThickness = new(1) }.Tint("Menu"); frame.SetResourceReference(Border.BorderBrushProperty, "MenuLine"); frame.SetResourceReference(Border.CornerRadiusProperty, "ControlRadius");
+        var frame = new Border { Child = stack, BorderThickness = new(1) }.Tint("Menu"); frame.SetResourceReference(Border.BorderBrushProperty, "MenuEdge"); frame.SetResourceReference(Border.CornerRadiusProperty, "ControlRadius");
         popup.Child = frame; popup.IsOpen = true;
     }
     IEnumerable<Control> TableItems() => TextMenus.Table(editor.State, (command, value) => { Exec(command, value); if (editor.Ready) _ = editor.FocusAsync(false); }, window);
@@ -1094,7 +1171,7 @@ public sealed class ComposeView : DockPanel, IDisposable
                 grid.Children.Add(cell);
             }
         var stack = new StackPanel(); stack.Children.Add(grid); stack.Children.Add(label);
-        var frame = new Border { Child = stack, BorderThickness = new(1) }.Tint("Menu"); frame.SetResourceReference(Border.BorderBrushProperty, "MenuLine"); frame.SetResourceReference(Border.CornerRadiusProperty, "ControlRadius");
+        var frame = new Border { Child = stack, BorderThickness = new(1) }.Tint("Menu"); frame.SetResourceReference(Border.BorderBrushProperty, "MenuEdge"); frame.SetResourceReference(Border.CornerRadiusProperty, "ControlRadius");
         popup.Child = frame; popup.IsOpen = true;
     }
     void AskLink()
@@ -1197,6 +1274,6 @@ public sealed class ComposeView : DockPanel, IDisposable
     }
     public void Dispose()
     {
-        if (disposed) return; disposed = true; autosave.Stop(); StopFiles(); editor.Dispose();
+        if (disposed) return; disposed = true; autosave.Stop(); StopFiles(); editor.Dispose(); desk.Writes(Id, false);
     }
 }

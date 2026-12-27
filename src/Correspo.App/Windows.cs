@@ -9,16 +9,17 @@ public sealed class MessageWindow : FrameWindow
     readonly ReaderView reader; readonly TextBlock caption; readonly StackPanel strip = Line();
     public ReaderView Reader => reader;
     public MessageKey Shown { get; }
-    public static MessageWindow Open(Desk desk, MessageRow row)
+    /// <param name="words">What the list was searched for, to be marked in the email.</param>
+    public static MessageWindow Open(Desk desk, MessageRow row, IReadOnlyList<string>? words = null)
     {
         if (desk.Windows.OfType<MessageWindow>().FirstOrDefault(w => w.Shown == row.Key) is { } open) { open.Activate(); return open; }
-        var window = new MessageWindow(desk, row); window.Show(); return window;
+        var window = new MessageWindow(desk, row, words ?? []); window.Show(); return window;
     }
-    MessageWindow(Desk desk, MessageRow row) : base(desk, Heading(row), 960, 760, 480, 360)
+    MessageWindow(Desk desk, MessageRow row, IReadOnlyList<string> words) : base(desk, Heading(row), 960, 760, 480, 360)
     {
         Shown = row.Key; desk.Windows.Add(this);
         caption = Caption(Heading(row));
-        reader = new ReaderView(desk, this);
+        reader = new ReaderView(desk, this) { Searched = () => words };
         void Add(string hint, string caption, UIElement icon, MailCommand c) { var b = Tool(hint, icon, () => { if (reader.Row != null) _ = Commands.RunAsync(this, c, [reader.Row]); }, caption); b.MinHeight = Metric.Command; if (c == MailCommand.Delete) b.Red(); strip.Children.Add(b); }
         Add("Delete  Delete", "Delete", Symbol("\uE74D"), MailCommand.Delete); Add("Archive", "Archive", Symbol("\uE7B8", "ArchiveGreen"), MailCommand.Archive); Add("Move  Ctrl+Shift+V", "Move", Symbol("\uE8DE"), MailCommand.Move);
         Add("Flag  Insert", "Flag", FlagOf(FlagShape.Drawn, 16), MailCommand.ToggleFlag); Add("Print  Ctrl+P", "Print", Symbol("\uE749"), MailCommand.Print);

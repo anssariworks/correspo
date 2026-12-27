@@ -5,6 +5,8 @@ namespace Correspo;
 /// <summary>Drafts kept on this computer, with the plain text of each.</summary>
 internal sealed record DraftSet(IReadOnlyList<(Draft Draft, string Text)> Items, bool Failed)
 {
+    /// <summary>What the mailbox calls its copies of drafts from here. Where the drafts of this PC are shown, those would only show them twice.</summary>
+    public IReadOnlySet<MessageKey> Online { get; init; } = new HashSet<MessageKey>();
     public static readonly DraftSet Empty = new([], false);
 
     public static MessageHeader Header(Draft d, string text, string folder) => new()
@@ -146,6 +148,7 @@ internal sealed class IndexReader(Headers headers, SearchContext context)
             // A snippet may have to read a long body, so a search checks at every row.
             if (shown.Length > 0 || (rows.Count & 255) == 0) cancel.ThrowIfCancellationRequested();
             var header = headers.Get(db, hit.Id, hit.Version);
+            if (plan.Drafts && drafts.Online.Count > 0 && drafts.Online.Contains(header.Key)) continue;
             var name = NameOf(hit.Subject, hit.Notice);
             string? snippet = shown.Length > 0 && rows.Count < SnippetRows ? Snippet(header, db.Text("SELECT text FROM body WHERE id=$1", hit.Id), shown) : null;
             rows.Add((hit.Date, new(header, name.Uid, name.Text, snippet, copies?.Select(c => headers.Get(db, c.Id, c.Version).Key).ToArray())));

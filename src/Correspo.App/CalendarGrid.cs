@@ -313,7 +313,10 @@ public sealed class CalendarGrid : CalendarPane
     {
         var d = drag; drag = null; ghost.Visibility = Visibility.Collapsed;
         if (d is not { Moving: true }) return;
-        if (d.Kind == Grab.Create) Create(d.Start, d.End, false); else Move(d.Block!.Item, d.Start, d.End);
+        if (d.Kind != Grab.Create) { Move(d.Block!.Item, d.Start, d.End); return; }
+        // The time that was drawn stays in sight while the menu asks what it is for.
+        if (Span(d.Start, d.End) is not { IsOpen: true } menu) return;
+        ghost.Visibility = Visibility.Visible; menu.Closed += (_, _) => { if (drag == null) ghost.Visibility = Visibility.Collapsed; };
     }
     void Cancel() { drag = null; ghost.Visibility = Visibility.Collapsed; if (surface.IsMouseCaptured) surface.ReleaseMouseCapture(); if (band.IsMouseCaptured) band.ReleaseMouseCapture(); }
     internal void PressCancel() => Cancel();

@@ -37,7 +37,7 @@ public sealed partial class MainWindow
         ShowCalendar(false); opening.Stop();
         var d = drafts.FirstOrDefault(x => x.Id == id) ?? AddDraft(id, "");
         if (active != null && active != d) _ = active.View?.SaveAsync();
-        LeaveMessage(null);
+        LeaveMessage(null); Uncover();
         active = d; d.Used = Environment.TickCount64; d.At = RowOf(id);
         bool fresh = d.View == null;
         if (fresh)
@@ -68,6 +68,7 @@ public sealed partial class MainWindow
     }
     void ShowReader()
     {
+        Uncover();
         if (active != null) { _ = active.View?.SaveAsync(); active = null; }
         foreach (var d in drafts) d.View?.Show(false);
         summaryPane.Visibility = Visibility.Collapsed; HideWaiting(); reader.Visibility = Visibility.Visible; Mark();
@@ -113,7 +114,7 @@ public sealed partial class MainWindow
     void ClearDrafts()
     {
         foreach (var d in drafts) { tabs.Children.Remove(d.Tab); if (d.View is { } v) { stage.Children.Remove(v); v.Dispose(); } }
-        drafts.Clear(); active = null; HideWaiting(); reader.Visibility = Visibility.Visible; Mark();
+        drafts.Clear(); active = null; ClearTabs(); HideWaiting(); reader.Visibility = Visibility.Visible; Mark();
     }
 
     // ---- Leaving -----------------------------------------------------------------------------------------------------
@@ -324,7 +325,7 @@ public sealed partial class MainWindow
             case (Key.E, ctrl) when from != PressFrom.Editor: case (Key.F3, 0): Do(() => { ShowCalendar(false); query.Focus(); query.SelectAll(); }); return true;
             case (Key.E, ctrl | shift) when from != PressFrom.Editor: Do(FocusListSearch); return true;
             // The email on screen is searched from wherever the keyboard is, as a page is in a browser.
-            case (Key.F, ctrl) or (Key.F4, 0) when from != PressFrom.Editor && !calendarFrame.IsVisible && reader.IsVisible && reader.Row != null: Do(reader.OpenFind); return true;
+            case (Key.F, ctrl) or (Key.F4, 0) when from != PressFrom.Editor && !calendarFrame.IsVisible && Front.IsVisible && Front.Row != null: Do(Front.OpenFind); return true;
             case (Key.F9, 0): case (Key.F5, 0): case (Key.M, ctrl) when from != PressFrom.Editor: Run(SyncAsync); return true;
             case (Key.F6, 0): Do(() => CyclePanes(1)); return true;
             case (Key.F6, shift): Do(() => CyclePanes(-1)); return true;
@@ -344,11 +345,11 @@ public sealed partial class MainWindow
         if (key == Key.I && mods == (ctrl | shift)) { Go(new Place(ListScope.Latest, BoxFilter.Inbox)); return true; }
         if (key == Key.O && mods == (ctrl | shift)) { Go(new Place(new ListScope(ScopeKind.Drafts))); return true; }
         if (key == Key.Y && mods == ctrl) { Do(() => { if (Desk.Work.Primary is { } a && FolderPicker.Ask(this, "Go to folder", a.Id) is { } f) Go(new Place(ListScope.Folder(f.Account, f.Id))); }); return true; }
-        if (key == Key.Enter && mods == 0 && list.IsKeyboardFocusWithin) { Run(() => Commands.RunAsync(this, MailCommand.Open, Chosen)); return true; }
-        if (key == Key.Space && mods is 0 or shift && list.IsKeyboardFocusWithin && reader.Row != null) { Run(() => PageAsync(mods == shift)); return true; }
+        if (key == Key.Enter && mods == 0 && list.IsKeyboardFocusWithin) { Run(() => Commands.RunAsync(this, MailCommand.Open, Selection)); return true; }
+        if (key == Key.Space && mods is 0 or shift && list.IsKeyboardFocusWithin && reader.Row != null && aside == null) { Run(() => PageAsync(mods == shift)); return true; }
         bool message = from == PressFrom.Reader || list.IsKeyboardFocusWithin;
         if (Shortcuts.For(key, mods, message) is not { } command) return false;
-        var rowsNow = from == PressFrom.Reader && reader.Row != null ? [reader.Row] : Chosen;
+        var rowsNow = from == PressFrom.Reader && Front.Row is { } open ? [open] : list.IsKeyboardFocusWithin && list.SelectedItems.Count > 0 ? Selection : Chosen;
         Run(() => Commands.RunAsync(this, command, rowsNow));
         return true;
     }
@@ -363,7 +364,7 @@ public sealed partial class MainWindow
     }
     void CyclePanes(int step)
     {
-        var stops = new List<Action> { () => { if (sideFrame.IsVisible) { if (subjectRows.Count > 0) subjects.FocusRow(subjects.SelectedItem ?? subjectRows[0]); else subjectQuery.Focus(); } }, () => { if (rows.Count > 0) list.FocusRow(list.SelectedItem ?? rows[0]); else list.Focus(); }, () => { if (active?.View is { } v) _ = v.FocusAsync(true); else if (waitingFor != null) waitingEdit.Focus(); else reader.Body.Focus(); } };
+        var stops = new List<Action> { () => { if (sideFrame.IsVisible) { if (subjectRows.Count > 0) subjects.FocusRow(subjects.SelectedItem ?? subjectRows[0]); else subjectQuery.Focus(); } }, () => { if (rows.Count > 0) list.FocusRow(list.SelectedItem ?? rows[0]); else list.Focus(); }, () => { if (active?.View is { } v) _ = v.FocusAsync(true); else if (waitingFor != null) waitingEdit.Focus(); else Front.Body.Focus(); } };
         int now = sideFrame.IsKeyboardFocusWithin ? 0 : listFrame.IsKeyboardFocusWithin ? 1 : 2, next = (now + step + 3) % 3;
         if (next == 0 && !sideFrame.IsVisible) next = (next + step + 3) % 3;
         stops[next]();

@@ -15,17 +15,17 @@ public sealed partial class MeetingWindow : FrameWindow
     public Guid Id => id;
     CalendarEvent before; Repeat repeat; TimeZoneInfo zone; string? link; string html;
     /// <summary>The names of the fields stand in one column, in the form and in what an attendee reads.</summary>
-    const double LabelColumn = 96, LeastDescription = 56;
-    readonly TextBlock caption, sendText = LabelText("Save", "OnAccent", Type.Body, true), zoneText = LabelText("", "Ink", Type.Secondary), repeatText = LabelText("", "Ink", Type.Body), otherZone = Wrapped("", "Sub", Type.Secondary), state = LabelText("", "Sub", Type.Secondary), linkText = LabelText("", "Accent", Type.Body), calendarText = LabelText("");
+    const double LabelColumn = 96, LeastDescription = 56, SendWide = 84;
+    readonly TextBlock caption, sendText = LabelText("Save", "OnAccent", Type.Body, true), zoneText = LabelText("", "Ink", Type.Secondary), repeatText = LabelText("", "Ink", Type.Body), otherZone = Wrapped("", "Sub", Type.Secondary), state = LabelText("", "Sub", Type.Secondary), linkText = LabelText("", "Accent", Type.Body), onlineText = LabelText("", "Ink", Type.Body, true), sendIcon = Symbol(Icons.Sent, "OnAccent", 20), onlineIcon = Symbol(Icons.Video, "Accent"), calendarText = LabelText("");
     readonly Button send, zoneButton, repeatButton, linkButton, removeLink, showOptional, showRooms, calendarButton;
     readonly TextBox title = new(), place = new();
     readonly RecipientBox required, optional, rooms;
     readonly DatePicker from, until; readonly TimeBox start = new TimeBox("Start time").Id("Event.Start"), end = new TimeBox("End time").Id("Event.End");
     readonly CheckBox allDay = new CheckBox { Content = "All day", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center }.Id("Event.AllDay"), hidden = new CheckBox { Content = "Private", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center }.Id("Event.Private");
     readonly ComboBox reminder = new ComboBox { Width = 184, Height = Metric.Field }.Named("Reminder").Id("Event.Reminder"), showAs = new ComboBox { Width = 160, Height = Metric.Field }.Named("Show as").Id("Event.ShowAs");
-    readonly StackPanel form = new() { Margin = new(Space.X6, Space.X1, Space.X6, Space.X4) }, bars = new(); readonly ScrollViewer scroll; readonly WrapPanel tools = new() { Margin = new(Space.X4, Space.X3, Space.X4, Space.X1) };
+    readonly StackPanel form = new() { Margin = new(Space.X6, Space.X1, Space.X6, Space.X4) }, bars = new(); readonly ScrollViewer scroll; readonly WrapPanel tools = new() { Margin = new(Space.X4, Space.X3, Space.X4, Space.X1) }; readonly FrameworkElement crown;
     readonly DockPanel optionalRow, roomsRow, peopleRow, availabilityRow, linkRow; readonly MeetingAvailability availability;
-    readonly Border paper = new(); readonly DockPanel page = new();
+    readonly Grid titleLine = new(); readonly Border paper = new(); readonly DockPanel page = new();
     readonly MailEditorView? editor; readonly MailReaderView? reader;
     readonly DispatcherTimer keep = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly Dictionary<string, (byte[] Bytes, string Type)> pictures = [];
@@ -60,9 +60,17 @@ public sealed partial class MeetingWindow : FrameWindow
         // Actions. Each brings its own gap to the left and below, so a second line of them at a narrow width keeps the same spacing.
         T After<T>(T c) where T : FrameworkElement { c.Margin = new(Space.X2, 0, 0, 0); return c; }
         T Placed<T>(T b) where T : FrameworkElement { b.Margin = new(Space.X2, 0, 0, Space.X1); b.MinHeight = Metric.Command; tools.Children.Add(b); return b; }
-        send = Btn("Save", sendText, () => _ = SaveAsync(), "Primary").Id("Event.Send"); send.MinWidth = 88; send.IsEnabled = why == null; ToolTipService.SetShowOnDisabled(send, true); send.ToolTip = why;
+        // The organiser has the tall Send of a new email, in the column of the names of the fields. Somebody invited saves only a reminder or a category, which is a small thing.
+        if (mine)
+        {
+            sendIcon.HorizontalAlignment = sendText.HorizontalAlignment = HorizontalAlignment.Center; sendText.TextAlignment = TextAlignment.Center; sendText.TextWrapping = TextWrapping.Wrap; sendText.TextTrimming = TextTrimming.None; sendText.Margin = new(0, Space.X1, 0, 0);
+            send = Btn("Save", Stack(sendIcon, sendText), () => _ = SaveAsync(), "Part").Id("Event.Send"); send.Padding = new(Space.X1, Space.X2, Space.X1, Space.X2); send.Resources["ControlRadius"] = new CornerRadius(Pref.Rounded ? 14 : 5);
+        }
+        else { send = Btn("Save", sendText, () => _ = SaveAsync(), "Primary").Id("Event.Send"); send.MinWidth = 88; }
+        send.IsEnabled = why == null; ToolTipService.SetShowOnDisabled(send, true); send.ToolTip = why;
         void Tip(string name, string glyph, Action run, string? button = null) { var b = Tool(name, glyph, run, name).Id("Event." + (button ?? name)); b.ToolTip = why; b.IsEnabled = why == null; ToolTipService.SetShowOnDisabled(b, true); Placed(b); }
-        if (mine || !before.Cancelled) Placed(send);
+        linkButton = Btn("Add online meeting", Line(onlineIcon, After(onlineText)), Online).Id("Event.AddLink"); linkButton.Padding = new(Space.X3, 0, Space.X3, 0);
+        if (mine) Placed(linkButton); else if (!before.Cancelled) Placed(send);
         if (!mine && !before.Cancelled)
         {
             foreach (var b in MeetingBar.Answers(before.MyResponse, before.RequestResponses, why, (r, mode) => _ = AnswerAsync(r, mode))) Placed(b);
@@ -78,13 +86,29 @@ public sealed partial class MeetingWindow : FrameWindow
         if (now.OnlineMeetingUrl is { } url && !fresh) { var b = Tool("Join", Icons.Video, () => Links.Open(this, url), "Join").Id("Event.Join"); b.ToolTip = url; Placed(b); }
         if (!mine && MoreMenu().Any()) Placed(Tool("More", Icons.More, () => Pop(ToolOf("More"), MoreMenu())).Id("Event.More"));
         state.Margin = new(Space.X4, 0, 0, Space.X1); state.Id("Event.State"); tools.Children.Add(state);
-        page.DockIn(tools, Dock.Top); page.DockIn(bars, Dock.Top);
+        if (mine)
+        {
+            // Send stands beside the tools and the title, as tall as both. The title stays in sight while the form scrolls.
+            var ground = new Border { IsHitTestVisible = false, CornerRadius = new(Pref.Rounded ? 14 : 5) }.Tint("AccentFill"); var piece = new Grid { Width = SendWide, Margin = new(0, 0, LabelColumn - SendWide, 0) }; piece.Children.Add(ground); piece.Children.Add(send);
+            send.IsEnabledChanged += (_, _) => piece.Opacity = send.IsEnabled ? 1 : .38; piece.Opacity = send.IsEnabled ? 1 : .38;
+            tools.Margin = new(-Space.X2, 0, 0, 0); var beside = new StackPanel(); beside.Children.Add(tools); beside.Children.Add(titleLine);
+            var head = new DockPanel { Margin = new(Space.X6, Space.X3, Space.X6, Space.X1) }; head.DockIn(piece); head.DockIn(beside); crown = head;
+        }
+        else crown = tools;
+        page.DockIn(crown, Dock.Top); page.DockIn(bars, Dock.Top);
 
         // Fields
         DockPanel Row(string label, FrameworkElement field, FrameworkElement? extra = null, double top = Space.X1, double lift = 0, DockPanel? into = null)
         {
             var line = new DockPanel { Margin = new(0, top, 0, 0) }; var name = LabelText(label, "Sub", Type.Secondary); name.Width = LabelColumn; if (lift > 0) { name.VerticalAlignment = VerticalAlignment.Top; name.Margin = new(0, lift, 0, 0); } line.DockIn(name);
-            if (extra != null) line.DockIn(extra, Dock.Right); line.DockIn(field); if (into == null) form.Children.Add(line); else into.DockIn(line, Dock.Top); return line;
+            // Tab goes the way the children stand: into the field first, and only then to what stands at its end.
+            if (extra != null) { var both = new Grid(); both.ColumnDefinitions.Add(new()); both.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); both.Children.Add(field); both.Children.Add(extra.At(0, 1)); line.DockIn(both); } else line.DockIn(field); if (into == null) form.Children.Add(line); else into.DockIn(line, Dock.Top); return line;
+        }
+        // Names may take several rows. What stands beside them stays level with the first.
+        static void Level(RecipientBox box, params FrameworkElement[] beside)
+        {
+            void Place() { foreach (var b in beside) { double top = Math.Max(0, Math.Round(box.Middle - b.ActualHeight / 2)); if (b.ActualHeight > 0 && Math.Abs(b.Margin.Top - top) >= 1) b.Margin = b.Margin with { Top = top }; } }
+            box.SizeChanged += (_, _) => Place(); foreach (var b in beside) { b.VerticalAlignment = VerticalAlignment.Top; b.SizeChanged += (_, _) => Place(); }
         }
         // The label of a row whose controls may wrap stands beside the first line of them.
         double lifted = (Metric.Field - Space.X4) / 2 - 1;
@@ -99,25 +123,26 @@ public sealed partial class MeetingWindow : FrameWindow
         from = MeetingForms.Date("Start date", DateTime.Today).Id("Event.StartDay"); until = MeetingForms.Date("End date", DateTime.Today).Id("Event.EndDay");
         zoneButton = Btn("Time zone", Line(Symbol(Icons.Globe, "Sub"), After(zoneText), Tools.Drop()), ZoneMenu).Id("Event.Zone");
         repeatButton = Btn("Repeat", Line(Symbol(Icons.Repeat, "Sub"), After(repeatText)), AskRepeat).Id("Event.Repeat");
-        linkButton = Btn("Add an online meeting link", LabelText("Add online meeting", "Accent", Type.Secondary), AddLink).Id("Event.AddLink"); removeLink = IconButton("Remove the link", Icons.Close, () => { link = null; Reflect(); Touch(); }, "Sub", Type.Caption).Id("Event.RemoveLink");
+        removeLink = IconButton("Remove the link", Icons.Close, () => { link = null; Reflect(); Touch(); }, "Sub", Type.Caption).Id("Event.RemoveLink");
         showOptional = Btn("Add optional attendees", LabelText("Optional", "Sub", Type.Secondary), () => { showOptionalRow = true; Reflect(); optional.Focus(true); }).Id("Event.ShowOptional");
         showRooms = Btn("Add rooms", LabelText("Rooms", "Sub", Type.Secondary), () => { showRoomsRow = true; Reflect(); rooms.Focus(true); }).Id("Event.ShowRooms");
         calendarButton = Btn("Calendar", Line(calendarText, Tools.Drop()), () => Pop(calendarButton!, book.Accounts.Select(a => Option(a.Name, () => { before = before with { Account = a.Id }; required.Account = optional.Account = rooms.Account = a.Id; Reflect(); Touch(); Ask(); }, check: a.Id == before.Account)))).Id("Event.Calendar");
         // These read as values of the form, so their text starts where the text of a field starts: each is pulled left by its own padding and edge.
         double pull = -Space.X2 - 1;
-        foreach (var b in new[] { zoneButton, repeatButton, linkButton, calendarButton }) { b.Padding = new(Space.X2, 0, Space.X2, 0); b.MinHeight = Metric.Field; b.HorizontalAlignment = HorizontalAlignment.Left; b.ToolTip = null; b.VerticalAlignment = VerticalAlignment.Center; }
+        foreach (var b in new[] { zoneButton, repeatButton, calendarButton }) { b.Padding = new(Space.X2, 0, Space.X2, 0); b.MinHeight = Metric.Field; b.HorizontalAlignment = HorizontalAlignment.Left; b.ToolTip = null; b.VerticalAlignment = VerticalAlignment.Center; }
         zoneButton.Named("Time zone"); foreach (var (text, _) in reminders) reminder.Items.Add(text); foreach (var s in Enum.GetValues<BusyStatus>()) showAs.Items.Add(EventBlock.ShowAs(s));
 
         if (mine)
         {
-            title.FontSize = Type.Subject; title.FontFamily = Type.For(Type.Subject); title.FontWeight = FontWeights.SemiBold; Row("Title", Under(title, "Title", "Event.Title")); title.MinHeight = Metric.Command + Space.X1;
-            peopleRow = Row("Required", required, Line(showOptional, showRooms)); optionalRow = Row("Optional", optional); roomsRow = Row("Rooms", rooms); notes.Margin = new(LabelColumn, Space.X1, 0, 0); notes.Id("Event.Notes"); form.Children.Add(notes); availabilityRow = Row("", availability);
+            title.FontSize = Type.Subject; title.FontFamily = Type.For(Type.Subject); title.FontWeight = FontWeights.SemiBold; var hint = LabelText("Add a title", "Sub", Type.Subject); hint.IsHitTestVisible = false; hint.Margin = new(2, 0, 0, 0);
+            titleLine.Children.Add(Under(title, "Title", "Event.Title")); titleLine.Children.Add(hint); title.MinHeight = Metric.Command + Space.X1; title.TextChanged += (_, _) => hint.Show(title.Text.Length == 0);
+            var more = Line(showOptional, showRooms); peopleRow = Row("Required", required, more); optionalRow = Row("Optional", optional); roomsRow = Row("Rooms", rooms); Level(required, (FrameworkElement)peopleRow.Children[0], more); Level(optional, (FrameworkElement)optionalRow.Children[0]); Level(rooms, (FrameworkElement)roomsRow.Children[0]); notes.Margin = new(LabelColumn, Space.X1, 0, 0); notes.Id("Event.Notes"); form.Children.Add(notes); availabilityRow = Row("", availability);
             if (before.Attendees.Count > 0) { Row("Responses", responses, null, Space.X2, lifted); ShowResponses(); }
             var when = new WrapPanel(); var dash = LabelText("to", "Sub", Type.Secondary); foreach (var c in new FrameworkElement[] { from, start, dash, end, until }) c.Margin = new(0, 0, Space.X2, Space.X2); allDay.Margin = new(Space.X2, 0, Space.X3, Space.X2); zoneButton.Margin = new(0, 0, 0, Space.X2);
             foreach (var c in new UIElement[] { from, start, dash, end, until, allDay, zoneButton }) when.Children.Add(c);
             Row("When", when, null, Space.X3, lifted); otherZone.Margin = new(LabelColumn, -2, 0, Space.X1); form.Children.Add(otherZone);
             repeatButton.Margin = new(pull, 0, 0, 0); Row("Repeat", repeatButton, null, 0); if (scope == SeriesScope.ThisOccurrence) { repeatButton.IsEnabled = false; }
-            Row("Location", Under(place, "Location", "Event.Place"), linkButton);
+            Row("Location", Under(place, "Location", "Event.Place"));
             linkText.Id("Event.Link"); linkRow = Row("Online", linkText, removeLink, Space.X2);
         }
         else
@@ -135,7 +160,7 @@ public sealed partial class MeetingWindow : FrameWindow
         // Description
         if (mine)
         {
-            editor = new MailEditorView(desk.Surface).Named("Description").Id("Event.Body"); editor.WebPicture = MessagePictures.Written(desk.Work, () => Task.FromResult(Pref.AutoPictures)); page.DockIn(editor);
+            editor = new MailEditorView(desk.Surface).Named("Description").Id("Event.Body"); editor.WebPicture = MessagePictures.Written(desk.Work, () => Task.FromResult(Pref.AutoPictures)); page.DockIn(editor); WritingTools.Equip(editor, desk, this); WritingTools.Mentions(editor, required, optional);
             editor.CleanPaste = text => desk.Work.Formats.CleanPaste(text, desk.Pref.Paste);
             editor.ImagePasted = image => { string cid = Guid.NewGuid().ToString("N")[..16] + "@correspo.invalid"; pictures[cid] = (image.Bytes, image.ContentType); return Task.FromResult(cid); };
             editor.Changed += () => { bodyTouched = true; Touch(); }; editor.FilesDropped += paths => _ = AttachAsync(paths); editor.LinkActivated += uri => Dispatcher.InvokeAsync(() => Links.Open(this, uri)); editor.SurfaceKey += (_, a) => { if (Press(a.Key, a.Modifiers)) a.Handled = true; };
@@ -154,7 +179,7 @@ public sealed partial class MeetingWindow : FrameWindow
         keep.Tick += (_, _) => { keep.Stop(); _ = KeepAsync(); };
         PreviewKeyDown += (_, a) => { if (Press(a.Key == Key.System ? a.SystemKey : a.Key, Keyboard.Modifiers)) a.Handled = true; };
         // The page and not the window: the title bar above it changes height with the density and the text size while the window keeps its own.
-        page.SizeChanged += (_, _) => Fit(); bars.SizeChanged += (_, _) => Fit(); tools.SizeChanged += (_, _) => Fit(); form.SizeChanged += (_, _) => Fit(); stripRow.SizeChanged += (_, _) => Fit();
+        page.SizeChanged += (_, _) => Fit(); bars.SizeChanged += (_, _) => Fit(); crown.SizeChanged += (_, _) => Fit(); form.SizeChanged += (_, _) => Fit(); stripRow.SizeChanged += (_, _) => Fit();
         Loaded += (_, _) => { _ = LoadBodyAsync(); _ = LoadFilesAsync(); Ask(); if (mine && title.Text.Length == 0) title.Focus(); else if (!mine) scroll.MoveFocus(new(FocusNavigationDirection.First)); };
         Closing += OnClosing;
         Closed += (_, _) => { gone = true; keep.Stop(); desk.Windows.Remove(this); editor?.Dispose(); reader?.Dispose(); };
@@ -224,11 +249,12 @@ public sealed partial class MeetingWindow : FrameWindow
     void Fit()
     {
         // What the form and the description share. The margins of what stands above them are not theirs.
-        double room = page.ActualHeight - tools.ActualHeight - tools.Margin.Top - tools.Margin.Bottom - bars.ActualHeight; if (stripRow is { IsVisible: true }) room -= stripRow.ActualHeight + stripRow.Margin.Bottom; if (room <= 0) return;
+        double room = page.ActualHeight - crown.ActualHeight - crown.Margin.Top - crown.Margin.Bottom - bars.ActualHeight; if (stripRow is { IsVisible: true }) room -= stripRow.ActualHeight + stripRow.Margin.Bottom; if (room <= 0) return;
         // The description keeps two lines of its own, with its margins and the rule above it, for as long as the form still has its least height.
         var around = (editor ?? (FrameworkElement?)reader)?.Margin ?? default; double least = LeastDescription + around.Top + around.Bottom + Space.X1;
         double most = Math.Max(90, room - Math.Max(least, Math.Min(170, room * .38)));
         // A form that has to scroll ends with a whole row, or with a whole line of a row whose fields wrap: the rule under it never runs through a field at rest.
+        // Where that would give away much of a low window, a tall row such as everybody's times is cut instead, and shows that more follows.
         if (form.IsLoaded && form.ActualHeight + form.Margin.Top + form.Margin.Bottom > most + .5)
         {
             var ends = new List<double>();
@@ -238,7 +264,7 @@ public sealed partial class MeetingWindow : FrameWindow
                     ends.AddRange(wrap.Children.OfType<FrameworkElement>().Where(c => c.IsVisible).Select(c => wrap.TranslatePoint(new(0, LayoutInformation.GetLayoutSlot(c).Bottom), form).Y + form.Margin.Top));
                 ends.Add(row.TranslatePoint(new(0, row.ActualHeight), form).Y + form.Margin.Top + Space.X1);
             }
-            if (ends.Where(end => end <= most).DefaultIfEmpty(0).Max() is > 0 and var whole) most = whole;
+            if (ends.Where(end => end <= most).DefaultIfEmpty(0).Max() is > 0 and var whole && most - whole < 90) most = whole;
         }
         scroll.MaxHeight = most;
     }
@@ -251,12 +277,14 @@ public sealed partial class MeetingWindow : FrameWindow
         zoneText.Text = CalendarTime.Label(zone, Start); zoneButton.Named("Time zone, " + zoneText.Text); repeatText.Text = scope == SeriesScope.ThisOccurrence ? "One occurrence of a series" : repeat.Describe(); repeatButton.Named("Repeat, " + repeatText.Text);
         otherZone.Text = !all && !CalendarTime.SameTime(zone, book.Zone, Start) ? $"{CalendarTime.Range(CalendarTime.In(Start, book.Zone).DateTime, CalendarTime.In(End, book.Zone).DateTime, false, book.Today)} in {CalendarTime.City(book.Zone)}, your time zone" : ""; otherZone.Show(otherZone.Text.Length > 0);
         bool practice = book.Work.Provider.Info is { Live: false }, asked = link == ICalendar.AskForMeeting; string? maker = book.Of(before.Account)?.Meetings; bool can = practice || maker != null;
-        linkButton.Show(link == null); linkButton.IsEnabled = can; linkButton.ToolTip = can ? null : "Correspo can't create online meetings in this mailbox."; ToolTipService.SetShowOnDisabled(linkButton, true); linkRow.Show(link != null);
+        // Whether people will be able to join from afar shows at the top in plain words, before anything is sent.
         // A meeting the service has made stays one. Only a wish can be taken back.
-        removeLink.Show(practice || asked || maker == null);
+        bool on = link != null, free = practice || asked || maker == null; removeLink.Show(free); linkRow.Show(on);
+        onlineText.Text = on ? "Online meeting added" : "Add online meeting"; onlineIcon.Text = on ? "\uE73E" : Icons.Video; foreach (var part in new[] { onlineIcon, onlineText }) part.SetResourceReference(TextBlock.ForegroundProperty, on || part == onlineIcon ? "Accent" : "Ink"); linkButton.Named(onlineText.Text).Tint(on ? "Pick" : "Field");
+        linkButton.IsEnabled = on ? free : can; linkButton.ToolTip = on ? free ? "Click to take it out again" : "A meeting that has been made can't be turned back into an ordinary one." : can ? null : NoMeetings; ToolTipService.SetShowOnDisabled(linkButton, true);
         linkText.Text = asked ? $"{maker} adds its link when you save" : link + (link != null && practice ? "  (practice link)" : ""); linkText.ToolTip = asked ? null : practice ? "A practice link on a reserved domain. It opens no real meeting." : link;
         calendarText.Text = book.Work.AccountOf(before.Account)?.Name ?? before.Account;
-        bool tell = mine && (people || before.Attendees.Count > 0); sendText.Text = tell ? fresh ? "Send" : "Send update" : "Save"; send.Named(sendText.Text); if (book.Obstacle == null) send.ToolTip = !(fresh && people) ? "Ctrl+S" : Pref.CtrlEnterSends == true ? "Ctrl+Enter" : null;
+        bool tell = mine && (people || before.Attendees.Count > 0); sendText.Text = tell ? fresh ? "Send" : "Send update" : "Save"; send.Named(sendText.Text); sendIcon.Text = tell ? Icons.Sent : Icons.Save; if (book.Obstacle == null) send.ToolTip = !(fresh && people) ? "Ctrl+S" : Pref.CtrlEnterSends == true ? "Ctrl+Enter" : null;
         if (!mine) send.Show(dirty);
         string name = mine ? title.Text.Trim() : CalendarBook.TitleOf(before); caption.Text = Title = name.Length > 0 ? name : fresh ? people ? "New meeting" : "New event" : "(No title)";
         state.Text = !mine ? before.Cancelled ? "This meeting was cancelled" : "" : drafted && !dirty ? "Draft saved" : drafted ? "Draft" : ""; state.Show(state.Text.Length > 0);
@@ -320,8 +348,12 @@ public sealed partial class MeetingWindow : FrameWindow
         var items = ZoneDialog.Common(zone, book.Zone).Select(z => (Control)Option(CalendarTime.Label(z, Start), () => { Zone = z; Ask(); }, check: CalendarTime.Iana(z) == CalendarTime.Iana(zone))).ToList();
         items.Add(new Separator()); items.Add(Option("More time zones…", () => { if (ZoneDialog.Ask(this, Start) is { } z) { Zone = z; Ask(); } })); Pop(zoneButton, items);
     }
-    void AddLink()
+    internal const string NoMeetings = "Correspo can't create online meetings in this mailbox.";
+    /// <summary>The button at the top: puts an online meeting in, or takes the wish for one out again.</summary>
+    void Online() { if (link == null) AddLink(); else { link = null; Reflect(); Touch(); } }
+    internal void AddLink()
     {
+        if (link != null || !mine) return;
         if (book.Of(before.Account)?.Meetings != null) { link = ICalendar.AskForMeeting; Reflect(); Touch(); return; }
         var domain = book.Work.AccountOf(before.Account)?.Address.Domain; if (string.IsNullOrEmpty(domain)) return;
         link = $"https://meet.{domain}/join/{Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant()}"; Reflect(); Touch();
@@ -402,11 +434,20 @@ public sealed partial class MeetingWindow : FrameWindow
                 var doubts = new List<string>(); if (next.Title.Length == 0) doubts.Add("It has no title."); if (next.End <= book.Work.Clock.GetUtcNow() && next.RecurrenceRule == null) doubts.Add("Its time has already passed.");
                 if (doubts.Count > 0 && Dialog.Ask(this, "Send this meeting?", string.Join(" ", doubts), "Send", "Keep editing") != 0) return false;
             }
+            // Microsoft tells everyone of any other change. Only when nothing but the list of people is new can the others be left in peace, and then it is the organiser's choice.
+            bool some = false;
+            if (notify && !fresh && Moves(before, next) is (var added, var left) && added + left > 0 && next.Attendees.Count > added && !Shared(before with { Attendees = next.Attendees }, next))
+            {
+                string who = left == 0 ? "added" : added == 0 ? "removed" : "added or removed", one = added + left == 1 ? "person" : "people";
+                int answer = Dialog.Ask(this, "Who gets the update?", $"You {(left == 0 ? "added" : added == 0 ? "removed" : "changed")} {(left == 0 || added == 0 ? Plural(added + left, "person", "people") : "the list of people")}. Nothing else in the meeting is different.{(added > 0 && next.HasFiles ? " The files in it only go along when everyone gets the update." : "")}", $"Only the {one} {who}", "Everyone", "Keep editing");
+                if (answer is not (0 or 1)) return false;
+                some = answer == 0;
+            }
             // Shown in the calendar at once, and this window steps aside. It comes back with the reason if the service says no.
             told = notify; await KeepAsync(); var going = book.Begin(Going(next)); Leave(); bool done = false;
-            try { await calendar.SaveEventAsync(next, scope, notify, book.Work.Life); done = true; } finally { book.End(going, done); }
+            try { await calendar.SaveEventAsync(next, scope, notify, book.Work.Life, some); done = true; } finally { book.End(going, done); }
             closing = true; dirty = false; if (fresh) book.DropDraft(id); UnsavedEvent.Forget(book.Work, id); if (notify) book.Work.Mailbox.RememberRecipients(next.Attendees.Select(a => a.Address));
-            Desk.Say(notify ? fresh ? "Invitation sent" : next.Attendees.Count == 0 ? "Saved. The people you removed were told." : "Update sent" : "Saved in your calendar");
+            Desk.Say(notify ? fresh ? "Invitation sent" : next.Attendees.Count == 0 ? "Saved. The people you removed were told." : some ? "Update sent to the people who changed" : "Update sent to everyone" : "Saved in your calendar");
             if (!gone && !leaving) Close();
             return true;
         }
@@ -415,6 +456,8 @@ public sealed partial class MeetingWindow : FrameWindow
             ? $"It isn't certain that this was sent. {Desk.Explain(ex)} Sending it again is safe: nobody is told twice." : "Not saved. " + Desk.Explain(ex)); return false; }
         finally { busy = false; if (!gone) send.IsEnabled = book.Obstacle == null; }
     }
+    /// <summary>How many people came to the meeting and how many left it.</summary>
+    static (int Added, int Gone) Moves(CalendarEvent a, CalendarEvent b) => (b.Attendees.Count(x => !a.Attendees.Any(y => y.Address.Same(x.Address.Address))), a.Attendees.Count(x => !b.Attendees.Any(y => y.Address.Same(x.Address.Address))));
     async Task<int> ExceptionsAsync(ICalendar calendar)
     {
         var now = book.Work.Clock.GetUtcNow();

@@ -13,6 +13,8 @@ internal static class Extra
     public const string
         /// <summary>The token of a message on its way out. Both the draft and the sent copy carry it.</summary>
         Token = Correspo + "CorrespoToken",
+        /// <summary>What a draft was put into the mailbox with, that is to be finished here or elsewhere.</summary>
+        Draft = Correspo + "CorrespoDraft",
         /// <summary>Where the question about a read receipt stands: open, or answered for good.</summary>
         Receipt = Correspo + "CorrespoReceipt",
         /// <summary>Exchange keeps a message that was handed over with this until then.</summary>

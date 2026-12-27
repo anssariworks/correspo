@@ -56,6 +56,8 @@ public sealed record OutgoingMessage
     public bool ReadReceipt { get; init; }
     public bool DeliveryReceipt { get; init; }
     public IReadOnlyList<(DraftAttachment Info, byte[] Bytes)> Attachments { get; init; } = [];
+    /// <summary>A draft for the mailbox and not a message on its way. Its signature stays marked, so that it is still known as one when the draft comes back.</summary>
+    public bool Unsent { get; init; }
     /// <summary>Takes the place of the marked company signature in the text, byte for byte.</summary>
     public SealedSignature? Signature { get; init; }
     public string? Calendar { get; init; }

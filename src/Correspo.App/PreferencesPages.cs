@@ -38,7 +38,7 @@ sealed partial class PreferencesWindow
             "Two arrows at the top of the main window that go back to where you were. The back and forward buttons of a mouse work either way.", "navigation history previous next arrows toolbar").Id("Appearance.BackForward");
 
         form.Choices("The open email in the list", draft.Open, v => { draft.Open = v; Preview(); },
-            ("Outlined", "A thin line in the accent colour goes around it.", OpenLook.Outlined, null), ("Filled", "The whole row has the accent colour, and its words are white or black.", OpenLook.Filled, null));
+            ("Outlined", "A thin line in the accent colour goes around it.", OpenLook.Outlined, null), ("Filled", "The whole row has the accent colour, and its words are white or black.", OpenLook.Filled, null), ("Shaded", "Only a shade of grey, a little stronger than under the pointer.", OpenLook.Shaded, null));
 
         form.Section("Movement", words: "motion");
         form.Toggle("Animations", draft.Animations, v => draft.Animations = v, SystemParameters.ClientAreaAnimation ? null : "Animation effects are turned off in Windows, so Correspo stays still either way.", "motion effects transitions fade reduce").Id("Appearance.Animations");
@@ -129,6 +129,8 @@ sealed partial class PreferencesWindow
     PreferenceForm BuildReading()
     {
         var form = new PreferenceForm();
+        form.Section("When Correspo opens", true, "start launch begin first inbox latest last place left off");
+        var begin = form.Choices("When Correspo opens", draft.StartWith, v => draft.StartWith = v, ("Show the latest mail in the Inbox", null, StartWith.Inbox, null), ("Go on where I left off", "The list, the open email and how far you had read.", StartWith.LastPlace, null)); begin[0].Id("Reading.Start.Inbox"); begin[1].Id("Reading.Start.Last");
         form.Section("Mark messages as read", true, "unread automatically seconds delay open");
         var wait = Seconds("Reading", "Seconds before a message counts as read", draft.MarkReadSeconds, v => draft.MarkReadSeconds = v).Id("Reading.Seconds");
         IReadOnlyList<RadioButton> when = null!;
@@ -210,6 +212,10 @@ sealed partial class PreferencesWindow
             ("Text only", "Ctrl+Shift+V always pastes text only, whichever you choose here.", PasteMode.TextOnly, null));
         paste[0].Id("Writing.KeepSource"); paste[1].Id("Writing.Merge"); paste[2].Id("Writing.TextOnly");
 
+        form.Section("Corrections", words: "autocorrect correct spelling grammar mistakes typos capital letters");
+        form.Toggle("Begin sentences with a capital letter", draft.Capitals, v => draft.Capitals = v, "Also the days, the months and the word “I”. Undo takes a correction back, and Correspo then leaves that word alone.", "autocapitalise autocapitalize capitalisation sentence case first letter uppercase").Id("Writing.Capitals");
+        form.Toggle("Put common typing mistakes right", draft.FixMistakes, v => draft.FixMistakes = v, "“Teh” becomes “the” as soon as you go on to the next word.", "autocorrect autocorrection typos spelling teh").Id("Writing.Mistakes");
+        form.Toggle("Point out slips of grammar", draft.MarkGrammar, v => draft.MarkGrammar = v, "A blue line, as under “a hour” or “the the”. A right-click shows what it probably should be.", "grammar check underline blue wavy a an than then its it's").Id("Writing.Grammar");
         form.Section("Suggestions", words: "suggest complete completion predict autocomplete");
         var suggest = form.Toggle("Suggest words while I write", draft.SuggestWords, v => draft.SuggestWords = v, "Grey words after the caret show how you usually go on. Tab takes them, and typing on ignores them. They are learned from your own sent mail and stay on this PC.",
             "autocomplete completion predict prediction text grey ghost phrases typing learn tab").Id("Writing.Suggest");
@@ -219,6 +225,9 @@ sealed partial class PreferencesWindow
             forget.IsEnabled = false; suggest.Focus(); bool done = await SuggestedWords.ForgetAsync(Desk); forget.Content = done ? "Forgotten" : "Forget what was learned"; forget.IsEnabled = !done; if (!done) Say("Not everything could be forgotten. Try again in a moment.", true);
         }).Tint("Field").Id("Writing.Forget"); forget.ToolTip = null;
         form.Setting("What was learned", forget, "Your sent mail itself stays as it is.", "forget delete clear reset privacy private learned words suggestions");
+
+        form.Section("Drafts", words: "draft sync online phone outlook unfinished save");
+        form.Toggle("Keep drafts in the mailbox too", draft.DraftsOnline, v => draft.DraftsOnline = v, "So you can go on with them on your phone or in Outlook. When this is off, new drafts stay on this PC.", "synchronise synchronize sync online cloud device continue").Id("Writing.DraftsOnline");
 
         form.Section("Sending", words: "send");
         form.Setting("Hold messages before sending", Unit(Seconds("Writing", "Seconds to hold before sending", draft.HoldSeconds, v => draft.HoldSeconds = v).Id("Writing.Hold"), "seconds"), "You can cancel during this time. With 0, a message leaves at once.", "delay undo cancel outbox wait");
@@ -284,7 +293,7 @@ sealed partial class PreferencesWindow
         if (Updates.FromStore)
         {
             form.Section("If you uninstall Correspo", words: "remove delete drafts store");
-            form.Help("This copy came from the Microsoft Store. Windows deletes what it wrote on this PC when you uninstall it, so send or copy the drafts you still need first. Mail at your mail service stays.");
+            form.Help("This copy came from the Microsoft Store. Windows deletes what it wrote on this PC when you uninstall it. Drafts that aren't in the mailbox go with it, so send or copy those first. Everything at your mail service stays.");
         }
         async Task FirstAsync() { try { await CountAsync(); } catch (Exception ex) when (ex is OperationCanceledException or IOException or UnauthorizedAccessException or ObjectDisposedException or InvalidOperationException) { mail.Text = files.Text = pictures.Text = "–"; } }
         _ = FirstAsync(); return form;
@@ -453,7 +462,7 @@ static class KeyList
         [
             new("Ctrl+N", "New message", Key.N, Ctrl, MailCommand.New), new("Ctrl+R", "Reply", Key.R, Ctrl, MailCommand.Reply), new("Ctrl+Shift+R", "Reply All", Key.R, Ctrl | Shift, MailCommand.ReplyAll),
             new("Ctrl+Shift+F", "Forward", Key.F, Ctrl | Shift, MailCommand.Forward), new("Ctrl+Alt+F", "Forward as an attachment", Key.F, Ctrl | Alt, MailCommand.ForwardAsAttachment),
-            new("Enter or Ctrl+O", "Open in its own window", Key.O, Ctrl, MailCommand.Open), new("Ctrl+Q", "Mark as read", Key.Q, Ctrl, MailCommand.MarkRead), new("Ctrl+U", "Mark as unread", Key.U, Ctrl, MailCommand.MarkUnread),
+            new("Enter or Ctrl+O", "Open in its own window", Key.O, Ctrl, MailCommand.Open), new("Ctrl+Click", "Open in a new tab"), new("Ctrl+Shift+Click", "Add one email to the selection, or take it out"), new("Ctrl+Q", "Mark as read", Key.Q, Ctrl, MailCommand.MarkRead), new("Ctrl+U", "Mark as unread", Key.U, Ctrl, MailCommand.MarkUnread),
             new("Insert", "Flag for today, or mark complete", Key.Insert, 0, MailCommand.ToggleFlag), new("Delete or Ctrl+D", "Delete", Key.Delete, 0, MailCommand.Delete), new("Shift+Delete", "Delete permanently", Key.Delete, Shift, MailCommand.DeletePermanently),
             new("Backspace", "Archive", Key.Back, 0, MailCommand.Archive), new("Ctrl+Shift+V", "Move to a folder", Key.V, Ctrl | Shift, MailCommand.Move), new("Ctrl+Shift+Y", "Copy to a folder", Key.Y, Ctrl | Shift, MailCommand.Copy),
             new("Ctrl+Alt+J", "Junk, or not junk", Key.J, Ctrl | Alt, MailCommand.Junk), new("Ctrl+P", "Print", Key.P, Ctrl, MailCommand.Print), new("F12", "Save as a file", Key.F12, 0, MailCommand.SaveAs), new("Ctrl+Z", "Undo the last mail action", Key.Z, Ctrl, MailCommand.Undo)

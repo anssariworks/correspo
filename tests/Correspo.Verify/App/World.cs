@@ -89,6 +89,8 @@ public sealed class World : IAsyncDisposable
         if (result.Outcome != SubmitOutcome.Accepted) throw new InvalidOperationException("The practice service refused a check message: " + result.Message);
         await Desk.Work.Mailbox.SyncAsync(CancellationToken.None);
     }
+    /// <summary>The menus that are open now.</summary>
+    public static List<ContextMenu> Menus() => [.. PresentationSource.CurrentSources.OfType<PresentationSource>().Where(s => s.RootVisual != null).SelectMany(s => All<ContextMenu>(s.RootVisual)).Where(m => m.IsOpen)];
     public static async Task SettleAsync(int milliseconds = 250) { await Task.Delay(milliseconds); await Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle); }
     /// <summary>Waits a few seconds for something to become so, and says whether it did.</summary>
     public static async Task<bool> SoonAsync(Func<bool> so) { var limit = DateTime.UtcNow.AddSeconds(4); while (!so() && DateTime.UtcNow < limit) await Task.Delay(30); await World.SettleAsync(60); return so(); }

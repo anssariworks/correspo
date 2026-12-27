@@ -11,6 +11,8 @@ sealed class NamePanel : Panel
     /// <summary>The names scroll under what stands there, so every row leaves the room.</summary>
     public bool Throughout { get; set { if (field == value) return; field = value; InvalidateMeasure(); } }
     readonly List<(int Count, double Height)> rows = [];
+    /// <summary>The height of the first row, for what stands beside it.</summary>
+    public double First => rows.Count > 0 ? rows[0].Height : 0;
 
     double Room(double width, int row) => double.IsInfinity(width) ? width : Math.Max(0, width - (row == 0 || Throughout ? Kept : 0));
     protected override Size MeasureOverride(Size given)

@@ -50,6 +50,8 @@ public sealed class MailReaderView : Grid, IDisposable
         public ulong Navigation;
         public string? Loader;
         public (double Wanted, double Reached)? Scroll;
+        /// <summary>The words of a search are marked in this message, and are looked for again once the rest of it has come.</summary>
+        public bool Sought;
         public void End() { Result.TrySetResult(false); life.Cancel(); }
     }
 
@@ -355,6 +357,7 @@ public sealed class MailReaderView : Grid, IDisposable
             if (stage == "firstPaint") Present(turn);
             if (stage != "DOMContentLoaded") return;
         }
+        SeekAgain(turn);
         await Task.Delay(paintLimit);
         Present(turn);
     }
@@ -380,6 +383,7 @@ public sealed class MailReaderView : Grid, IDisposable
         if (current is not { } turn || e.NavigationId != turn.Navigation) return;
         if (!turn.Committed && !e.IsSuccess && e.WebErrorStatus != CoreWebView2WebErrorStatus.Unknown) { turn.End(); return; }
         if (!turn.Painted && e.IsSuccess) { await Task.Delay(paintLimit); Present(turn); }
+        SeekAgain(turn);
         // Pictures have their real height now, so a restored position that was out of reach may exist. Leave it if the user moved meanwhile.
         if (turn.Scroll is not { } scroll) return;
         turn.Scroll = null;
@@ -439,6 +443,7 @@ public sealed class MailReaderView : Grid, IDisposable
         // The browser keeps whoever listens to its search until it ends itself, so a closed window has to stop listening.
         if (!ReferenceEquals(told, core.Find)) { Untell(); told = core.Find; told.ActiveMatchIndexChanged += Report; told.MatchCountChanged += Report; }
         if (next && finding == text) { if (back) core.Find.FindPrevious(); else core.Find.FindNext(); return core.Find.MatchCount; }
+        if (current is { Sought: true }) EndFind();
         var turn = current; int mine = ++search;
         var options = core.Environment.CreateFindOptions();
         options.FindTerm = text;
@@ -452,10 +457,35 @@ public sealed class MailReaderView : Grid, IDisposable
         return core.Find.MatchCount;
     }
 
+    /// <summary>Marks the words of a mail search in the shown message and goes to the place where they stand closest together. Each is found from its beginning, and one in quotation marks as a whole.</summary>
+    /// <param name="jump">Whether the page moves to the first match. The marks alone leave it where it is.</param>
+    /// <returns>The number of the match the page is at, from one, and how many there are.</returns>
+    public async Task<(int At, int Of)> SeekAsync(IReadOnlyList<string> words, bool jump)
+    {
+        if (current is not { } turn || Shown == null) return default;
+        EndFind(); turn.Sought = true;
+        return await SeekAsync($"{Pane.Literal(words.Select(w => new { text = w.Trim('"'), whole = w.StartsWith('"') }))},0,{(jump ? "true" : "false")}");
+    }
+    /// <summary>Goes to the next of these words, or to the one before.</summary>
+    public Task<(int At, int Of)> SeekOnAsync(bool back) => SeekAsync(back ? "null,3" : "null,2");
+    async Task<(int At, int Of)> SeekAsync(string how)
+    {
+        if (pane.Core == null || Shown == null) return default;
+        try { return JsonSerializer.Deserialize<int[]>(await pane.ScriptAsync($"{Seek.Script}({how})")) is [var at, var of] ? (at, of) : default; }
+        catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException or COMException or JsonException) { return default; }
+    }
+    /// <summary>Pictures push the text down as they arrive, and a long message comes in pieces.</summary>
+    async void SeekAgain(Turn turn)
+    {
+        if (!turn.Sought || !ReferenceEquals(current, turn)) return;
+        var (at, of) = await SeekAsync("null,1"); if (of > 0 && turn.Sought && ReferenceEquals(current, turn)) Found?.Invoke(at, of);
+    }
+
     int search; bool searching;
     /// <summary>Takes every mark of a search away. The browser goes on searching whatever it shows next until it is told to stop, so this is also done before another message is shown, whoever asks for that.</summary>
     public void EndFind()
     {
+        if (current is { Sought: true } turn) { turn.Sought = false; if (Shown != null) _ = SeekAsync("null,4"); }
         finding = null; if (!searching) return;
         searching = false; search++; if (pane.Core is { } core) Stop(core);
     }

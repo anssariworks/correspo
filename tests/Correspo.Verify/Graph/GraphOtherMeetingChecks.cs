@@ -99,11 +99,15 @@ sealed class GraphOtherMeetingChecks : IChecks
         await Save(lab, e with { ShowAs = BusyStatus.OutOfOffice, ReminderMinutes = null, Private = true });
         s.Equal(("", "isReminderOn sensitivity showAs"), (Told(lab), string.Join(' ', lab.Graph.Last("PATCH", "").Body!.Select(p => p.Key).Order(StringComparer.Ordinal))), "the user's own settings are saved without a word to the others");
         e = (await lab.Calendar.EventByUidAsync("ann", e.Uid, null, default))!;
-        await Save(lab, e with { Attendees = [.. e.Attendees, new(new("Kim", "kim@north.example"), false, ResponseStatus.None)] }, true);
+        await Save(lab, e with { Attendees = [.. e.Attendees, new(new("Kim", "kim@north.example"), false, ResponseStatus.None)] }, true, some: true);
         s.Equal("invite kim@north.example", Told(lab), "one more person is invited without telling the others");
         e = (await lab.Calendar.EventByUidAsync("ann", e.Uid, null, default))!;
-        await Save(lab, e with { Attendees = [.. e.Attendees.Where(a => !a.Address.Same(Eve))] }, true);
+        await Save(lab, e with { Attendees = [.. e.Attendees.Where(a => !a.Address.Same(Eve))] }, true, some: true);
         s.Equal($"cancel {Eve}", Told(lab), "somebody taken out hears of it alone");
+        e = (await lab.Calendar.EventByUidAsync("ann", e.Uid, null, default))!; string Lines(string told) => string.Join(", ", told.Split(", ").Order(StringComparer.Ordinal));
+        await Save(lab, e with { Attendees = [.. e.Attendees, new(new("Lou", "lou@north.example"), false, ResponseStatus.None)] }, true);
+        s.Equal($"invite lou@north.example, update {Bob}, update kim@north.example", Lines(Told(lab)), "everyone hears of a new person when the organiser wants that");
+        e = (await lab.Calendar.EventByUidAsync("ann", e.Uid, null, default))!; await Save(lab, e with { Attendees = [.. e.Attendees.Where(a => !a.Address.Same("lou@north.example"))] }, true, some: true); s.Equal("cancel lou@north.example", Told(lab), "and the new person can be taken out again alone");
         e = (await lab.Calendar.EventByUidAsync("ann", e.Uid, null, default))!;
 
         lab.Graph.Trouble = On("PATCH", Mishap.After);

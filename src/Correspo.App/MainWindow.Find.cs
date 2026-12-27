@@ -38,7 +38,7 @@ public sealed partial class MainWindow
         {
             await NarrowAsync(); if (rows.Count == 0) return;
             // With a draft open, Enter stays a way to see the matches and not a way to leave the draft.
-            if (list.SelectedItem == null) { if (active != null) { list.Focus(); return; } list.SelectedIndex = 0; }
+            if (list.SelectedItem == null) { if (Covered) { list.Focus(); return; } list.SelectedIndex = 0; }
             list.FocusRow(list.SelectedItem!);
         });
         listSearch.Left += () => { if (list.SelectedItem != null) list.FocusRow(list.SelectedItem); else list.Focus(); };
@@ -72,7 +72,7 @@ public sealed partial class MainWindow
         if (mine != load || then.All.Length < 2) return;
         var all = then.All.ToHashSet(); var again = rows.Where(r => all.Contains(r.Key)).ToList(); if (again.Count < 2) return;
         choosing = true; list.SelectMany(again); choosing = false;
-        if (active == null) ShowSummary();
+        if (!Covered) ShowSummary();
         ShowCommands(); Summarise();
     }
 }

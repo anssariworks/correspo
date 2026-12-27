@@ -80,7 +80,7 @@ static class Calendars
 
     // The owner's own changes
 
-    public static CalendarEvent Save(Work w, CalendarEvent value, SeriesScope scope, bool notify)
+    public static CalendarEvent Save(Work w, CalendarEvent value, SeriesScope scope, bool notify, bool onlyChanged = false)
     {
         if (value.End < value.Start) throw new MailException(MailError.Invalid, "The end is before the start.");
         if (Itip.Zone(value.TimeZone) == null) throw new MailException(MailError.Invalid, "That time zone isn't known.");
@@ -94,7 +94,7 @@ static class Calendars
         // The same new event again: its first answer was lost. It is there, and everyone has been told.
         if (value.Id.Length == 0 && value.Occurrence == null && Alike(existing.Master, value)) return existing.Master;
         return scope == SeriesScope.ThisOccurrence && value.Occurrence is { } original && existing.Master.RecurrenceRule != null
-            ? ChangeOccurrence(w, existing, value, original, notify) : ChangeSeries(w, existing, value, notify);
+            ? ChangeOccurrence(w, existing, value, original, notify, onlyChanged) : ChangeSeries(w, existing, value, notify, onlyChanged);
     }
 
     static Attendee[] Invited(CalendarEvent value, MailAddress organiser, IReadOnlyList<Attendee> before, bool askAgain) =>
@@ -128,7 +128,7 @@ static class Calendars
         return created;
     }
 
-    static CalendarEvent ChangeSeries(Work w, Series series, CalendarEvent value, bool notify)
+    static CalendarEvent ChangeSeries(Work w, Series series, CalendarEvent value, bool notify, bool onlyChanged)
     {
         var old = series.Master;
         if (value.Occurrence is { } original && old.RecurrenceRule != null)
@@ -143,7 +143,7 @@ static class Calendars
         var changed = value with
         {
             Id = old.Id, Uid = old.Uid, Organizer = old.Organizer, Attendees = attendees, Occurrence = null, IsException = false, Cancelled = false,
-            MyResponse = attendees.Length > 0 ? ResponseStatus.Organizer : ResponseStatus.None, Sequence = notify ? series.NextSequence : old.Sequence
+            MyResponse = attendees.Length > 0 ? ResponseStatus.Organizer : ResponseStatus.None, Sequence = notify && !onlyChanged ? series.NextSequence : old.Sequence // those who hear nothing keep the version they have, and their answers still count
         };
         changed = WithFiles(w, changed, old.Files);
         // A new pattern has new occurrences, so changes made to the old ones no longer mean anything. Outlook drops them too.
@@ -153,7 +153,7 @@ static class Calendars
         if (notify)
         {
             Uninvite(w, old with { Sequence = changed.Sequence }, [.. old.Attendees.Where(a => !attendees.Any(b => b.Address.Same(a.Address.Address)))], null);
-            Invite(w, updated, changed, attendees, true);
+            Invite(w, updated, changed, onlyChanged ? Added(old, attendees) : attendees, !onlyChanged);
         }
         return changed;
     }
@@ -165,7 +165,7 @@ static class Calendars
         Attendees = [.. master.Attendees.Select(a => o.Attendees.FirstOrDefault(b => b.Address.Same(a.Address.Address)) is { } own ? a with { Status = own.Status, Answered = own.Answered, Proposed = own.Proposed } : a)]
     };
 
-    static CalendarEvent ChangeOccurrence(Work w, Series series, CalendarEvent value, DateTimeOffset original, bool notify)
+    static CalendarEvent ChangeOccurrence(Work w, Series series, CalendarEvent value, DateTimeOffset original, bool notify, bool onlyChanged)
     {
         var before = series.At(original) ?? throw new MailException(MailError.NotFound, Missing);
         bool retimed = (before.Start, before.End) != (value.Start, value.End);
@@ -173,7 +173,7 @@ static class Calendars
         var changed = value with
         {
             Id = before.Id, Uid = before.Uid, Organizer = before.Organizer, Attendees = attendees, Occurrence = original, IsException = true, Cancelled = false, MyResponse = before.MyResponse,
-            RecurrenceRule = series.Master.RecurrenceRule, Sequence = notify ? series.NextSequence : before.Sequence
+            RecurrenceRule = series.Master.RecurrenceRule, Sequence = notify && !onlyChanged ? series.NextSequence : before.Sequence
         };
         changed = WithFiles(w, changed, before.Files);
         var updated = series.With(changed);
@@ -181,7 +181,7 @@ static class Calendars
         if (notify)
         {
             Uninvite(w, before with { Sequence = changed.Sequence }, [.. before.Attendees.Where(a => !attendees.Any(b => b.Address.Same(a.Address.Address)))], null);
-            Invite(w, updated, changed, attendees, true);
+            Invite(w, updated, changed, onlyChanged ? Added(before, attendees) : attendees, !onlyChanged);
         }
         return changed;
     }
@@ -272,6 +272,7 @@ static class Calendars
         return $"{day} ({e.TimeZone}){(e.RecurrenceRule != null && e.Occurrence == null ? ", repeating" : "")}";
     }
 
+    static Attendee[] Added(CalendarEvent before, IEnumerable<Attendee> now) => [.. now.Where(a => !before.Attendees.Any(b => b.Address.Same(a.Address.Address)))];
     static void Invite(Work w, Series series, CalendarEvent target, IReadOnlyList<Attendee> people, bool update)
     {
         if (people.Count == 0) return;

@@ -15,7 +15,7 @@ static class Items
     public static MessageKey Add(Work w, string mailbox, string folder, byte[] mime, Parsed parsed, string envelope, bool unread, bool outgoing = false, string? receipt = null)
     {
         var id = w.NewId("m", mailbox);
-        var header = parsed.Header with { Outgoing = outgoing, Size = mime.Length, Bcc = outgoing ? parsed.Header.Bcc : [] };
+        var header = parsed.Header with { Outgoing = outgoing, Size = mime.Length, Bcc = outgoing || parsed.Header.Draft ? parsed.Header.Bcc : [] };
         if (header.Sent == default) header = header with { Sent = w.Now };
         w.Run("""
             INSERT INTO item(id, mailbox, folder, received, unread, receipt, envelope, internet_id, conversation, head, change)
@@ -63,6 +63,23 @@ static class Items
     public static void SetFlag(Work w, MessageKey key, FollowUp flag) =>
         w.Run("UPDATE item SET flag=$1, due=$2, reminder=$3, remind_at=$4, change=$5 WHERE id=$6", flag.State, Moment(flag.Due), Moment(flag.Reminder),
             flag.State == FlagState.Flagged && flag.Reminder > w.Now ? flag.Reminder : null, w.Stamp(key.Account), key.Id);
+
+    /// <summary>A draft by its key, or by the message id it was put there with. Other programs edit it in place, and then it keeps its key.</summary>
+    public static (OnlineDraft?, bool) Draft(Work w, string mailbox, string? id, string mark)
+    {
+        string drafts = Mailboxes.Folder(w, mailbox, FolderKind.Drafts); var found = id == null ? null : Get(w, new(mailbox, id));
+        if (found == null && mark.Length > 0) found = Where(w, "mailbox=$1 AND folder=$2 AND internet_id=$3", mailbox, drafts, mark).FirstOrDefault();
+        return found == null ? default : found.FolderId == drafts ? (new(found, Convert.ToHexString(SHA256.HashData(Mime(w, found.Key.Id)), 0, 8)), false) : (null, true);
+    }
+    public static OnlineDraft PutDraft(Work w, Submission s, string? over)
+    {
+        var mime = s.Bcc.Count == 0 ? s.Mime : RawHeaders.Edit(s.Mime, [], ("Bcc", RawHeaders.Addresses(s.Bcc)));
+        var parsed = Parsed.Read(mime) ?? throw new MailException(MailError.Invalid, "The draft isn't complete, so it can't be kept.");
+        parsed = parsed with { Header = parsed.Header with { Draft = true, ReadReceiptRequested = false } }; string drafts = Mailboxes.Folder(w, s.Account, FolderKind.Drafts);
+        if (over == null || Get(w, new(s.Account, over))?.FolderId != drafts) return Draft(w, s.Account, Add(w, s.Account, drafts, mime, parsed, s.From.Address, unread: false).Id, "").Item1!;
+        var key = new MessageKey(s.Account, over); w.Run("UPDATE mime SET bytes=$1 WHERE seq=(SELECT seq FROM item WHERE id=$2)", mime, over); w.Run("UPDATE item SET received=$1 WHERE id=$2", w.Now, over);
+        Set(w, key, "head", Work.Pack(parsed.Header with { Size = mime.Length })); return Draft(w, s.Account, over, "").Item1!;
+    }
 
     public static void Remove(Work w, MessageKey key)
     {

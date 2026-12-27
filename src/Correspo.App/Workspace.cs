@@ -42,6 +42,8 @@ public sealed class Workspace : IAsyncDisposable
     public required IMailbox Mailbox { get; init; }
     public required IDraftStore Drafts { get; init; }
     public required IOutbox Outbox { get; init; }
+    /// <summary>Keeps the drafts in the mailbox as well, where the mailbox can.</summary>
+    public required OnlineDrafts Online { get; init; }
     /// <summary>Whether Correspo itself sends scheduled mail, also where the service could.</summary>
     public Func<bool>? KeepsScheduled { get; set; }
     /// <summary>Whether new text is to have a little space after every paragraph.</summary>
@@ -104,16 +106,17 @@ public sealed class Workspace : IAsyncDisposable
     /// <summary>Tests pass a provider wrapped with delays or faults. Everything above the provider is the production code.</summary>
     internal static async Task<Workspace> OpenAsync(string root, string kind, ControlledService? service, IMailProvider provider, TimeProvider clock, CancellationToken cancel, IReadOnlyList<Opened>? own = null)
     {
-        var formats = new MessageFormats();
+        Workspace? made = null; var formats = new MessageFormats();
         var drafts = new DraftStore(Path.Combine(root, "drafts"), clock);
         var mailbox = new Mailbox(provider, formats, drafts, Path.Combine(root, "index"), clock);
         var outbox = new Outbox(provider, drafts, formats, Path.Combine(root, "outbox"), clock);
-        Workspace? made = null; var kept = new KeptPictures(Path.Combine(root, "web-pictures"), (uri, cancel) => (made!.web ??= new()).FetchAsync(uri, cancel), clock); outbox.KeepHere = _ => made?.KeepsScheduled?.Invoke() == true;
+        var planner = new ReplyPlanner(mailbox, drafts, formats, clock,
+            (id, account, from, cancel) => made?.Company?.ForAsync(made, id, account, from, cancel) ?? Task.FromResult<Signature?>(null), from => made?.Named(from) ?? from, () => made?.SpacesParagraphs?.Invoke() == true);
+        var kept = new KeptPictures(Path.Combine(root, "web-pictures"), (uri, cancel) => (made!.web ??= new()).FetchAsync(uri, cancel), clock); outbox.KeepHere = _ => made?.KeepsScheduled?.Invoke() == true;
         var workspace = made = new Workspace
         {
             Kind = kind, Root = root, own = own ?? [], Service = service, Provider = provider, Mailbox = mailbox, Drafts = drafts, Outbox = outbox,
-            Planner = new ReplyPlanner(mailbox, drafts, formats, clock,
-                (id, account, from, cancel) => made?.Company?.ForAsync(made, id, account, from, cancel) ?? Task.FromResult<Signature?>(null), from => made?.Named(from) ?? from, () => made?.SpacesParagraphs?.Invoke() == true), Formats = formats, Clock = clock,
+            Planner = planner, Online = new OnlineDrafts(mailbox, drafts, planner, formats, clock), Formats = formats, Clock = clock,
             Phrases = new PhraseBook(mailbox, formats, drafts, SuggestedWords.FolderIn(root), clock)
         };
         workspace.Copies = new(mailbox, kept);
@@ -127,6 +130,7 @@ public sealed class Workspace : IAsyncDisposable
         {
             await mailbox.StartAsync(cancel);
             await outbox.StartAsync(cancel);
+            workspace.Online.Start();
             return workspace;
         }
         catch { await workspace.DisposeAsync(); throw; }
@@ -135,6 +139,8 @@ public sealed class Workspace : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         if (life.IsCancellationRequested) return;
+        // What was written a moment ago is still taken to the mailbox, as long as that doesn't keep anybody waiting.
+        await Online.FlushAsync(TimeSpan.FromSeconds(6)); await Online.DisposeAsync();
         await life.CancelAsync();
         Outbox.Dispose();
         await Phrases.DisposeAsync();

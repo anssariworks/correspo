@@ -136,9 +136,9 @@ You'd find out anyway.
 - Only Microsoft 365 has been through daily use with a real mailbox. Everything else has only met test servers that were told to misbehave. If that's your mail, you're early.
 - It searches the names of attachments and leaves their contents alone.
 - A search of all mail leaves out Deleted and Junk.
-- It doesn't correct your spelling. Search for "gaot" and you'll get every email about a gaot.
+- It corrects what you write, and only that. Search for "gaot" and you'll get every email about a gaot.
 - Reminders need Correspo open. One that you miss is waiting at the next start.
-- Drafts stay on your PC, so you won't find them on your phone.
+- Drafts go to your mailbox too, so your phone has them. A few old mail servers can't take them, and then they stay on your PC.
 - It likes memory. Count on about 1 GB while you're using it.
 - It's been tested on Windows 11, on an Arm PC. Windows 10 and Intel should be fine. If they aren't, tell me.
 

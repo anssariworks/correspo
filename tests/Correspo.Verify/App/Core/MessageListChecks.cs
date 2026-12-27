@@ -483,7 +483,8 @@ sealed class ListSearchChecks : IChecks
         // ---- Leaving the list ends its search, also with suggestions open and letters still on their way ----
         await Attack("leaving a searched list", async () =>
         {
-            await Latest(); int latest = main.Rows.Count;
+            // Latest mail leads to the Inbox, so its whole list is what was received.
+            await Latest(); main.ShowLatest(); await World.UntilAsync(() => main.Place.Filter == BoxFilter.Inbox, "the Inbox"); await World.SettleAsync(300); int latest = main.Rows.Count;
             await main.SubjectAsync("route 03", Mail.Route); var route = main.Place.Scope; int whole = main.Rows.Count; var open = main.Reader.Row?.Key;
             await find.TypeAsync("page from:"); bool offered = find.Open;
             main.ShowLatest(); await World.UntilAsync(() => main.Place.Scope.Kind == ScopeKind.Latest && main.ListTitle == "Latest mail", "Latest mail"); await World.SettleAsync(400);

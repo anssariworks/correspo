@@ -29,7 +29,7 @@ public sealed partial class GraphProvider : ICalendar, IDirectory, IAutomaticRep
     public Task ForwardEventAsync(CalendarEvent value, SeriesScope scope, IReadOnlyList<MailAddress> to, string? comment, CancellationToken cancel) => planner.ForwardEventAsync(value, scope, to, comment, cancel);
     public Task<IReadOnlyList<CalendarEvent>> EventsAsync(string account, DateTimeOffset from, DateTimeOffset to, CancellationToken cancel) { meetings.Begin(); return planner.EventsAsync(account, from, to, cancel); }
     public Task<CalendarEvent?> EventByUidAsync(string account, string uid, DateTimeOffset? occurrence, CancellationToken cancel) => planner.EventByUidAsync(account, uid, occurrence, cancel);
-    public Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel) => planner.SaveEventAsync(value, scope, notify, cancel);
+    public Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel, bool onlyChanged = false) => planner.SaveEventAsync(value, scope, notify, cancel, onlyChanged);
     public Task CancelEventAsync(string account, string id, DateTimeOffset? occurrence, SeriesScope scope, bool notify, string? comment, CancellationToken cancel) => planner.CancelEventAsync(account, id, occurrence, scope, notify, comment, cancel);
     public Task<CalendarEvent> RespondAsync(string account, string uid, DateTimeOffset? occurrence, ResponseStatus response, string? comment, bool sendResponse, (DateTimeOffset Start, DateTimeOffset End)? proposed, CancellationToken cancel) =>
         planner.RespondAsync(account, uid, occurrence, response, comment, sendResponse, proposed, cancel);

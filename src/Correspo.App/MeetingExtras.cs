@@ -119,7 +119,7 @@ public sealed partial class MeetingWindow
     /// <summary>The same categories as on messages, each with its colour.</summary>
     internal static MenuItem Categories(FrameWindow window, IReadOnlyList<string> now, Action<string, bool> set, string? why)
     {
-        var group = new MenuItem { Header = "Category", IsEnabled = why == null, ToolTip = why }.Id("Option.Category"); ToolTipService.SetShowOnDisabled(group, true);
+        var group = new MenuItem { Header = "Category", IsEnabled = why == null, ToolTip = why }.Signed().Id("Option.Category"); ToolTipService.SetShowOnDisabled(group, true);
         foreach (var name in Category.Standard.Select(c => c.Name).Concat(now).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             bool on = now.Contains(name, StringComparer.OrdinalIgnoreCase); group.Items.Add(Option(name, () => set(name, !on), check: on, icon: Dot(name, Space.X3)));

@@ -6,13 +6,14 @@ public static class Meetings
     public static FrameworkElement? BarFor(Desk desk, FrameWindow window, MessageRow row, MessageContent content) => MeetingBar.For(desk, window, row, content);
 
     /// <summary>A new event, or a meeting with everyone in the message when there is one.</summary>
-    public static void New(FrameWindow window, MessageRow? source)
+    /// <param name="online">With an online meeting from the start.</param>
+    public static void New(FrameWindow window, MessageRow? source, bool online = false)
     {
         var desk = window.Desk; if (!desk.Connected) { desk.Say("The mailbox is still opening."); return; }
         var book = CalendarBook.For(desk);
         if (book.Obstacle is { } why) { desk.Say(why); return; }
         var (start, end) = book.Suggested();
-        if (source == null) { if (!CalendarView.New(window)) book.New(window, start, end); return; }
+        if (source == null) { if (!CalendarView.New(window, online)) book.New(window, start, end, online: online); return; }
         _ = desk.Guard(async () =>
         {
             var h = source.Header; var account = desk.Work.AccountOf(source.Key.Account) ?? desk.Work.Primary ?? throw new MailException(MailError.Offline, "No account is available yet.");

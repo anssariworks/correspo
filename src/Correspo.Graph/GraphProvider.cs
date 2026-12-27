@@ -5,7 +5,7 @@ using Correspo.Formats;
 namespace Correspo.Graph;
 
 /// <summary>One Microsoft 365 mailbox, reached through Microsoft Graph with the sign-in of its owner.</summary>
-public sealed partial class GraphProvider : IMailProvider
+public sealed partial class GraphProvider : IMailProvider, IDraftFolder
 {
     static readonly TimeSpan LookEvery = TimeSpan.FromSeconds(30);
     static readonly ProviderInfo everybody = new("microsoft", "Microsoft 365", true, Capability.Read | Capability.ChangeState | Capability.Move | Capability.Delete | Capability.Send | Capability.ManageFolders
@@ -15,6 +15,7 @@ public sealed partial class GraphProvider : IMailProvider
     readonly TimeProvider clock;
     readonly GraphMailFolders folders;
     readonly GraphMailSending sending;
+    readonly GraphMailDrafts drafts;
     readonly GraphMailChanges changes;
     readonly GraphMailWatch watch;
     readonly Learned learned = new();
@@ -34,7 +35,7 @@ public sealed partial class GraphProvider : IMailProvider
         folders = new(Client, account, clock);
         notes = new(directory);
         sending = new(Client, folders, notes, account, clock, () => watch!.Expect());
-        changes = new(Client, folders, sending, notes, account);
+        changes = new(Client, folders, sending, notes, account); drafts = new(Client, folders, sending, account, clock);
         watch = new(Client, folders, sending, clock, interval, () => Client.Raise(() => Changed?.Invoke(account.Id)));
         recall = new(Client, folders, notes, account, clock);
         Info = recall.Offered ? everybody with { Capabilities = everybody.Capabilities | Capability.Recall } : everybody;
@@ -121,6 +122,9 @@ public sealed partial class GraphProvider : IMailProvider
     public Task<SubmissionState> SubmissionAsync(string account, string token, CancellationToken cancel) => RunAsync(account, () => sending.StateAsync(token, cancel), cancel);
     public Task<SubmissionState> ReleasedAsync(string account, string token, DateTimeOffset due, CancellationToken cancel) => RunAsync(account, () => sending.ReleasedAsync(token, due, cancel), cancel);
     public Task<bool> CancelDeferredAsync(string account, string token, CancellationToken cancel) => RunAsync(account, () => sending.WithdrawAsync(token, cancel), cancel);
+
+    public Task<(OnlineDraft? Draft, bool Kept)> DraftAsync(string account, string? id, string mark, CancellationToken cancel) => RunAsync(account, () => drafts.FindAsync(id, mark, cancel), cancel);
+    public Task<OnlineDraft> PutDraftAsync(Submission draft, string? over, CancellationToken cancel) => RunAsync(draft.Account, () => drafts.PutAsync(draft, over, cancel), cancel);
 
     public async ValueTask DisposeAsync()
     {

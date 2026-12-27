@@ -89,7 +89,7 @@ public static class UI
     }
     public static MenuItem Option(string name, Action action, string shortcut = "", bool? check = null, bool enabled = true, UIElement? icon = null, string? why = null)
     {
-        var item = new MenuItem { Header = name.Replace("_", "__"), InputGestureText = shortcut, IsEnabled = enabled, Icon = icon };
+        var item = new MenuItem { Header = name.Replace("_", "__"), InputGestureText = shortcut, IsEnabled = enabled, Icon = icon != null ? MenuSigns.Obey(icon) : check == null ? MenuSigns.For(name) : null };
         // A menu draws a tick only on an item that may carry one. The tick says what is so now: a click never sets it, and the menu is built anew when it opens again.
         if (check is { } on) { item.IsCheckable = true; item.IsChecked = on; item.Click += (_, _) => item.IsChecked = on; }
         if (!enabled && why != null) { item.ToolTip = why; ToolTipService.SetShowOnDisabled(item, true); }

@@ -254,20 +254,43 @@ sealed partial class FakeGraph
     Answer? Change(Item item, JsonObject set)
     {
         if (!item.Draft && set.Any(p => Guarded.Contains(p.Key))) return Refuse(Guard.Status, Guard.Code);
-        string[] always = ["isRead", "flag", "categories", "importance", "isReadReceiptRequested", "singleValueExtendedProperties"], draft = ["toRecipients", "ccRecipients", "bccRecipients", "from", "internetMessageId", "isDeliveryReceiptRequested"];
+        string[] always = ["isRead", "flag", "categories", "importance", "isReadReceiptRequested", "singleValueExtendedProperties"], draft = ["toRecipients", "ccRecipients", "bccRecipients", "from", "internetMessageId", "isDeliveryReceiptRequested", "subject", "body"];
         if (set.Any(p => !always.Contains(p.Key) && !(item.Draft && draft.Contains(p.Key)))) return Refuse(400, "ErrorInvalidPropertySet");
         if (set["flag"] is JsonObject flag && flag["dueDateTime"] != null && flag["startDateTime"] == null) return Refuse(400, "ErrorInvalidArgument");
         bool onlyRead = set.Count == 1 && set.ContainsKey("isRead"), before = item.Read;
         foreach (var (name, value) in set)
-            if (name == "singleValueExtendedProperties") foreach (var p in value!.AsArray()) item.Extra[(string)p!["id"]!] = (string)p["value"]!;
+            if (name == "body") Reword(item, null, (string)value!["content"]!, (string)value["contentType"]! == "html");
+            else if (name == "singleValueExtendedProperties") foreach (var p in value!.AsArray()) item.Extra[(string)p!["id"]!] = (string)p["value"]!;
             // Parts of a flag that aren't named keep their value, as they do in the service. Only no flag at all clears its dates.
             else if (name == "flag") { var old = item.Fields["flag"]!.AsObject(); if ((string)value!["flagStatus"]! == "notFlagged") item.Fields["flag"] = value.DeepClone(); else foreach (var (part, given) in value.AsObject()) old[part] = given?.DeepClone(); }
             else item.Fields[name] = name.EndsWith("Recipients") ? new JsonArray([.. value!.AsArray().Where(p => !Omits((string)p!["emailAddress"]!["address"]!)).Select(p => p!.DeepClone())]) : value?.DeepClone();
         if (!before && item.Read && !item.Draft && (bool)item.Fields["isReadReceiptRequested"]!) OwnReceipts++;
+        if (set.ContainsKey("subject")) Reword(item, item.Subject, null, false);
         item.Fields["changeKey"] = NewId("K");
         Note(item, item.Folder, onlyRead);
         return null;
     }
+    /// <summary>Writes a draft anew. Its files stay as they are.</summary>
+    void Reword(Item item, string? subject, string? words, bool html)
+    {
+        var message = MimeMessage.Load(new MemoryStream(item.Mime)); if (subject != null) message.Subject = subject;
+        if (words != null)
+        {
+            var part = message.BodyParts.OfType<TextPart>().First(p => !p.IsAttachment && (p.IsHtml || message.HtmlBody == null)); var next = new TextPart(html ? "html" : "plain") { Text = words };
+            message.Body = Swap(message.Body!);
+            // A part that says the same in other words goes with it.
+            MimeEntity Swap(MimeEntity at)
+            {
+                if (at == part) return next; if (at is not Multipart many) return at;
+                for (int i = 0; i < many.Count; i++) { var was = many[i]; if (Swap(was) is var now && now != was) { if (many is MultipartAlternative) return now; many[i] = now; break; } }
+                return many;
+            }
+            string plain = Regex.Replace(Regex.Replace(words, "<[^>]*>", " "), @"\s+", " ").Trim(); item.Fields["bodyPreview"] = plain.Length > 255 ? plain[..255] : plain;
+        }
+        item.Mime = World.Bytes(message); if (subject != null) item.Fields["subject"] = subject;
+    }
+    /// <summary>Another device writes something else into a draft.</summary>
+    public void Rewrite(Item item, string subject, string html) { lock (gate) { Reword(item, subject, html, true); item.Fields["changeKey"] = NewId("K"); Note(item, item.Folder); } }
 
     Answer Delete(Item item)
     {

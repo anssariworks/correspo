@@ -156,6 +156,8 @@ public interface IDraftStore : IDisposable
     /// <summary>Moves the draft to a recoverable bin kept for 30 days.</summary>
     Task DiscardAsync(Guid id, CancellationToken cancel);
     Task<Draft?> RestoreAsync(Guid id, CancellationToken cancel);
+    /// <summary>What the mailbox calls its own copies of these drafts. A list that shows the drafts of this PC leaves them out.</summary>
+    Task<IReadOnlyCollection<MessageKey>> OnlineAsync(CancellationToken cancel) => Task.FromResult<IReadOnlyCollection<MessageKey>>([]);
     Task<DraftAttachment> AttachFileAsync(string path, CancellationToken cancel);
     Task<DraftAttachment> AttachBytesAsync(string name, string contentType, byte[] bytes, bool inline, string? contentId, CancellationToken cancel);
     Task<byte[]> ReadAsync(DraftAttachment attachment, CancellationToken cancel);

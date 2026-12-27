@@ -191,7 +191,7 @@ sealed class SearchSafety : IChecks
             suite.Check(found > here && found == everywhere && main.Place.Scope.Within == null && main.ListSummary.Contains("in all mail", StringComparison.Ordinal), "a search begun inside one subject covers all mail", $"{found} shown, {everywhere} in all mail, {here} in the subject. {main.ListSummary}");
         }
         // 0.1.0 could keep a search to one subject, and a profile it left behind may still say so.
-        await using (var again = await World.OpenAsync(suite, "typing", profile, p => { p.Theme = "Light"; foreach (string k in p.Places.Keys.ToArray()) p.Places[k] = p.Places[k] with { Scope = ListScope.Search("page", began), QueryScope = "Here" }; }))
+        await using (var again = await World.OpenAsync(suite, "typing", profile, p => { p.Theme = "Light"; p.StartWith = StartWith.LastPlace; foreach (string k in p.Places.Keys.ToArray()) p.Places[k] = p.Places[k] with { Scope = ListScope.Search("page", began), QueryScope = "Here" }; }))
         {
             var main = again.Main; await again.IndexedAsync(); await World.SettleAsync(300);
             suite.Equal(found, main.Rows.Count, "after a restart the same search is there"); suite.Equal("page", main.Query.Text, "with its text");
@@ -200,6 +200,12 @@ sealed class SearchSafety : IChecks
             main.Query.Text = "page approved"; await World.UntilAsync(() => main.Place.Scope.Query == "page approved", "the refined search"); await World.SettleAsync(200);
             suite.Check(main.Place.Scope.Within == null && main.ListSummary.Contains("in all mail", StringComparison.Ordinal), "refining it still covers all mail", main.ListSummary);
             await main.LeaveSearchAsync(); await World.SettleAsync(250); suite.Equal(Mail.Route, main.ListTitle, "clearing it opens that subject"); suite.Equal("", main.Query.Text, "with an empty search box");
+        }
+        // Unless the owner wants the last place back, every start is the Inbox.
+        await using (var fresh = await World.OpenAsync(suite, "typing", profile, p => p.StartWith = StartWith.Inbox))
+        {
+            await fresh.IndexedAsync(); await World.SettleAsync(300); var at = fresh.Main.Place;
+            suite.Check(at.Scope.Kind == ScopeKind.Latest && at.Filter == BoxFilter.Inbox && fresh.Main.Query.Text == "", "a new start shows the latest mail in the Inbox, wherever the last one ended", $"{at.Scope.Kind}, {at.Filter}, “{fresh.Main.Query.Text}”");
         }
 
         // ---- A search made before every text is read, with one text that can't be ----

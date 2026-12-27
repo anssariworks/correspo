@@ -11,9 +11,12 @@ function depth(list) {
   return n;
 }
 
-function newList(tag, level) {
+/** @param around The list it stands in. Its brackets around the numbers go on inside. */
+function newList(tag, level, around = null) {
   const list = make(tag, 'margin-top: 0px; margin-bottom: 0px;');
   if (tag === 'OL' && numbers[level - 1]) list.type = numbers[level - 1];
+  const form = tag === 'OL' && around && brackets(around);
+  if (form) { list.type = numbers[level - 1] ?? '1'; list.style.listStyleType = JSON.stringify(form[1] + list.type + form[2]); }
   return list;
 }
 
@@ -73,16 +76,18 @@ function beside(list, side) {
 /** Neighbouring lists of one kind are one list, so numbering carries on. The caller settles the result. */
 function join(list) {
   const previous = beside(list, 'previousSibling');
+  items(list).forEach(unsign);
   if (previous) { previous.append(...list.childNodes); list.remove(); list = previous; }
   const next = beside(list, 'nextSibling');
   const carries = () => next.tagName === 'OL' && next.start > list.start && next.start <= list.start + items(list).length;
-  if (next && (!next.hasAttribute('start') || carries())) { list.append(...next.childNodes); next.remove(); }
+  if (next && (!next.hasAttribute('start') || carries())) { items(next).forEach(unsign); list.append(...next.childNodes); next.remove(); }
   return list;
 }
 
 function retag(list, tag) {
   if (list.tagName === tag) return list;
   const other = newList(tag, depth(list));
+  items(list).forEach(unsign);
   other.style.cssText = list.style.cssText;
   other.style.listStyleType = '';
   if (list.dir) other.dir = list.dir;
@@ -106,21 +111,120 @@ export function toggle(paragraphs, tag) {
   for (const list of lists) settle(list);
 }
 
+/* ---------- Kinds of bullets and numbers ---------- */
+
 // The attribute says the same to programs that don't read the style. Every one of these shows alike wherever the message is opened.
 const kinds = { disc: 'disc', circle: 'circle', square: 'square', decimal: '1', 'lower-alpha': 'a', 'upper-alpha': 'A', 'lower-roman': 'i', 'upper-roman': 'I' };
+// These have no name in HTML. They are written out as text, the way the new Outlook writes them, and a program that doesn't read that shows the plain kind from the attribute.
+const signs = { dash: '– ', arrow: '→ ', tick: '✓ ' };
+const quoted = value => /^"(.*)"$/.exec(value ?? '')?.[1] ?? null;
+/** What stands around the numbers of a list, or null for numbers with a full stop. */
+const brackets = list => /^(\(?)[^()]+(\) )$/.exec(quoted(list.style.listStyleType) ?? '');
+const unsign = li => { li.style.listStyleType = ''; li.removeAttribute('value'); bare(li); };
+
+const letters = (n, first) => { let text = ''; for (; n > 0; n = Math.floor((n - 1) / 26)) text = String.fromCharCode(first + (n - 1) % 26) + text; return text; };
+function roman(n) {
+  let text = '';
+  for (const [value, sign] of [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]) for (; n >= value; n -= value) text += sign;
+  return text;
+}
+const written = { 1: String, a: n => letters(n, 97), A: n => letters(n, 65), i: roman, I: n => roman(n).toUpperCase() };
+
+/** The name of a list's bullet or number: disc, dash, decimal, or with its brackets decimal) and (decimal). */
+export function styleOf(list) {
+  const own = quoted(list.style.listStyleType), form = own && brackets(list);
+  if (form) return form[1] + Object.keys(kinds).find(k => kinds[k] === (list.getAttribute('type') || '1')) + ')';
+  return own && Object.keys(signs).find(k => signs[k] === own) || getComputedStyle(list).listStyleType;
+}
+function dressUp(list, style) {
+  const [, open, kind, shut] = /^(\(?)([\w-]+)(\)?)$/.exec(style) ?? [null, '', style, ''];
+  items(list).forEach(li => { li.style.listStyleType = ''; bare(li); });
+  list.style.listStyleType = signs[kind] ? JSON.stringify(signs[kind]) : shut ? JSON.stringify(open + kinds[kind] + ') ') : kind;
+  if (signs[kind]) list.setAttribute('type', 'disc'); else if (kinds[kind]) list.setAttribute('type', kinds[kind]); else list.removeAttribute('type');
+}
 /** Gives the lists these paragraphs are in another bullet or another kind of number. */
 export function mark(paragraphs, style) {
-  for (const list of new Set(paragraphs.map(p => itemOf(p)?.parentNode).filter(Boolean))) {
-    list.style.listStyleType = style;
-    if (kinds[style]) list.setAttribute('type', kinds[style]); else list.removeAttribute('type');
+  for (const list of new Set(paragraphs.map(p => itemOf(p)?.parentNode).filter(Boolean))) dressUp(list, style);
+}
+/** Writes numbers with brackets on their items again. Nothing else counts them, so this follows every change to a list. */
+export function count(editor) {
+  // Enter in an item that was given a number of its own makes a second one with the same number.
+  for (const li of editor.querySelectorAll('li[value] + li[value]')) if (li.value === li.previousElementSibling.value) li.removeAttribute('value');
+  for (const list of editor.querySelectorAll('ol[style*="list-style-type: \\"" i]')) {
+    const form = brackets(list), write = written[list.getAttribute('type') || '1'];
+    if (!form || !write) continue;
+    let n = list.start;
+    for (const li of items(list)) {
+      if (li.hasAttribute('value')) n = li.value;
+      const text = JSON.stringify(form[1] + write(n++) + form[2]);
+      if (li.style.listStyleType !== text) li.style.listStyleType = text;
+    }
   }
 }
 
-/** Starts a list from typed text such as "1. ". */
-export function start(paragraph, tag, arabic) {
-  const li = enlist(paragraph, tag), list = join(li.parentNode);
+/* ---------- Where the numbers begin ---------- */
+
+function numberOf(li) {
+  let n = li.parentNode.start;
+  for (const other of items(li.parentNode)) { if (other.hasAttribute('value')) n = other.value; if (other === li) return n; n++; }
+  return n;
+}
+/** The numbered list above that this one could go on from. */
+function above(list) {
+  for (let n = list.previousSibling; n; n = n.previousSibling) if (n.nodeType === 1 && n.tagName === 'OL') return n;
+  return null;
+}
+const next = list => numberOf(items(list).at(-1)) + 1;
+/** For the menus: the number of the item, and whether there is a list above to go on from. */
+export const about = li => li?.parentNode.tagName === 'OL' ? { number: numberOf(li), listAbove: !!above(li.parentNode) } : { number: 0, listAbove: false };
+
+/** The item and everything after it, as a list of its own. */
+function split(li) {
+  const list = li.parentNode;
+  if (items(list)[0] === li) return list;
+  const after = list.cloneNode(false), rest = [];
+  for (let n = li; n; n = n.nextSibling) rest.push(n);
+  after.append(...rest);
+  list.after(after);
+  return after;
+}
+/** From this item on the numbers begin again. The list keeps its look, and stays apart from the one above because it says where it starts. */
+export function restart(li, from = 1) {
+  li.removeAttribute('value');
+  const list = split(li);
+  if (list.tagName === 'OL') list.start = from; else list.removeAttribute('start');
+  return list;
+}
+/** From this item on it is another list, with an empty line before it. */
+export function separate(li, line) {
+  const list = restart(li);
+  if (!isList(list.parentNode) && list.parentNode.tagName !== 'LI' && beside(list, 'previousSibling')) list.before(line);
+}
+/** Goes on from the list above, with its look. Two lists with nothing between them become one. */
+export function carryOn(li) {
+  const list = li.parentNode, before = list.tagName === 'OL' && above(list);
+  if (!before) return;
+  if (beside(list, 'previousSibling') === before) { list.removeAttribute('start'); settle(join(list)); return; }
+  dressUp(list, styleOf(before));
+  list.start = next(before);
+}
+export function setNumber(li, n) {
+  const list = li.parentNode;
+  if (list.tagName !== 'OL' || !(n >= 1 && n <= 32767)) return;
+  li.removeAttribute('value');
+  if (items(list)[0] === li) list.start = n; else if (numberOf(li) !== n) li.value = n;
+}
+
+/** Whether this number is the next one of the list above. */
+export const follows = (paragraph, number) => { const list = above(paragraph); return !!list && next(list) === number; };
+/** Starts a list from typed text such as "1. ", "a) " or "- ". A higher number goes on from the list above. */
+export function start(paragraph, tag, style, from = 1) {
+  const before = from > 1 ? above(paragraph) : null, li = enlist(paragraph, tag), alone = li.parentNode, list = join(alone);
   settle(list);
-  if (arabic && items(list).length === 1) list.style.listStyleType = 'arabic-indic';
+  if (list === alone && items(list).length === 1) {
+    if (before) { dressUp(list, styleOf(before)); list.start = from; }
+    else if (style && style !== 'disc' && style !== 'decimal') dressUp(list, style);
+  }
   fill(li);
   caretStart(li);
 }
@@ -132,11 +236,12 @@ export function indent(li) {
   let inner = previous?.tagName === 'LI' ? previous.lastElementChild : previous;
   if (previous?.tagName === 'LI' && isList(inner)) for (let n = inner.nextSibling; n; n = n.nextSibling) if (!spacer(n)) inner = null;
   if (!isList(inner) || inner.tagName !== list.tagName) {
-    inner = newList(list.tagName, depth(list) + 1);
+    inner = newList(list.tagName, depth(list) + 1, list);
     if (previous?.tagName === 'LI') previous.append(inner); else li.before(inner);
   }
   // Only this item moves in. Items under it keep their level, as they do in Word.
   const under = li.lastElementChild;
+  unsign(li);
   inner.append(li);
   if (isList(under)) { inner.append(...under.childNodes); under.remove(); }
   fill(li);
@@ -160,6 +265,7 @@ const drop = list => { if (!list.children.length) list.remove(); };
 export function outdent(li) {
   const list = li.parentNode, outer = list.parentNode;
   const rest = tail(li);
+  unsign(li);
   if (outer.tagName === 'LI' && isList(outer.parentNode)) {
     const trailing = [];
     for (let n = list.nextSibling; n; n = n.nextSibling) trailing.push(n);

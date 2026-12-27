@@ -33,6 +33,7 @@
     <Using Include="Correspo.Shell.UI" Static="true" />
     <InternalsVisibleTo Include="Correspo.Verify" Condition="'$(Checks)' == 'true'" />
     <Resource Include="correspo.ico" />
+    <EmbeddedResource Include="Synonyms.txt" LogicalName="Synonyms.txt" />
     <AssemblyMetadata Include="UpdateFeed" Value="$(UpdateFeed)" />
     <AssemblyMetadata Include="GoogleSignIn" Value="$(GoogleSignIn)" />
     <!-- Windows' own API projection. Compiling all of it ahead of time costs 35 MB for the few calls used. -->

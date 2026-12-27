@@ -174,7 +174,7 @@ internal sealed class GraphMailSending(GraphClient client, GraphMailFolders tree
     }
 
     /// <summary>A new draft can take a few seconds until every part of the service knows it.</summary>
-    async Task<JsonElement> AddressAsync(string path, JsonObject envelope, CancellationToken cancel)
+    internal async Task<JsonElement> AddressAsync(string path, JsonObject envelope, CancellationToken cancel)
     {
         for (int attempt = 1; ; attempt++)
             try { return await GraphMailBatch.TwiceAsync(() => client.PatchAsync(path, envelope, cancel, GraphClient.LastingIds)).ConfigureAwait(false); }
@@ -185,24 +185,25 @@ internal sealed class GraphMailSending(GraphClient client, GraphMailFolders tree
     static GraphException Vanished(GraphException ex) => ex.Error == MailError.NotFound ? new(MailError.Timeout, ex.Message, ex.Status, ex.Code, inner: ex) : ex;
 
     /// <summary>A missing answer to this question must not count as "sent".</summary>
-    static bool IsDraft(JsonElement m) => Part(m, "isDraft") is { ValueKind: JsonValueKind.True or JsonValueKind.False } value ? value.GetBoolean() : throw GraphClient.Unreadable();
+    internal static bool IsDraft(JsonElement m) => Part(m, "isDraft") is { ValueKind: JsonValueKind.True or JsonValueKind.False } value ? value.GetBoolean() : throw GraphClient.Unreadable();
 
     /// <summary>The envelope. Bcc stands nowhere else, and the mark lets the token be found again.</summary>
     JsonObject Address(Submission s, Parcel parcel, bool later)
     {
-        static JsonObject Person(MailAddress p) => new() { ["emailAddress"] = p.Name.Length > 0 ? new() { ["name"] = p.Name, ["address"] = p.Address } : new JsonObject { ["address"] = p.Address } };
-        static JsonArray People(IReadOnlyList<MailAddress> list) => new([.. list.Select(p => (JsonNode)Person(p))]);
-        var set = new JsonObject
-        {
-            ["toRecipients"] = People(s.To), ["ccRecipients"] = People(s.Cc), ["bccRecipients"] = People(s.Bcc),
-            ["singleValueExtendedProperties"] = new JsonArray(Extra.Set(Extra.Token, s.Token))
-        };
+        var set = Envelope(s); set["singleValueExtendedProperties"] = new JsonArray(Extra.Set(Extra.Token, s.Token));
         if (later) set["singleValueExtendedProperties"]!.AsArray().Add(Extra.Set(Extra.Deferred, s.DeferUntil!.Value.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)));
         if (!owner.Address.Same(s.From.Address)) set["from"] = Person(s.From);
         if (s.InternetMessageId.Length > 0) set["internetMessageId"] = s.InternetMessageId;
         if (parcel.ReadReceipt) set["isReadReceiptRequested"] = true;
         if (parcel.DeliveryReceipt) set["isDeliveryReceiptRequested"] = true;
         return set;
+    }
+
+    internal static JsonObject Person(MailAddress p) => new() { ["emailAddress"] = p.Name.Length > 0 ? new() { ["name"] = p.Name, ["address"] = p.Address } : new JsonObject { ["address"] = p.Address } };
+    internal JsonObject Envelope(Submission s)
+    {
+        static JsonArray People(IReadOnlyList<MailAddress> list) => new([.. list.Select(p => (JsonNode)Person(p))]);
+        return new() { ["toRecipients"] = People(s.To), ["ccRecipients"] = People(s.Cc), ["bccRecipients"] = People(s.Bcc) };
     }
 
     /// <summary>Before anything goes out: does the draft name everybody it should, and the sender that was asked for?</summary>
@@ -214,7 +215,7 @@ internal sealed class GraphMailSending(GraphClient client, GraphMailFolders tree
         if (!owner.Address.Same(s.From.Address) && Part(draft, "from") is { } from && !Said.Address(from).Same(s.From.Address)) throw new GraphException(MailError.Rejected, "Microsoft 365 would send this from another address than the one you chose, so nothing was sent.");
     }
 
-    async Task<int> CountAsync(string path, CancellationToken cancel)
+    internal async Task<int> CountAsync(string path, CancellationToken cancel)
     {
         int count = 0;
         await foreach (var page in client.PagesAsync(path + "/attachments?$select=id&$top=100", cancel, GraphClient.LastingIds).ConfigureAwait(false)) count += List(page, "value").Count();
@@ -222,7 +223,7 @@ internal sealed class GraphMailSending(GraphClient client, GraphMailFolders tree
     }
 
     /// <param name="held">How many files the draft has without this one, which tells after a lost answer whether it arrived.</param>
-    async Task AttachAsync(string path, Heavy file, int held, CancellationToken cancel)
+    internal async Task AttachAsync(string path, Heavy file, int held, CancellationToken cancel)
     {
         for (int attempt = 1; ; attempt++)
             try

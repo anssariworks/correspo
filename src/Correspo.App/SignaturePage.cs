@@ -122,7 +122,7 @@ sealed class SignaturePage : DockPanel, IPreferencePage, IDisposable
         editor.FilesDropped += paths => _ = PicturesAsync(paths);
         editor.Changed += Touch; editor.StateChanged += Reflect;
         editor.LinkActivated += uri => Dispatcher.InvokeAsync(() => Links.Open(window, uri));
-        editor.SurfaceKey += OnKey;
+        editor.SurfaceKey += OnKey; WritingTools.Equip(editor, desk, window, help: false);
         autosave.Tick += (_, _) => { autosave.Stop(); _ = FlushAsync(); };
         card.Visibility = empty.Visibility = Visibility.Collapsed;
         Ready = ReloadAsync();
@@ -471,7 +471,7 @@ sealed class SignaturePage : DockPanel, IPreferencePage, IDisposable
         }
         var more = Btn("More colours", "More colours…", () => { popup.IsOpen = false; if (Palette.Pick(window, Colors.Black) is { } c) { inkBar.Background = ColorOf(c); _ = ExecAsync(EditorCommand.Color, c); } }); more.Margin = new(Space.X2, 0, Space.X2, Space.X2); more.ToolTip = null;
         var stack = new StackPanel(); stack.Children.Add(grid); stack.Children.Add(more);
-        var frame = new Border { Child = stack, BorderThickness = new(1) }.Tint("Menu"); frame.SetResourceReference(Border.BorderBrushProperty, "MenuLine"); frame.SetResourceReference(Border.CornerRadiusProperty, "ControlRadius");
+        var frame = new Border { Child = stack, BorderThickness = new(1) }.Tint("Menu"); frame.SetResourceReference(Border.BorderBrushProperty, "MenuEdge"); frame.SetResourceReference(Border.CornerRadiusProperty, "ControlRadius");
         KeyboardNavigation.SetTabNavigation(stack, KeyboardNavigationMode.Cycle); KeyboardNavigation.SetDirectionalNavigation(stack, KeyboardNavigationMode.Contained);
         frame.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; popup.IsOpen = false; at.Focus(); } };
         popup.Child = frame; popup.Opened += (_, _) => grid.Children[0].Focus(); popup.IsOpen = true;

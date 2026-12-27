@@ -31,7 +31,7 @@ sealed class GraphOtherCalendarChecks : IChecks
             Attendees = [.. with.Select(a => new Attendee(new(a[..a.IndexOf('@')], a), false, ResponseStatus.NotResponded))]
         };
     }
-    internal static Task<CalendarEvent> Save(OtherLab lab, CalendarEvent e, bool notify = false, SeriesScope scope = SeriesScope.WholeSeries) => lab.Calendar.SaveEventAsync(e, scope, notify, default);
+    internal static Task<CalendarEvent> Save(OtherLab lab, CalendarEvent e, bool notify = false, SeriesScope scope = SeriesScope.WholeSeries, bool some = false) => lab.Calendar.SaveEventAsync(e, scope, notify, default, some);
     internal static Task<IReadOnlyList<CalendarEvent>> View(OtherLab lab, DateTime from, int days) => lab.Calendar.EventsAsync("ann", new(from, TimeSpan.Zero), new DateTimeOffset(from, TimeSpan.Zero).AddDays(days), default);
     static string Keys(JsonObject? body) => string.Join(' ', body!.Select(p => p.Key).Order(StringComparer.Ordinal));
 

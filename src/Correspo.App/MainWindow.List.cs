@@ -25,11 +25,18 @@ public sealed partial class MainWindow
     internal string ListSummary => summary.Text;
     double Extent => Look().Height + 4;
     /// <summary>Rows a command acts on: the list selection, or the message in the reader when the list has none.</summary>
-    internal IReadOnlyList<MessageRow> Chosen => InCalendar ? [] : list.SelectedItems.Count > 0 ? list.SelectedItems.Cast<MessageItem>().OrderBy(i => i.Position).Select(i => i.Row).ToList() : active == null && reader.Row != null ? [reader.Row] : [];
+    internal IReadOnlyList<MessageRow> Chosen => InCalendar ? [] : aside != null ? [aside.Row] : list.SelectedItems.Count > 0 ? Selection : active == null && reader.Row != null ? [reader.Row] : [];
+    /// <summary>The emails selected in the list, also while a tab covers the one that is open. The list's own menu and keys act on these.</summary>
+    IReadOnlyList<MessageRow> Selection => list.SelectedItems.Cast<MessageItem>().OrderBy(i => i.Position).Select(i => i.Row).ToList();
     RowLook Look() => new(Pref.Compact, place.Scope.Kind == ScopeKind.Subject, [.. (place.Scope.Kind == ScopeKind.Search ? Terms(place.Scope.Query ?? "") : []).Union(Terms(narrow))]) { Owners = Owners() };
     /// <summary>Plain words of a query, for highlighting. Operators and exclusions are left out.</summary>
     internal static string[] Terms(string text) => Regex.Matches(text, "(-?)(?:(\\w+):)?(?:\"([^\"]*)\"?|(\\S+))").Where(m => m.Groups[1].Length == 0 && (!m.Groups[2].Success || m.Groups[2].Value.ToLowerInvariant() is "subject" or "from" or "body"))
         .Select(m => (m.Groups[3].Success ? m.Groups[3].Value : m.Groups[4].Value).Trim('(', ')')).Where(t => t.Length > 1 && t is not ("OR" or "AND" or "NOT")).Distinct().ToArray();
+
+    /// <summary>The words to look for inside an email that is opened from a search. Who it is from and other conditions are not part of its text.</summary>
+    internal IReadOnlyList<string> Searched() => [.. new[] { place.Scope.Kind == ScopeKind.Search ? place.Scope.Query ?? "" : "", narrow }.SelectMany(BodyTerms).Distinct(StringComparer.OrdinalIgnoreCase)];
+    internal static IEnumerable<string> BodyTerms(string text) => Regex.Matches(text, "(-?)(?:(\\w+):)?(?:\"([^\"]*)\"?|(\\S+))").Where(m => m.Groups[1].Length == 0 && (!m.Groups[2].Success || m.Groups[2].Value.ToLowerInvariant() is "subject" or "body"))
+        .Select(m => m.Groups[3].Success ? "\"" + m.Groups[3].Value.Trim() + "\"" : m.Groups[4].Value.Trim('(', ')')).Where(t => t.Any(char.IsLetterOrDigit) && t is not ("OR" or "AND" or "NOT"));
 
     void BuildList()
     {
@@ -51,10 +58,10 @@ public sealed partial class MainWindow
         {
             if (collapse is { } one) { collapse = null; if (Row(e) == one) { list.SelectedItem = one; list.FocusRow(one); } }
             // The highlighted email opens again when a draft covers it.
-            if (Row(e) is { } i && list.SelectedItems.Count == 1 && list.SelectedItem == i && (i.Key.IsLocalDraft ? active?.Id != i.Key.DraftId : active != null)) _ = OpenAsync(i);
+            if (Row(e) is { } i && list.SelectedItems.Count == 1 && list.SelectedItem == i && (i.Key.IsLocalDraft ? active?.Id != i.Key.DraftId : Covered || Desk.Writable(i.Row))) _ = OpenAsync(i);
         };
         list.ContextMenu = new ContextMenu();
-        list.ContextMenuOpening += (_, e) => { e.Handled = true; if (list.SelectedItems.Count > 0) Pop(list, Commands.Menu(this, Chosen), System.Windows.Controls.Primitives.PlacementMode.MousePoint); };
+        list.ContextMenuOpening += (_, e) => { e.Handled = true; if (list.SelectedItems.Count > 0) Pop(list, Commands.Menu(this, Selection), System.Windows.Controls.Primitives.PlacementMode.MousePoint); };
         list.AddHandler(MessageRowView.CommandEvent, new EventHandler<RowCommandArgs>((_, e) =>
         {
             e.Handled = true; var h = e.Item.Header;
@@ -71,6 +78,10 @@ public sealed partial class MainWindow
         list.PreviewMouseLeftButtonDown += (_, e) =>
         {
             held = Row(e); start = held != null ? e.GetPosition(list) : null; collapse = null;
+            // Ctrl+click opens the email in a tab of its own, as a browser does with a link, and the list stays as it is. With Shift as well it picks single emails out of the list.
+            if (held != null && Keyboard.Modifiers == ModifierKeys.Control && e.ClickCount == 1) { e.Handled = true; start = null; _ = Commands.RunAsync(this, MailCommand.OpenTab, [held.Row]); return; }
+            if (held != null && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; start = null; return; }
+            if (held != null && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift)) { e.Handled = true; start = null; Pick(held); return; }
             // Several selected emails stay selected until it is clear that this press is a click and not the start of a drag.
             if (held != null && Keyboard.Modifiers == 0 && e.ClickCount == 1 && list.SelectedItems.Count > 1 && list.SelectedItems.Contains(held)) { collapse = held; e.Handled = true; }
         };
@@ -87,6 +98,12 @@ public sealed partial class MainWindow
         var panel = new DockPanel(); panel.DockIn(head, Dock.Top); panel.DockIn(well);
         listFrame.Child = panel;
         static MessageItem? Row(MouseButtonEventArgs e) => Ancestor<System.Windows.Controls.Primitives.ButtonBase>(e.OriginalSource as DependencyObject) != null ? null : Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext as MessageItem;
+    }
+    /// <summary>Adds one email to the selection, or takes it out again.</summary>
+    internal void Pick(MessageItem item)
+    {
+        if (!list.SelectedItems.Contains(item)) list.SelectedItems.Add(item); else if (list.SelectedItems.Count > 1) list.SelectedItems.Remove(item);
+        list.FocusRow(item);
     }
     readonly Grid heading = new();
     /// <summary>
@@ -105,7 +122,7 @@ public sealed partial class MainWindow
         summary.VerticalAlignment = !below && !name ? VerticalAlignment.Center : VerticalAlignment.Top;
     }
     /// <summary>What a drag that starts on this row takes along: the whole selection, or only the row when it isn't part of it.</summary>
-    internal MessageRow[] Carried(MessageItem held) => (list.SelectedItems.Contains(held) ? Chosen : [held.Row]).Where(r => !r.Key.IsLocalDraft).ToArray();
+    internal MessageRow[] Carried(MessageItem held) => (list.SelectedItems.Contains(held) ? Selection : [held.Row]).Where(r => !r.Key.IsLocalDraft).ToArray();
     FrameworkElement BuildSummary()
     {
         summaryTitle = LabelText("", "Ink", 20, true); summaryTitle.HorizontalAlignment = HorizontalAlignment.Center;
@@ -183,7 +200,9 @@ public sealed partial class MainWindow
         string? there = place.Account is { } shown && Around.Any(a => a.Id == key.Account) ? shown : null;
         ShowCalendar(false); await NavigateAsync(new Place(scope, Selected: key, Apart: true, Account: there), jump: true, elsewhere: true);
     }
-    internal void ShowLatest() { Restore(); Go(new Place(ListScope.Latest)); }
+    /// <summary>Where Correspo starts and where Latest mail leads: what came in. What was sent as well is one click away.</summary>
+    internal static Place Start => new(ListScope.Latest, BoxFilter.Inbox);
+    internal void ShowLatest() { Restore(); Go(Start); }
     /// <summary>The same from a notice or a reminder, which appear while the user is somewhere else.</summary>
     internal void Bring(MessageKey key) { Restore(); _ = Desk.Guard(() => OpenMessageAsync(key), "Could not open the message."); }
 
@@ -231,7 +250,7 @@ public sealed partial class MainWindow
             if (target == null && other == null && !searching && !same) target = next.FirstOrDefault(i => !i.Header.Draft) ?? next.FirstOrDefault();
             list.UnselectAll(); if (target != null) list.SelectedItem = target;
             choosing = false;
-            place = place with { Selected = target?.Key ?? other?.Key };
+            place = place with { Selected = target?.Key ?? other?.Key }; reader.Reconsider();
             // During the very first sync the newest email changes under the user until they choose one.
             arriving = !result.Complete && !searching && wanted.Selected == null;
             list.ScrollTo(restore ? Math.Max(0, wanted.ListOffset) : 0);
@@ -242,7 +261,7 @@ public sealed partial class MainWindow
             if (target != null && list.IsKeyboardFocusWithin) list.FocusRow(target);
             listed = mine;
             // A search that starts, changes or ends never takes away what is being written.
-            if (active != null && (still || searching && !exact)) { }
+            if (Covered && (still || searching && !exact)) { }
             else if (target != null)
             {
                 await OpenAsync(target, restore && found ? wanted.ReaderOffset : 0, exact);
@@ -326,7 +345,7 @@ public sealed partial class MainWindow
             ScopeKind.Search => result.Complete ? "Nothing matches. Try fewer words." : "Nothing found yet. Message text is still being indexed.",
             ScopeKind.Subject when place.Apart => "Everything in this subject is in Deleted Items or Junk Email.",
             ScopeKind.Unread => "You're up to date.", ScopeKind.Drafts => "No drafts.", ScopeKind.Flagged => "Nothing is flagged.",
-            _ => place.Filter switch { BoxFilter.Inbox => "No received mail here.", BoxFilter.Sent => "Nothing sent here.", _ => result.Complete ? "No messages here." : shut ? "Sign in again to get your mail." : "Mail is still arriving." }
+            _ => !result.Complete ? shut ? "Sign in again to get your mail." : "Mail is still arriving." : place.Filter switch { BoxFilter.Inbox => "No received mail here.", BoxFilter.Sent => "Nothing sent here.", _ => "No messages here." }
         };
     }
 
@@ -356,7 +375,9 @@ public sealed partial class MainWindow
                 // A moved message may come back under a new key. The internet message id proves it is the same email.
                 var id = before[0].Header.InternetMessageId;
                 // After my own delete, a copy that comes forward from another mailbox is not that email.
-                if (id.Length > 0 && next.FirstOrDefault(i => i.Header.InternetMessageId == id && (i.Key.Account == before[0].Key.Account || !leaving.Contains(before[0].Key))) is { } same) still.Add(same);
+                // A draft from another device that is being written on here has become one of this PC.
+                if (place.Selected is { IsLocalDraft: true } own && next.FirstOrDefault(i => i.Key == own) is { } draft) still.Add(draft);
+                else if (id.Length > 0 && next.FirstOrDefault(i => i.Header.InternetMessageId == id && (i.Key.Account == before[0].Key.Account || !leaving.Contains(before[0].Key))) is { } same) still.Add(same);
             }
             MessageItem? replacement = null; bool mineGone = before.Count > 0 && still.Count == 0 && before.Any(b => leaving.Contains(b.Key));
             if (mineGone && next.Count > 0)
@@ -365,11 +386,11 @@ public sealed partial class MainWindow
                 replacement = next.Skip(at).Concat(next.Take(at).Reverse()).FirstOrDefault(i => !gone.Contains(i.Header.InternetMessageId)) ?? next[at]; still.Add(replacement);
             }
             // An open email that comes back into the list is selected there again.
-            if (before.Count == 0 && active == null && reader.Row is { } alone && next.FirstOrDefault(i => i.Key == alone.Key) is { } back) still.Add(back);
-            if (arriving && offset < 2 && active == null && next.FirstOrDefault(i => !i.Header.Draft) is { } newest && (still.Count == 0 || still.Count == 1 && still[0] != newest)) still = [newest];
+            if (before.Count == 0 && !Covered && reader.Row is { } alone && next.FirstOrDefault(i => i.Key == alone.Key) is { } back) still.Add(back);
+            if (arriving && offset < 2 && !Covered && next.FirstOrDefault(i => !i.Header.Draft) is { } newest && (still.Count == 0 || still.Count == 1 && still[0] != newest)) still = [newest];
             arriving &= !result.Complete;
             // Deleted from outside its list, or while an answer to it is being written.
-            bool removed = reader.Row is { } r && leaving.Contains(r.Key) && next.All(i => i.Key != r.Key) && (still.Count == 0 || active != null);
+            bool removed = reader.Row is { } r && leaving.Contains(r.Key) && next.All(i => i.Key != r.Key) && (still.Count == 0 || Covered);
             if (!still.SequenceEqual(list.SelectedItems.Cast<MessageItem>())) list.SelectMany(still);
             choosing = false; leaving.IntersectWith(next.Select(i => i.Key));
             if (anchor != null && next.IndexOf(anchor) is >= 0 and var top) list.ScrollTo(top * Extent + into);
@@ -381,7 +402,7 @@ public sealed partial class MainWindow
                 if (place.Selected != still[0].Key) place = place with { Selected = still[0].Key, ReaderOffset = 0 };
                 if (focus) list.FocusRow(still[0]);
                 if (reader.Row?.Key == still[0].Key) reader.Update(still[0].Row);
-                else if (active == null || replacement == null) { double read = replacement == null && reader.Row?.Header.InternetMessageId == still[0].Header.InternetMessageId ? await reader.OffsetAsync() : 0; if (active == null) await OpenAsync(still[0], read, false); }
+                else if (!Covered || replacement == null) { double read = replacement == null && reader.Row?.Header.InternetMessageId == still[0].Header.InternetMessageId ? await reader.OffsetAsync() : 0; if (!Covered) await OpenAsync(still[0], read, false); }
                 if (replacement != null) Reveal(replacement);
             }
             else if (still.Count > 1) summaryTitle.Text = Several;
@@ -392,7 +413,7 @@ public sealed partial class MainWindow
                 place = place with { Selected = open.Key };
                 if (await work.Mailbox.HeaderAsync(open.Key, CancellationToken.None) is { } h && mine == load && reader.Row?.Key == open.Key) reader.Update(reader.Row with { Header = h });
             }
-            if (active == null && list.SelectedItems.Count < 2 && summaryPane.Visibility == Visibility.Visible) ShowReader();
+            if (!Covered && list.SelectedItems.Count < 2 && summaryPane.Visibility == Visibility.Visible) ShowReader();
             ShowCommands(); Summarise();
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
@@ -424,6 +445,7 @@ public sealed partial class MainWindow
     void OnMailboxChanged(MailboxChange change) => Dispatcher.InvokeAsync(() =>
     {
         if (closing) return;
+        if (mails.Count > 0) _ = FollowTabsAsync(change);
         if (!refresh.IsEnabled) refresh.Start();
         // The first time a mailbox is opened its accounts are known a moment later.
         if ((change.Aspects & MailboxAspect.Accounts) != 0) { ShowAccounts(); list.SetValue(MessageRowView.LookProperty, Look()); }
@@ -477,6 +499,13 @@ public sealed partial class MainWindow
             if (OnItsWay(Desk.Work).FirstOrDefault(p => p.Draft == item.Key.DraftId) is { } moving) ShowWaiting(moving); else ShowDraft(item.Key.DraftId, false);
             return;
         }
+        // A draft from another device opens for writing like any other. One that merely stands first in a list is only shown.
+        if (chosen && offset == 0 && Desk.Writable(item.Row))
+        {
+            int mine = load; var id = await Desk.ContinueAsync(item.Row);
+            if (mine != load && place.Selected != item.Key || (list.SelectedItem as MessageItem)?.Key is { } now && now != item.Key && now.DraftId != id) return;
+            if (id is { } draft) { place = place with { Selected = MessageKey.ForDraft(item.Key.Account, draft), Apart = false }; ShowDraft(draft, false); if (rows.FirstOrDefault(i => i.Key == place.Selected) is { } own && list.SelectedItem != own) { choosing = true; list.SelectedItem = own; choosing = false; } return; }
+        }
         await ReadAsync(item.Row, offset);
     }
     async Task ReadAsync(MessageRow row, double offset)
@@ -507,7 +536,7 @@ public sealed partial class MainWindow
     /// <summary>Opens an email that the list doesn't hold.</summary>
     async Task BesideAsync(MessageKey? key)
     {
-        int mine = load; var row = await ApartAsync(key); if (mine != load || active != null || place.Selected != key) return;
+        int mine = load; var row = await ApartAsync(key); if (mine != load || Covered || place.Selected != key) return;
         if (row != null) await ReadAsync(row, 0); else { displayed = null; reader.Clear(); }
         ShowCommands();
     }
@@ -533,7 +562,7 @@ public sealed partial class MainWindow
         var chosen = Chosen;
         foreach (var (b, _, _, c) in commands)
         {
-            var why = c == MailCommand.Undo ? Desk.UndoTitle == null ? "There is nothing to undo." : null : InCalendar && c is not (MailCommand.New or MailCommand.NewMeeting) ? "Go back to Mail to use this." : Commands.Obstacle(Desk, c, chosen);
+            var why = c == MailCommand.Undo ? Desk.UndoTitle == null ? "There is nothing to undo." : null : InCalendar && c is not (MailCommand.New or MailCommand.NewMeeting or MailCommand.NewOnline) ? "Go back to Mail to use this." : Commands.Obstacle(Desk, c, chosen);
             b.IsEnabled = why == null; b.ToolTip = why ?? (c == MailCommand.Undo ? $"Undo {Desk.UndoTitle!.ToLowerInvariant()}  Ctrl+Z" : tips.TryGetValue(b, out var t) ? t : tips[b] = b.ToolTip);
             if (why != null) tips.TryAdd(b, b.ToolTip);
         }
@@ -558,7 +587,7 @@ public sealed partial class MainWindow
         yield return new Separator();
         foreach (var (name, term) in new[] { ("Today", "received:today"), ("Yesterday", "received:yesterday"), ("This week", "received:\"this week\""), ("Last week", "received:\"last week\""), ("Last month", "received:\"last month\"") }) yield return Option(name, () => Add(term), term);
         yield return new Separator();
-        var more = new MenuItem { Header = "More search terms" };
+        var more = new MenuItem { Header = "More search terms" }.Signed();
         foreach (var (name, term) in new[] { ("Copied to…", "cc:"), ("In folder…", "folder:"), ("In account…", "account:"), ("Category…", "category:"), ("After a date…", "received:>"), ("Before a date…", "received:<"), ("Either word", "OR"), ("Leave out a word…", "-") }) more.Items.Add(Option(name, () => Add(term), term));
         yield return more;
     }
@@ -638,7 +667,7 @@ public sealed partial class MainWindow
         else if (e.Key is Key.Enter or Key.Down)
         {
             e.Handled = true;
-            _ = Dispatcher.InvokeAsync(async () => { if (typing.IsEnabled) { typing.Stop(); await SearchAsync(); } if (rows.Count == 0) return; if (list.SelectedItem == null) { if (active != null && e.Key == Key.Enter) return; list.SelectedIndex = 0; } list.FocusRow(list.SelectedItem!); });
+            _ = Dispatcher.InvokeAsync(async () => { if (typing.IsEnabled) { typing.Stop(); await SearchAsync(); } if (rows.Count == 0) return; if (list.SelectedItem == null) { if (Covered && e.Key == Key.Enter) return; list.SelectedIndex = 0; } list.FocusRow(list.SelectedItem!); });
         }
     }
 }

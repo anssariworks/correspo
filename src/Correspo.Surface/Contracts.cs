@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Input;
 
 namespace Correspo.Surface;
@@ -13,6 +14,8 @@ public sealed record QuotedFile(string Name, string Glyph, string Colour, string
 
 /// <summary>Formatting at the caret, for the toolbar.</summary>
 /// <param name="Style">normal, heading1, heading2 or heading3.</param>
+/// <param name="BulletStyle">disc, circle, square, dash, arrow or tick for bullets. For numbers their CSS name, with its brackets where it has some: decimal) or (lower-alpha).</param>
+/// <param name="Number">The number of the item in a numbered list, otherwise 0. <paramref name="ListAbove"/> tells whether a numbered list stands above that it could go on from.</param>
 /// <param name="Spacing">Lines of the paragraph as Outlook counts them: 1 is single, 0 is a measure that is none of its choices.</param>
 /// <param name="Painting">The format painter holds a look and waits for the text to put it on.</param>
 /// <param name="BulletStyle">The bullet or the kind of number of the list the caret is in, by its CSS name.</param>
@@ -23,7 +26,7 @@ public sealed record EditorState(bool Bold = false, bool Italic = false, bool Un
     bool Numbering = false, string Align = "left", bool RightToLeft = false, string Font = "", double Size = 0, string Color = "",
     string Highlight = "", bool CanUndo = false, bool CanRedo = false, bool InTable = false, string? Link = null, bool HasSelection = false,
     bool Subscript = false, bool Superscript = false, string Style = "normal", bool Quote = false, double Spacing = 1, bool SpaceBefore = false, bool SpaceAfter = false, bool Painting = false,
-    string BulletStyle = "", int Cells = 0, bool Merged = false, string Shade = "", bool Picture = false, bool Held = false);
+    string BulletStyle = "", int Number = 0, bool ListAbove = false, int Cells = 0, bool Merged = false, string Shade = "", bool Picture = false, bool Held = false);
 
 public enum EditorCommand
 {
@@ -51,7 +54,36 @@ public enum EditorCommand
     /// <summary>original, or a share of it such as 50.</summary>
     SizePicture,
     /// <summary>Takes the look at the caret for the next selection. "keep" holds on to it for several, "stop" lets go.</summary>
-    PaintFormat
+    PaintFormat,
+    /// <summary>The numbers begin again at 1 from this item on.</summary>
+    RestartList,
+    /// <summary>The same with an empty line before it, also for bullets: two lists that no longer have anything to do with each other.</summary>
+    SeparateList,
+    /// <summary>The numbers go on from the list above.</summary>
+    ContinueList,
+    /// <summary>Gives this item the number in the value.</summary>
+    SetNumber
+}
+
+/// <summary>The small help while writing. Each part only looks at the word that was just finished.</summary>
+/// <param name="Capitals">Sentences, the days and "I" begin with a capital.</param>
+/// <param name="Mistakes">Common slips of the keyboard are put right.</param>
+/// <param name="Grammar">Likely slips of grammar get a line under them.</param>
+/// <param name="Foreign">The PC is also set up for another language in Latin letters, so words that could belong to it are left alone.</param>
+public sealed record WritingHelp(bool Capitals, bool Mistakes, bool Grammar, bool Foreign);
+
+/// <summary>Somebody an @ in the text can name.</summary>
+public sealed record Mentioned(string Name, string Address);
+
+/// <summary>What the menu of the right mouse button is about.</summary>
+/// <param name="At">Where it was asked for, from the top left corner of the editor.</param>
+/// <param name="Spelling">The browser's proposals for a misspelt word.</param>
+/// <param name="Learn">Adds that word to the dictionary of the PC, or null.</param>
+/// <param name="Word">The word under the pointer, and <paramref name="Before"/> the one before it. <paramref name="Slip"/> is what is marked there as a slip of grammar, and <paramref name="Put"/> what it probably should be.</param>
+public sealed record EditorMenu(Point At, IReadOnlyList<(string Word, Action Take)> Spelling, Action? Learn, string Word, string Before, string Slip, string Put, bool Selected, bool Bullets, int Number, bool ListAbove, bool InTable, bool Picture)
+{
+    /// <summary>To be called when the menu has closed, whatever was chosen.</summary>
+    public required Action Closed { get; init; }
 }
 
 /// <summary>A key chord the browser received that the application may want, such as Ctrl+Enter or Escape.</summary>
@@ -64,9 +96,9 @@ public sealed class SurfaceKeyEventArgs(Key key, ModifierKeys modifiers) : Event
 }
 
 /// <summary>The colours of the window, for the few tools that a page shows over a draft.</summary>
-public sealed record SurfaceTones(string Surface, string Ink, string Sub, string Line, string Hover, string Pick, string Accent, string Veil)
+public sealed record SurfaceTones(string Surface, string Ink, string Sub, string Line, string Hover, string Pick, string Accent, string Veil, string Menu, string Choice)
 {
-    public static SurfaceTones Current { get; set; } = new("#FFFFFF", "#1B1B1B", "#5F5F5F", "#D6D6D6", "#F0F0F0", "#E3E3E3", "#0B63B6", "rgba(27,27,27,.14)");
+    public static SurfaceTones Current { get; set; } = new("#FFFFFF", "#1B1B1B", "#5F5F5F", "#D6D6D6", "#F0F0F0", "#E3E3E3", "#0B63B6", "rgba(27,27,27,.14)", "#EDEDED", "rgba(27,27,27,.06)");
 }
 
 public sealed record DroppedImage(string Name, string ContentType, byte[] Bytes);

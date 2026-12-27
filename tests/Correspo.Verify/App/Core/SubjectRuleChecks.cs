@@ -138,14 +138,14 @@ sealed class PracticeSubjectChecks : IChecks
             await w.CloseAsync();
         }
         {
-            await using var w = await World.OpenAsync(suite, "subjects-review", profile: profile, prefs: p => p.Theme = "Light"); var main = w.Main;
+            await using var w = await World.OpenAsync(suite, "subjects-review", profile: profile, prefs: p => { p.Theme = "Light"; p.StartWith = StartWith.LastPlace; }); var main = w.Main;
             await World.UntilAsync(() => main.Reader.Row != null, "the email of the last session"); await World.SettleAsync(400);
             suite.Check(main.Place.Scope.Kind == ScopeKind.Latest && main.Reader.Row?.Key == inviteKey && (main.List.SelectedItem as MessageItem)?.Key == inviteKey && !main.Reader.Linked, "review: after a restart the invitation is open again in Latest mail, selected, with a plain title", main.Aim());
             await w.CloseAsync();
         }
         {
             // DEFECT. 0.1.0 kept an invitation in a subject folder of its own. The owner closed 0.1.0 with that folder open. The folder no longer exists.
-            await using var w = await World.OpenAsync(suite, "subjects-review", profile: profile, prefs: p => { p.Theme = "Light"; p.Places[Workspace.Practice] = new Place(ListScope.Subject(Guid.NewGuid().ToString("N")), Selected: inviteKey); }); var main = w.Main;
+            await using var w = await World.OpenAsync(suite, "subjects-review", profile: profile, prefs: p => { p.Theme = "Light"; p.StartWith = StartWith.LastPlace; p.Places[Workspace.Practice] = new Place(ListScope.Subject(Guid.NewGuid().ToString("N")), Selected: inviteKey); }); var main = w.Main;
             await World.UntilAsync(() => main.Reader.Row is { } open && main.Reader.Body.Shown == open.Key, "an email after the upgrade", 20); await World.SettleAsync(600);
             suite.Check(main.Reader.Row?.Key == inviteKey, "review: when the subject that was open no longer exists after the upgrade, the email that was open in it is open again",
                 $"the list is {main.ListTitle} and the open email is '{main.Reader.Row?.Header.Subject}'");

@@ -89,7 +89,7 @@ sealed class LayoutChecks : IChecks
             FrameWindow.ForcedTextScale = null; main.Rescale(); await World.SettleAsync(150);
             w.Desk.Pref.SidebarWidth = 340; w.Desk.Pref.ListWidth = 420; w.Desk.Pref.Compact = true; w.Desk.Restyle(); await World.SettleAsync(200); (side, list, _) = main.Widths;
         }
-        w = await World.OpenAsync(suite, "layout", profile, p => p.Theme = "Light");
+        w = await World.OpenAsync(suite, "layout", profile, p => { p.Theme = "Light"; p.StartWith = StartWith.LastPlace; });
         await using (w)
         {
             await World.SettleAsync(250); suite.Check(Math.Abs(w.Main.Widths.Side - side) < 1 && Math.Abs(w.Main.Widths.List - list) < 1, "column widths survive a restart", $"{side},{list} then {w.Main.Widths}");

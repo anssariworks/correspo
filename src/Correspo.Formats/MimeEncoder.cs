@@ -109,7 +109,7 @@ static partial class MimeEncoder
         string? signature = null;
         // The sender's own stands above the quoted messages, which keep theirs as they came.
         if (message.Signature != null && body.QuerySelectorAll($"[data-signature^='{SealedMark}']").FirstOrDefault(e => e.Closest("[data-source]") == null) is { } place) place.TextContent = signature = "correspo" + Guid.NewGuid().ToString("N");
-        foreach (var marked in body.QuerySelectorAll("[data-source],[data-signature]")) { marked.RemoveAttribute("data-source"); marked.RemoveAttribute("data-signature"); }
+        foreach (var marked in body.QuerySelectorAll("[data-source],[data-signature]")) { marked.RemoveAttribute("data-source"); if (!message.Unsent) marked.RemoveAttribute("data-signature"); }
 
         var known = new Dictionary<string, (DraftAttachment Info, byte[] Bytes)>(StringComparer.OrdinalIgnoreCase);
         foreach (var a in message.Attachments) if (a.Info.Inline && a.Info.ContentId is { Length: > 0 } id) known.TryAdd(id.Trim('<', '>', ' '), a);

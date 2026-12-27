@@ -315,7 +315,7 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
                 editor.Changed += () => { if (filling || !loaded[which]) return; edited[which] = true; Touch(); };
                 editor.StateChanged += s => { if (side.Selected == which) Reflect(s); };
                 editor.LinkActivated += uri => Dispatcher.InvokeAsync(() => Links.Open(window, uri));
-                editor.SurfaceKey += OnKey;
+                editor.SurfaceKey += OnKey; WritingTools.Equip(editor, desk, window);
                 stage.Children.Add(editor); Dress(editor);
             }
             if (!loaded[which])

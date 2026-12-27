@@ -8,7 +8,7 @@ namespace Correspo.Imap;
 /// A mailbox on any mail server, over IMAP and SMTP, with Gmail understood for what it is. The server is the truth. The directory holds only what a server has no place for: the journal of sending,
 /// dates of follow-ups, where a Gmail message was filed, and receipts that were answered.
 /// </summary>
-public sealed class ImapProvider : IMailProvider
+public sealed class ImapProvider : IMailProvider, IDraftFolder
 {
     readonly Account account;
     readonly bool gmail;
@@ -22,6 +22,7 @@ public sealed class ImapProvider : IMailProvider
     readonly Reader reader;
     readonly Changes changes;
     readonly Sending sending;
+    readonly MailboxDrafts drafts;
     readonly Replies replies;
     readonly Watcher watcher;
     readonly Task watching;
@@ -52,6 +53,7 @@ public sealed class ImapProvider : IMailProvider
         changes = gmail ? new GmailChanges(reading, folders, mapping, notes, reader, labels, where) : new Changes(reading, folders, mapping, notes, reader);
         sending = new(account, settings, signIn, journal, new(directory, account, gmail, syncing, folders, reader, clock, Announce), Locked);
         replies = new(account, gmail, reading, folders, reader, where, notes, sending, clock);
+        drafts = new(gmail, reading, folders, reader, mapping, clock);
         watcher = new(listening, folders, clock, Announce, Alive);
         watching = Task.Run(() => watcher.RunAsync(closing.Token));
     }
@@ -219,6 +221,10 @@ public sealed class ImapProvider : IMailProvider
     });
     /// <summary>Nothing is ever scheduled with the service, so a message that was handed over is out.</summary>
     public Task<bool> CancelDeferredAsync(string account, string token, CancellationToken cancel) => AskAsync(account, () => Task.FromResult(false));
+
+    public Task<(OnlineDraft? Draft, bool Kept)> DraftAsync(string account, string? id, string mark, CancellationToken cancel) => AskAsync(account, () => drafts.FindAsync(id, mark, cancel));
+    public bool Replaces => false;
+    public Task<OnlineDraft> PutDraftAsync(Submission draft, string? over, CancellationToken cancel) => AskAsync(draft.Account, () => drafts.PutAsync(draft, cancel));
 
     public async ValueTask DisposeAsync()
     {

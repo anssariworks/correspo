@@ -52,7 +52,7 @@ public sealed partial class MainWindow : FrameWindow
     internal bool TabsIconsOnly => titleRow.IconsOnly;
     internal Button OrderButton => orderLink;
     /// <summary>Commands the bar has no room for, in the bar's order.</summary>
-    internal MailCommand[] Moved => [.. commands.Where(c => c.Command != MailCommand.NewMeeting && c.Button.Visibility != Visibility.Visible).Select(c => c.Command)];
+    internal MailCommand[] Moved => [.. commands.Where(c => !OfCalendar(c.Command) && c.Button.Visibility != Visibility.Visible).Select(c => c.Command)];
     internal IEnumerable<Control> More() => MoreMenu();
     internal IEnumerable<Control> Refine() => RefineMenu();
     internal Grid CommandBar => commandBar;
@@ -72,7 +72,7 @@ public sealed partial class MainWindow : FrameWindow
     {
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         if (Pref.Maximized) WindowState = WindowState.Maximized;
-        reader = new ReaderView(desk, this);
+        reader = new ReaderView(desk, this) { Searched = Searched };
         reader.WholeSubject += OpenSubject; reader.OpenAnswer += r => _ = OpenMessageAsync(r.Key);
         reader.Displayed += OnDisplayed;
         reader.SurfaceKey += (_, e) => { if (Press(e.Key, e.Modifiers, PressFrom.Reader)) e.Handled = true; };
@@ -80,8 +80,8 @@ public sealed partial class MainWindow : FrameWindow
         // Title band: the mark, Mail, Calendar, every open draft, and the search for all mail. What is left empty moves the window.
         ShowMark(); System.Windows.Media.RenderOptions.SetBitmapScalingMode(logo, BitmapScalingMode.HighQuality);
         mailTab = TabButton("Mail", Icons.Mail, () => { ShowCalendar(false); ReturnToReader(); }).Id("Tab.Mail"); calendarTab = TabButton("Calendar", Icons.Calendar, () => ShowCalendar(true)).Id("Tab.Calendar");
-        // Tabs that find no room go out of sight. This button lists every draft, so none of them is out of reach.
-        everyDraft = Live(IconButton("All open drafts", Icons.ChevronDown, () => Pop(everyDraft, DraftMenu()), "Sub", 12)).Id("Tab.All"); everyDraft.Visibility = Visibility.Collapsed;
+        // Tabs that find no room go out of sight. This button lists every draft and every email in a tab, so none of them is out of reach.
+        everyDraft = Live(IconButton("All open tabs", Icons.ChevronDown, () => Pop(everyDraft, DraftMenu()), "Sub", 12)).Id("Tab.All"); everyDraft.Visibility = Visibility.Collapsed;
         Band.DockIn(titleRow = new TitleRow(Line(logo, mailTab, calendarTab), tabs, everyDraft, BuildSearch(), [mailTab, calendarTab], () => ButtonsWidth));
 
         Root.DockIn(BuildCommands(), Dock.Top); Root.DockIn(Rule(), Dock.Top);
@@ -193,7 +193,9 @@ public sealed partial class MainWindow : FrameWindow
         rowsByKey.Clear(); subjectsById.Clear(); history.Clear(); future.Clear(); reader.Clear(); displayed = null; ClearDrafts();
         (calendar as IDisposable)?.Dispose(); calendar = null; calendarFrame.Child = null; ShowCalendar(false);
         mailbox.Text = Desk.Work.Title; mailbox.ToolTip = Desk.Work.Own ? string.Join('\n', Desk.Work.Owners.Select(o => o.Address)) : Desk.Work.Provider.Info.Limitation ?? "A fictional mail service on this PC. Nothing sent here reaches a real person.";
-        place = Pref.Places.GetValueOrDefault(Desk.Work.Kind) ?? new Place(ListScope.Latest);
+        // Correspo starts with what came in, unless the settings say to go on where it was closed. A mailbox that is changed to later is always as it was left.
+        var left = Pref.Places.GetValueOrDefault(Desk.Work.Kind);
+        place = left == null || !begun && Pref.StartWith == StartWith.Inbox ? Start with { Account = left?.Account } : left; begun = true;
         // The account that was shown may be gone, or be the only one left.
         if (AccountFace.Of(Desk.Work.Mailbox.Accounts, Pref) is var known && (known.Count < 2 || known.All(f => f.Id != place.Account))) place = place with { Account = null };
         if (place.Account is { } last && Desk.Work.AccountOf(last) is not { Shared: false }) place = new Place(ListScope.Latest);
@@ -215,10 +217,13 @@ public sealed partial class MainWindow : FrameWindow
         // Reminders run from the start, not from the first visit to the calendar.
         CalendarBook.For(Desk);
     }
+    bool begun;
     IMailbox? previous; IMailProvider? service;
     void OnConnection(Connection c) => Dispatcher.InvokeAsync(() => { if (!closing && Desk.Connected) ShowSync(Desk.Work.Mailbox.Status); });
     /// <summary>A second launch, perhaps with a mailto link or a saved email.</summary>
-    internal void Receive(StartOptions options) => Dispatcher.InvokeAsync(() => { Restore(); if (options.MailTo is { } link) _ = MailTo.ComposeAsync(this, link); else if (options.File is { } file) _ = new AttachedMessage(Desk, this).OpenAsync(file); });
+    internal void Receive(StartOptions options) => Dispatcher.InvokeAsync(() => { if (closing) { Next = options; Desk.Work?.Online.Hurry(); return; } Restore(); if (options.MailTo is { } link) _ = MailTo.ComposeAsync(this, link); else if (options.File is { } file) _ = new AttachedMessage(Desk, this).OpenAsync(file); });
+    /// <summary>Correspo was started again while it was still closing, so it opens again right after.</summary>
+    internal StartOptions? Next { get; private set; }
     static string[] Messages(DragEventArgs e) => e.Data.GetData(DataFormats.FileDrop) is string[] paths ? [.. paths.Where(AttachedMessage.IsFile).Take(10)] : [];
     void Restore() { if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this); Activate(); }
 
@@ -238,6 +243,8 @@ public sealed partial class MainWindow : FrameWindow
         closing = true;
         ClearDrafts(); reader.Dispose(); (calendar as IDisposable)?.Dispose();
         foreach (var t in new[] { refresh, filling, typing, opening, reading, statusClear, countdown }) t.Stop();
+        // The last words are still on their way to the mailbox. Nobody has to watch that.
+        if (Desk.Work?.Online.Waiting == true) Hide();
         await Desk.CloseAsync();
         return true;
     }
@@ -275,7 +282,7 @@ public sealed partial class MainWindow : FrameWindow
         marked = need; logo.Source = marks.OrderBy(f => f.PixelWidth).ThenByDescending(f => f.Format.BitsPerPixel).FirstOrDefault(f => f.PixelWidth >= need - .5) ?? marks.MaxBy(f => f.PixelWidth);
     }
     IReadOnlyList<System.Windows.Media.Imaging.BitmapFrame>? marks; double marked;
-    IEnumerable<Control> DraftMenu() => drafts.Select(d => (Control)Option(d.Title, () => ShowDraft(d.Id, true), check: d == active && !InCalendar));
+    IEnumerable<Control> DraftMenu() => drafts.Select(d => (Control)Option(d.Title, () => ShowDraft(d.Id, true), check: d == active && !InCalendar)).Concat(mails.Select(m => Option(NameOf(m.Row), () => _ = ShowTabAsync(m), check: m == aside && !InCalendar)));
     static bool Short(TextBlock label)
     {
         if (!label.IsVisible) return true;
@@ -310,7 +317,7 @@ public sealed partial class MainWindow : FrameWindow
             if (c == MailCommand.Delete) b.Red();
             commands.Add((b, caption, rank, c)); places[c] = (group, leaves); bar.Children.Add(b);
         }
-        Divider(); Add("New mail", "Ctrl+N", MailIcons.NewMail(brush: "Accent"), MailCommand.New, 0, 0); Add("New event", "Ctrl+N", MailIcons.NewEvent(brush: "Accent"), MailCommand.NewMeeting, 0, 0);
+        Divider(); Add("New mail", "Ctrl+N", MailIcons.NewMail(brush: "Accent"), MailCommand.New, 0, 0); Add("New event", "Ctrl+N", MailIcons.NewEvent(brush: "Accent"), MailCommand.NewMeeting, 0, 0); Add("New online meeting", "", Symbol(Icons.Video, "Accent"), MailCommand.NewOnline, 0, 0);
         Divider(); Add("Reply", "Ctrl+R", MailIcons.Reply(), MailCommand.Reply, 2, 10); Add("Reply All", "Ctrl+Shift+R", MailIcons.ReplyAll(), MailCommand.ReplyAll, 1, 8); Add("Forward", "Ctrl+Shift+F", MailIcons.Forward(), MailCommand.Forward, 3, 7);
         Divider(); Add("Delete", "Delete", Symbol(Icons.Delete), MailCommand.Delete, 5, 9); Add("Archive", "Backspace", Symbol(Icons.Archive, "ArchiveGreen"), MailCommand.Archive, 6, 5); Add("Move", "Ctrl+Shift+V", Symbol(Icons.MoveTo, "ForwardBlue"), MailCommand.Move, 7, 2);
         Divider(); Add("Flag", "Insert", FlagOf(FlagShape.Drawn), MailCommand.Flag, 8, 4, true); Add("Read / Unread", "", Symbol(Icons.Read), MailCommand.ToggleRead, 9, 3); Add("Categorise", "", Symbol(Icons.Tag), MailCommand.Categorise, 10, 1, true);
@@ -339,7 +346,7 @@ public sealed partial class MainWindow : FrameWindow
         room -= fixedWidth;
         // Over the calendar the bar holds what works there. Commands for an email that is out of sight are not shown greyed out: they are not there.
         bool calendar = InCalendar;
-        bool[] named = [.. commands.Select(_ => true)], kept = [.. commands.Select(c => calendar == (c.Command == MailCommand.NewMeeting))]; var all = Enumerable.Range(0, kept.Length);
+        bool[] named = [.. commands.Select(_ => true)], kept = [.. commands.Select(c => calendar == OfCalendar(c.Command))]; var all = Enumerable.Range(0, kept.Length);
         bool Group(int g) => all.Any(i => kept[i] && places[commands[i].Command].Group == g);
         double Need() => all.Sum(i => !kept[i] ? 0 : named[i] ? full[i] : full[i] - labels[i]) + ruleWidth * dividers.Count(d => Group(d.Group));
         // A group keeps its labels or loses them together: one label left among icons reads as a mistake.
@@ -376,12 +383,14 @@ public sealed partial class MainWindow : FrameWindow
         // A button that was hidden keeps the size it had with its label gone, and says that this size is still true.
         Panels.Stale(bar);
     }
+    /// <summary>What the bar holds over the calendar, in place of everything that acts on an email.</summary>
+    static bool OfCalendar(MailCommand c) => c is MailCommand.NewMeeting or MailCommand.NewOnline;
     IEnumerable<Control> MoreMenu()
     {
         // Over the calendar no email is in sight, so nothing that acts on one is offered: what is left are the places to go.
         var items = InCalendar ? [] : Commands.Menu(this, Chosen).ToList(); var first = new List<Control>();
         // What the bar has no room for comes first, in the bar's order, and is not said twice.
-        foreach (var (b, _, _, c) in commands.Where(x => !InCalendar && x.Command != MailCommand.NewMeeting && x.Button.Visibility != Visibility.Visible))
+        foreach (var (b, _, _, c) in commands.Where(x => !InCalendar && !OfCalendar(x.Command) && x.Button.Visibility != Visibility.Visible))
         {
             string id = "Menu." + (c == MailCommand.ToggleRead ? Chosen.Any(r => r.Header.Unread) ? MailCommand.MarkRead : MailCommand.MarkUnread : c);
             if (items.FirstOrDefault(i => AutomationProperties.GetAutomationId(i) == id) is { } known) { items.Remove(known); first.Add(known); }
@@ -395,7 +404,7 @@ public sealed partial class MainWindow : FrameWindow
         yield return Option("Open message file…", () => _ = AttachedMessage.ChooseAsync(this)).Id("Menu.OpenFile");
         foreach (var i in Tools.Menu(this)) yield return i;
         yield return new Separator();
-        var box = new MenuItem { Header = "Mailbox" };
+        var box = new MenuItem { Header = "Mailbox" }.Signed();
         foreach (var i in Mailboxes()) box.Items.Add(i);
         yield return box;
     }
@@ -556,7 +565,7 @@ public sealed partial class MainWindow : FrameWindow
         // The calendar has two panes of its own, which take their look from it.
         calendarFrame.BorderThickness = new(0);
         Dress(round ? Space.X2 + line : 0); DressSidebar();
-        reader.Restyle(); foreach (var d in drafts) d.View?.Restyle();
+        reader.Restyle(); second?.Restyle(); foreach (var d in drafts) d.View?.Restyle();
         // The accounts get their new colours first, because every row shows the one it belongs to.
         Mark(); ShowAccounts(); list.SetValue(MessageRowView.LookProperty, Look()); Arrange();
         // Rows already on screen use brushes by reference, but their height depends on density.
@@ -564,7 +573,7 @@ public sealed partial class MainWindow : FrameWindow
     }
     double lastExtent;
     /// <summary>The email and the draft on screen are drawn by a browser, which knows nothing of the pane around it. They take the pane's shade, so no edge shows between them.</summary>
-    void Ground() { string shade = shades.Shade(readFrame); reader.Ground = shade; foreach (var d in drafts) if (d.View is { } view) view.Ground = shade; }
+    void Ground() { string shade = shades.Shade(readFrame); reader.Ground = shade; if (second != null) second.Ground = shade; foreach (var d in drafts) if (d.View is { } view) view.Ground = shade; }
 
     void ShowCalendar(bool on)
     {
@@ -582,7 +591,8 @@ public sealed partial class MainWindow : FrameWindow
     {
         void Set(Button b, bool on) { TabShape.SetChosen(b, on); ((TextBlock)((StackPanel)b.Content).Children[1]).FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal; }
         bool cal = calendarFrame.IsVisible || calendarFrame.Visibility == Visibility.Visible;
-        Set(mailTab, !cal && active == null); Set(calendarTab, cal);
+        Set(mailTab, !cal && !Covered); Set(calendarTab, cal);
         foreach (var d in drafts) Set(d.Tab, !cal && d == active);
+        foreach (var m in mails) Set(m.Tab, !cal && m == aside);
     }
 }

@@ -111,7 +111,7 @@ internal sealed partial class GraphPlanner(GraphClient client, Account account, 
     /// <summary>The organiser isn't a guest of their own meeting.</summary>
     CalendarEvent Hosted(CalendarEvent e) => e with { Attendees = [.. e.Attendees.Where(a => a.Address.Address.Length > 0 && !account.IsSelf(a.Address.Address)).DistinctBy(a => a.Address.Address, StringComparer.OrdinalIgnoreCase)] };
 
-    public Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel) => ChangeAsync(value.Account, async () =>
+    public Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel, bool onlyChanged = false) => ChangeAsync(value.Account, async () =>
     {
         if (value.End < value.Start) throw new MailException(MailError.Invalid, "The end is before the start.");
         var zone = EventTimes.Zone(value.TimeZone) ?? throw new MailException(MailError.Invalid, "That time zone isn't known.");
@@ -131,7 +131,7 @@ internal sealed partial class GraphPlanner(GraphClient client, Account account, 
             var start = EventTimes.At(now.Start.Date + (value.Start.Date - seen.In(EventTimes.Zone(now.TimeZone)!).Date) + value.Start.TimeOfDay, zone);
             value = value with { Start = start, End = value.AllDay ? EventTimes.At(start.Date + (value.End.Date - value.Start.Date), zone) : (start + (value.End - value.Start)).In(zone) };
         }
-        return await UpdateAsync(target, now, value, zone, one, notify, cancel).ConfigureAwait(false);
+        return await UpdateAsync(target, now, value, zone, one, notify, cancel, onlyChanged).ConfigureAwait(false);
     }, cancel);
 
     /// <summary>The occurrence planned for that time, or everything when there is none given. The answer may be the one already in hand.</summary>
@@ -144,7 +144,7 @@ internal sealed partial class GraphPlanner(GraphClient client, Account account, 
 
     /// <summary>Meetings whose files changed before their people could be told, with the state they were in then.</summary>
     readonly Dictionary<string, string> untold = [];
-    async Task<CalendarEvent> UpdateAsync(JsonElement target, CalendarEvent now, CalendarEvent next, TimeZoneInfo zone, bool one, bool notify, CancellationToken cancel)
+    async Task<CalendarEvent> UpdateAsync(JsonElement target, CalendarEvent now, CalendarEvent next, TimeZoneInfo zone, bool one, bool notify, CancellationToken cancel, bool onlyChanged = false)
     {
         bool mine = Mine(now);
         if (mine) (now, next) = (Hosted(now), Hosted(next));
@@ -172,8 +172,9 @@ internal sealed partial class GraphPlanner(GraphClient client, Account account, 
             // From here until the change is accepted, the people are owed word of the files. Only the state of the event says whether a lost request brought it to them.
             if (people && await OneAsync(now.Id, cancel).ConfigureAwait(false) is { } standing) { if (untold.Count >= 100) untold.Clear(); untold[now.Id] = stood = Text(standing, "changeKey"); }
         }
-        // A new list of people alone was seen to go out without the files, so the description goes with it. It is the one that is there, with the joining details Microsoft wrote into it.
-        if (people && (files || owed || changes.ContainsKey("attendees") && now.HasFiles) && !changes.ContainsKey("body") && Part(target, "body") is { } body) changes["body"] = JsonNode.Parse(body.GetRawText());
+        // A new list of people alone reaches only those who were added or taken off, and was seen to go out without the files. With the description beside it everyone is told, and the files go along.
+        // It is the description that is there, with the joining details Microsoft wrote into it.
+        if (people && (files || owed || changes.ContainsKey("attendees") && !(onlyChanged && now.Attendees.Count > 0)) && !changes.ContainsKey("body") && Part(target, "body") is { } body) changes["body"] = JsonNode.Parse(body.GetRawText());
         if (changes.Count == 0) return Carrying(now);
         try
         {

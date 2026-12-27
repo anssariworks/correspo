@@ -247,9 +247,9 @@ sealed class StandInImap(StandIn server, Wire wire)
 
     string Append(List<Word> words)
     {
-        if (traits.Gmail) return "NO Gmail keeps its own copy, so nothing should be stored here";
         if (mail.Find(Plain(words[2].Text)) is not { } b) return "NO [TRYCREATE] no such folder";
-        var letter = mail.Deliver(b.Name, words[^1].Literal!, server.Now, string.Join(' ', words.Skip(3).FirstOrDefault(w => w.List != null)?.List?.Select(w => w.Text) ?? []));
+        if (traits.Gmail && b.Use != "\\Drafts") return "NO Gmail keeps its own copy, so nothing should be stored here";
+        var letter = mail.Deliver(b.Name, words[^1].Literal!, server.Now, string.Join(' ', words.Skip(3).FirstOrDefault(w => w.List != null)?.List?.Select(w => w.Text) ?? []), traits.Gmail ? "\\Draft" : "");
         lock (mail.Gate) return traits.UidPlus ? $"OK [APPENDUID {b.Validity} {b.Slots.First(s => s.Letter == letter).Uid}] kept" : "OK kept";
     }
 

@@ -56,6 +56,8 @@ abstract class ComposerSteps
     protected int skipped; // checks this run reported as untested instead
 
     /// <summary>Every tool of the band, and where More offers it when the band has no room.</summary>
+    /// <summary>What the text has at the least in the smallest window there is, with Bcc and a file in sight as well.</summary>
+    const double ThreeLines = 76;
     static readonly (string Id, string Offer)[] tools =
     [
         ("Format.Font", "Text/Font"), ("Format.Size", "Text/Size"), ("Format.ChangeCase", "Text/Change case"), ("Format.ClearFormatting", "Text/Clear formatting"),
@@ -65,7 +67,7 @@ abstract class ComposerSteps
         ("Format.ColorPen", "Text/Text colour"), ("Format.Color", "Text/Text colour"), ("Format.Subscript", "Text/Subscript"), ("Format.Superscript", "Text/Superscript"),
         ("Format.Alignment", "Paragraph/Alignment"), ("Format.LineSpacing", "Paragraph/Line spacing"), ("Format.Direction", "Paragraph/Text direction"),
         ("Format.Paste", "Clipboard/Paste"), ("Format.PasteMenu", "Clipboard/Paste"), ("Format.Cut", "Clipboard/Cut"), ("Format.Copy", "Clipboard/Copy"), ("Format.Painter", "Clipboard/Format painter"),
-        ("Compose.Attach", "Attach files…"), ("Format.Link", "Link…"), ("Compose.Signature", "Signature…")
+        ("Compose.Attach", "Attach files…"), ("Format.Link", "Link…"), ("Format.Picture", "Picture…"), ("Compose.Signature", "Signature…")
     ];
 
     static Rect At(FrameworkElement e, FrameworkElement within) => e.TransformToAncestor(within).TransformBounds(new(0, 0, e.ActualWidth, e.ActualHeight));
@@ -316,8 +318,8 @@ abstract class ComposerSteps
         // Lists, direction, the link, a table and the rest of More.
         v = await main.WriteAsync("Lists and more"); Button more = B(v, "Compose.Options"), link = B(v, "Format.Link");
         double was = main.Width; main.Width = 1920; await World.SettleAsync(300); var offered = await Writing.MenuAsync(more, "*"); main.Width = was; await World.SettleAsync(300);
-        suite.Check(new[] { "Table…", "Picture…", "Attach an email…", "Importance", "Sensitivity", "Format", "Ask for a delivery receipt", "Ask for a read receipt", "Schedule send…", "Save now" }.All(offered.Contains) && !offered.Contains("Text") && !offered.Contains("Paragraph") && !offered.Contains("Clipboard"),
-            "More holds the table, the picture and the message options, and repeats no tool that the band is showing", string.Join(" | ", offered));
+        suite.Check(new[] { "Table…", "Attach an email…", "Importance", "Sensitivity", "Format", "Ask for a delivery receipt", "Ask for a read receipt", "Schedule send…", "Save now" }.All(offered.Contains) && !offered.Contains("Picture…") && !offered.Contains("Text") && !offered.Contains("Paragraph") && !offered.Contains("Clipboard"),
+            "More holds the table, attaching an email and the message options, and repeats no tool that the band is showing", string.Join(" | ", offered));
         await Writing.MenuAsync(more, "Table…"); await World.UntilAsync(() => Popups().Any(p => World.All<TextBlock>(p).Any(x => x.Text == "Insert table")), "the table grid");
         var cell = Popups().SelectMany(World.All<Border>).First(x => AutomationProperties.GetName(x) == "3 by 2 table"); cell.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
         await World.UntilAsync(() => v.Editor.State.InTable, "the table"); await Writing.MenuAsync(more, "Table/Insert/Row below"); await World.SettleAsync(250); await Line(v);
@@ -522,24 +524,33 @@ abstract class ComposerSteps
         foreach (var width in new[] { 1920d, 1180, 960, 720 })
         {
             main.Width = width; await World.SettleAsync(260); var (missing, twice, shed) = await ReachAsync(v); sheds.Add(shed);
-            // A large button has its word under the icon. One without the word beside one with it is the mix that looked improvised.
-            var large = new[] { attach, B(v, "Format.Link"), sign, more }.Where(b => b.IsVisible).Select(b => World.All<TextBlock>(b).Count(x => x.IsVisible) == 2).ToList();
-            if (large.Distinct().Count() > 1) kinds.Add($"{width:0}: {string.Join(" ", large.Select(l => l ? "large" : "small"))}");
+            // Attach alone is large. Its neighbours have the height of a tool and are of one kind: all with their word or none.
+            var mates = new[] { B(v, "Format.Link"), B(v, "Format.Picture"), sign, more }.Where(b => b.IsVisible).ToList(); var words = mates.Select(b => World.All<TextBlock>(b).Count(x => x.IsVisible) == 2).ToList(); var band = World.ById<Border>(v, "Compose.Tools");
+            Rect lead = At(attach, v), font = At(World.ById<ComboBox>(v, "Format.Font"), v), send = At(v.SendPiece, v); bool tall = v.Standing != ComposeView.Shape.Low; double rows = band.ActualHeight - band.Padding.Top - band.Padding.Bottom;
+            if (words.Distinct().Count() > 1) kinds.Add($"{width:0}: {string.Join(" ", words.Select(l => l ? "word" : "none"))}");
+            if (mates.Any(b => At(b, v).Right > lead.Left || Math.Abs(b.ActualHeight - Metric.IconButton) > 0.6)) kinds.Add($"{width:0}: a neighbour stands behind Attach or is larger than a tool");
+            if (Math.Abs(v.ActualWidth - lead.Right - send.Left) > 0.6 || tall && (lead.Height < rows - 1 || lead.Height < 2 * Metric.IconButton)) kinds.Add($"{width:0}: Attach {lead}, the rows {rows:0}");
+            // The rows end together, so nothing is left empty at the end of one of them.
+            var ends = tools.Select(t => World.ById<FrameworkElement>(v, t.Id)).Where(e => e.IsVisible && At(e, v).Right <= mates.Min(b => At(b, v).Left)).GroupBy(e => Math.Round((At(e, v).Top + At(e, v).Bottom) / 2 / 8)).Select(g => g.Max(e => At(e, v).Right)).ToList();
+            if (ends.Count == 2 && Math.Abs(ends[0] - ends[1]) > 6) kinds.Add($"{width:0}: the rows end at {string.Join(" and ", ends.Select(e => e.ToString("0")))}");
             suite.Check(missing.Count == 0 && twice.Count == 0, $"reply at {width:0}: every tool is either in the band or in More", $"missing: {string.Join(", ", missing)}; twice: {string.Join(", ", twice)}");
             suite.Check(attach.IsVisible && more.IsVisible && v.SendButton.IsVisible && World.All<TextBlock>(attach).Any(x => x.Text == "Attach" && x.IsVisible) && v.Editor.ActualHeight > 120 && Cut(v).Count == 0, $"reply at {width:0}: the large Attach button, More and Send are there, no button is cut off, and the text has room", $"text {v.Editor.ActualHeight:0}; cut: {string.Join(", ", Cut(v))}");
             await Writing.BothAsync(suite, w, main, $"composer-{width:0}");
         }
         suite.Check(sheds[0] == 0 && sheds[^1] > sheds[0] && sheds.Zip(sheds.Skip(1)).All(p => p.Second >= p.First), "A wide pane shows every tool, and a narrower one never shows more of them", string.Join(" ", sheds));
-        suite.Check(kinds.Count == 0, "At every width the large buttons beside the tools are of one kind, each with its word: a narrow band hands Signature and Link to More and never shows them as small ones beside a large Attach", string.Join("; ", kinds));
+        suite.Check(kinds.Count == 0, "At every width Attach is the large button at the edge, as tall as the rows and as far from the edge as Send. The small ones before it are of one kind, and two rows of tools end at one edge", string.Join("; ", kinds));
         // More, at the narrowest: three parts, and no part mixes rows that have an icon with rows that have none.
         {
             World.Click(more); await World.UntilAsync(() => Menus().Any(m => m.PlacementTarget == more), "More"); var menu = Menus().First(m => m.PlacementTarget == more);
             var parts = new List<List<MenuItem>> { new() }; foreach (var item in menu.Items) { if (item is Separator) parts.Add([]); else if (item is MenuItem row) parts[^1].Add(row); }
             string Name(MenuItem i) => i.Header?.ToString() ?? ""; var put = parts[0].Select(Name).ToList();
-            var mixed = parts.Where(p => p.Select(i => i.Icon != null).Distinct().Count() > 1).Select(p => string.Join("/", p.Select(Name))).ToList();
+            // A row with a tick has that for its sign.
+            var mixed = parts.Where(p => p.Where(i => !i.IsCheckable).Select(i => i.Icon != null).Distinct().Count() > 1).Select(p => string.Join("/", p.Select(Name))).ToList();
             string shape = string.Join(" | ", parts.Select(p => string.Join(", ", p.Select(i => (i.Icon != null ? "*" : "") + Name(i)))));
+            var signs = menu.Items.OfType<MenuItem>().Where(i => i.Icon is FrameworkElement { IsVisible: true }).Select(i => At((FrameworkElement)i.Icon, menu)).Select(r => Math.Round((r.Left + r.Right) / 2)).Distinct().ToList();
+            suite.Check(signs.Count > 0 && signs.Max() - signs.Min() <= 3, "In a menu that has ticks the signs of all rows stand under each other, also those of rows that open another menu", string.Join(" ", signs));
             menu.IsOpen = false; await World.SettleAsync(80);
-            suite.Check(parts.Count == 3 && parts.All(p => p.Count > 0) && mixed.Count == 0 && parts[0].All(i => i.Icon != null) && new[] { "Signature…", "Table…", "Picture…", "Attach an email…" }.All(put.Contains),
+            suite.Check(parts.Count == 3 && parts.All(p => p.Count > 0) && mixed.Count == 0 && parts[0].All(i => i.Icon != null) && new[] { "Table…", "Attach an email…" }.All(put.Contains) && put.Contains("Signature…") != sign.IsVisible && put.Contains("Picture…") != B(v, "Format.Picture").IsVisible,
                 "The draft's More menu has three parts: what is put into the message, each row with its icon and the buttons the band had no room for among them, then the text, then how the message is sent. No part mixes rows with and without an icon", shape);
         }
         // At the narrowest, a tool taken from More works like its button.
@@ -548,12 +559,12 @@ abstract class ComposerSteps
         if (!sign.IsVisible)
         {
             await Writing.MenuAsync(more, "Signature…"); await World.UntilAsync(() => Menus().Any(m => m.Items.OfType<MenuItem>().Any(i => i.Header as string == "No signature")), "the signatures from More");
-            suite.Check(true, "Signature moves into More before Attach gives way, and opens the same list from there"); foreach (var m in Menus().ToList()) m.IsOpen = false; await World.SettleAsync(80);
+            suite.Check(attach.IsVisible, "Signature moves into More before Attach gives way, and opens the same list from there"); foreach (var m in Menus().ToList()) m.IsOpen = false; await World.SettleAsync(80);
         }
-        else suite.Check(false, "Signature moves into More before Attach gives way, and opens the same list from there", "Signature is still in the band at 720");
+        else suite.Check(attach.IsVisible, "Signature moves into More before Attach gives way, and opens the same list from there", "both are in the band at 720");
         string file = Path.Combine(suite.Folder("attach"), "Route 03 notes.txt"); await File.WriteAllTextAsync(file, "Notes"); ComposeView.Picked = () => [file];
         World.Click(attach); await World.UntilAsync(() => v.Files.Items.Count == 1, "the attached file"); ComposeView.Picked = null;
-        suite.Check(v.Files.IsVisible && At(v.Files, v).Bottom <= At(World.ById<Border>(v, "Compose.Tools"), v).Top + 1, "Attach still attaches, and the files keep their place above the tools");
+        suite.Check(v.Files.IsVisible && At(v.Files, v).Top >= At(World.ById<Border>(v, "Compose.Tools"), v).Bottom - 1, "Attach still attaches, and the files stand under the tools, at the top of what is written");
         foreach (var theme in new[] { "Dark", "Light" }) { w.Desk.Pref.Theme = theme; w.Desk.Restyle(); await World.SettleAsync(200); await MenuShotAsync(main, more, Path.Combine(suite.Evidence, $"composer-more-{theme.ToLowerInvariant()}.png")); }
 
         // Bcc shown, at an ordinary width.
@@ -566,9 +577,9 @@ abstract class ComposerSteps
         }
         World.Click(B(v, "Compose.ShowBcc")); v.Bcc.Add([new("Priya Raman", Mail.Priya)]); await World.SettleAsync(150);
         {
-            Rect send = At(v.SendPiece, v), end = At(B(v, "Compose.Options"), v), font = At(World.ById<ComboBox>(v, "Format.Font"), v), text = At(v.Editor, v), chips = At(v.Files, v);
+            Rect send = At(v.SendPiece, v), end = At(B(v, "Compose.Attach"), v), font = At(World.ById<ComboBox>(v, "Format.Font"), v), text = At(v.Editor, v), chips = At(v.Files, v);
             suite.Check(Math.Abs(chips.Left - send.Left) <= 0.5 && Math.Abs(font.Left - send.Left) <= 0.5 && Math.Abs(font.Left - (text.Left + 24)) <= 0.5 && Math.Abs(v.ActualWidth - end.Right - send.Left) <= 0.5,
-                "Send, the files, the first tool and the first letter of the text begin at one edge, and the last tool ends as far from the other side", $"Send {send.Left:0.#}, files {chips.Left:0.#}, More ends {v.ActualWidth - end.Right:0.#} from the right, font box {font.Left:0.#}, text {text.Left + 24:0.#}");
+                "Send, the files, the first tool and the first letter of the text begin at one edge, and the last tool ends as far from the other side", $"Send {send.Left:0.#}, files {chips.Left:0.#}, Attach ends {v.ActualWidth - end.Right:0.#} from the right, font box {font.Left:0.#}, text {text.Left + 24:0.#}");
         }
         await Writing.BothAsync(suite, w, main, "composer-bcc");
 
@@ -588,7 +599,7 @@ abstract class ComposerSteps
         await Writing.BothAsync(suite, w, window, "composer-window");
         window.Width = window.MinWidth; window.Height = window.MinHeight; await World.SettleAsync(350);
         var small = await ReachAsync(v);
-        suite.Check(small.Missing.Count == 0 && small.Twice.Count == 0 && v.Standing == ComposeView.Shape.Low && v.Editor.ActualHeight > 100 && Cut(v).Count == 0 && B(v, "Compose.Options").IsVisible, "At the smallest size the band keeps to one row, so the text keeps some room, and More has the rest", $"{v.Standing}, text {v.Editor.ActualHeight:0}, missing: {string.Join(", ", small.Missing)}; twice: {string.Join(", ", small.Twice)}; cut: {string.Join(", ", Cut(v))}");
+        suite.Check(small.Missing.Count == 0 && small.Twice.Count == 0 && v.Standing == ComposeView.Shape.Low && v.Editor.ActualHeight > ThreeLines && Cut(v).Count == 0 && B(v, "Compose.Options").IsVisible, "At the smallest size the band keeps to one row, so the text keeps some room, and More has the rest", $"{v.Standing}, text {v.Editor.ActualHeight:0}, missing: {string.Join(", ", small.Missing)}; twice: {string.Join(", ", small.Twice)}; cut: {string.Join(", ", Cut(v))}");
         await World.ShotAsync(window, Path.Combine(suite.Evidence, "composer-window-small.png"));
         window.Width = 940; window.Height = 760; await World.SettleAsync(250);
         string subject = v.SubjectBox.Text; await v.Editor.TypeAsync(" Sent from the window.", true); World.Click(v.SendButton);
@@ -1064,11 +1075,11 @@ abstract class ComposerSteps
             World.Click(B(v, "Compose.PopOut")); await World.UntilAsync(() => w.Desk.Windows.OfType<DraftWindow>().Any(d => d.Draft == draft && d.Compose.Ready), "the window", 20);
             var window = w.Desk.Windows.OfType<DraftWindow>().Single(d => d.Draft == draft); v = window.Compose; window.Width = window.MinWidth; window.Height = window.MinHeight; await World.SettleAsync(400); lines = LinesOf(v);
             bool form = new FrameworkElement[] { B(v, "Compose.From"), B(v, "Compose.Discard"), v.SendButton, v.Bcc.Input, v.SubjectBox, B(v, "Compose.Options") }.All(e => Whole(e, v));
-            string small = $"window {window.ActualWidth:0}x{window.ActualHeight:0}: lines whole {form}, text {v.Editor.ActualHeight:0}, by half [{string.Join(", ", Halves(v))}]"; bool before = form && v.Editor.ActualHeight > 100 && Halves(v).Count == 0;
+            string small = $"window {window.ActualWidth:0}x{window.ActualHeight:0}: lines whole {form}, text {v.Editor.ActualHeight:0}, by half [{string.Join(", ", Halves(v))}]"; bool before = form && v.Editor.ActualHeight > ThreeLines && Halves(v).Count == 0;
             foreach (var theme in new[] { "Dark", "Light" }) { w.Desk.Pref.Theme = theme; w.Desk.Restyle(); await World.SettleAsync(200); await World.ShotAsync(window, Path.Combine(suite.Evidence, $"composer-window-smallest-{theme.ToLowerInvariant()}.png")); }
             for (int i = 0; i < 6 && lines.VerticalOffset < lines.ScrollableHeight - 1; i++) await WheelAsync(lines, true);
             var chip = World.All<Button>(v.Files).FirstOrDefault(b => b.IsVisible);
-            suite.Check(before && chip != null && Whole(chip, v) && Halves(v).Count == 0, "In the smallest window of its own the lines from the sender to the subject are whole with Bcc shown, and a file under them scrolls into sight whole before the text loses its room",
+            suite.Check(before && chip != null && Whole(chip, v) && Halves(v).Count == 0, "In the smallest window of its own the lines from the sender to the subject are whole with Bcc shown, the file under the tools is in sight, and the text keeps three lines",
                 $"{small}; scrolled to the end: offset {lines.VerticalOffset:0} of {lines.ScrollableHeight:0}, file whole {chip != null && Whole(chip, v)}, by half [{string.Join(", ", Halves(v))}]");
 
             // 960 wide and low: the strip stands beside From. Made taller, it stays there, and the tools have their two rows again.

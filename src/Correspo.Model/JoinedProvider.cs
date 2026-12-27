@@ -99,7 +99,7 @@ public sealed class JoinedProvider : IMailProvider, IDirectory, IProfile, IRecal
     public long LargestFile => Any<ICalendar>()?.LargestFile ?? 0;
     public Task<IReadOnlyList<CalendarEvent>> EventsAsync(string account, DateTimeOffset from, DateTimeOffset to, CancellationToken cancel) => Maybe<ICalendar>(account)?.EventsAsync(account, from, to, cancel) ?? Task.FromResult<IReadOnlyList<CalendarEvent>>([]);
     public Task<CalendarEvent?> EventByUidAsync(string account, string uid, DateTimeOffset? occurrence, CancellationToken cancel) => Maybe<ICalendar>(account)?.EventByUidAsync(account, uid, occurrence, cancel) ?? Task.FromResult<CalendarEvent?>(null);
-    public Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel) => Of<ICalendar>(value.Account).SaveEventAsync(value, scope, notify, cancel);
+    public Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel, bool onlyChanged = false) => Of<ICalendar>(value.Account).SaveEventAsync(value, scope, notify, cancel, onlyChanged);
     public Task CancelEventAsync(string account, string id, DateTimeOffset? occurrence, SeriesScope scope, bool notify, string? comment, CancellationToken cancel) => Of<ICalendar>(account).CancelEventAsync(account, id, occurrence, scope, notify, comment, cancel);
     public Task<CalendarEvent> RespondAsync(string account, string uid, DateTimeOffset? occurrence, ResponseStatus response, string? comment, bool sendResponse, (DateTimeOffset Start, DateTimeOffset End)? proposed, CancellationToken cancel) =>
         Of<ICalendar>(account).RespondAsync(account, uid, occurrence, response, comment, sendResponse, proposed, cancel);

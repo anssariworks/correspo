@@ -206,11 +206,13 @@ public sealed class SurfaceEditorChecks : IChecks
         await stage.TypeAsync("After");
         await Same($"<ol style=\"{List}\">{L("One")}{L("Two")}</ol>{P("After")}", "Enter twice leaves the list");
 
-        foreach (var mark in new[] { "- ", "* " })
+        // A dash makes a list of dashes, with round bullets for programs that don't know them.
+        const string Dashed = " list-style-type: &quot;– &quot;;\" type=\"disc\"";
+        foreach (var (mark, look) in new[] { ("- ", Dashed), ("* ", "\"") })
         {
             await Load("");
             await stage.TypeAsync(mark + "Point");
-            await Same($"<ul style=\"{List}\">{L("Point")}</ul>", $"Typing {mark.Trim()} and a space starts a bulleted list");
+            await Same($"<ul style=\"{List}{look}>{L("Point")}</ul>", $"Typing {mark.Trim()} and a space starts a bulleted list");
         }
         await stage.PressAsync("Enter");
         await stage.PressAsync("Tab");
@@ -264,7 +266,7 @@ public sealed class SurfaceEditorChecks : IChecks
         await stage.TypeAsync("- البند الأول");
         await stage.PressAsync("Enter");
         await stage.TypeAsync("AR26 البند الثاني");
-        await Same($"<ul style=\"{List}\" dir=\"rtl\">{L("البند الأول")}{L("AR26 البند الثاني")}</ul>", "An Arabic list is right-to-left as a whole, even where an item starts in English");
+        await Same($"<ul style=\"{List}{Dashed} dir=\"rtl\">{L("البند الأول")}{L("AR26 البند الثاني")}</ul>", "An Arabic list is right-to-left as a whole, even where an item starts in English");
         suite.Equal("True True", await stage.JsAsync<string>("(()=>{const u=getComputedStyle(document.querySelector('ul')),l=document.querySelector('li').getBoundingClientRect(),b=document.querySelector('ul').getBoundingClientRect();const t=x=>x?'True':'False';return t(u.paddingRight==='40px'&&u.paddingLeft==='0px')+' '+t(b.right-l.right===40)})()"), "Its bullets sit on the right, inside the margin");
         await stage.PressAsync("Tab");
         suite.Equal("rtl", await stage.JsAsync<string>("getComputedStyle(document.querySelector('ul ul')).direction"), "A nested list keeps the direction");

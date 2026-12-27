@@ -25,7 +25,7 @@ Correspo sends, moves or deletes something only when you do so, or when you have
 Correspo keeps its data in the folder `%LOCALAPPDATA%\Correspo` of your Windows account:
 
 - a copy of your mail's addresses, subjects and text, and of the pictures in the text of newer emails, so that lists, search and opening are fast;
-- drafts with their files, and mail that waits to be sent;
+- drafts with their files, and mail that waits to be sent. Drafts are also kept in your mailbox: see "Drafts";
 - your settings, signatures and the people you have written to;
 - words you often use, if suggestions are switched on: see "Suggestions while you write";
 - files you opened from an email, so that they open at once the next time. The working copies that other programs open are deleted when Correspo starts again;
@@ -55,11 +55,17 @@ Correspo uses your mail only for what you see and do in it: reading, searching, 
 - No person reads it but you.
 - It isn't used to develop, improve or train general artificial intelligence models.
 
+## Drafts
+
+What you write is saved on your PC, and a moment later also in the Drafts folder of your own mailbox, so that you can go on with it on another device. That way unfinished emails, with their files and recipients, reach your mail service before you send them. Preferences, Writing has a switch. When it is off, new drafts stay on your PC.
+
 ## When Correspo reaches somebody else
 
 **Pictures in emails.** Many emails hold pictures that lie on the sender's server. Correspo loads them by itself, except in Junk Email. The sender's server then learns that the picture was loaded, when, and from which internet address, which shows roughly where you are. Correspo sends no cookies and no name with it. Correspo keeps the picture for a while, so the server isn't asked again each time you open an email that shows it. You can switch this off in Preferences, Reading. Then Correspo asks for each email.
 
 **Links and files.** A link you click opens in your browser, and a file you open goes to the program Windows uses for it. Their own rules apply from there.
+
+**Synonyms.** The words in the menu come from a list inside Correspo, and nothing is asked online. If you choose "More synonyms…", your browser opens that one word at [Merriam-Webster](https://www.merriam-webster.com/thesaurus). Its own rules apply there.
 
 **Updates.** A copy that was installed with the setup program asks GitHub at its start and once a day whether there is a newer version. GitHub sees your internet address, as every website does, and nothing about you or your mail. You can switch this off in Preferences, About. GitHub's rules are in its [privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). A copy from the Microsoft Store never asks GitHub. The Store updates it.
 
@@ -75,8 +81,8 @@ Preferences, Writing has a switch, and a button that deletes everything learned.
 
 ## Deleting everything
 
-1. **One mailbox:** Preferences, Accounts, "Remove from this PC". This deletes its key, the copy of its mail, its drafts and the words learned from it on this PC. The mailbox itself stays as it is.
-2. **Everything:** close Correspo and delete the folder `%LOCALAPPDATA%\Correspo`. Uninstalling Correspo doesn't delete this folder, so that your drafts aren't lost by accident. With a copy from the Microsoft Store it is different: Windows deletes what that copy wrote when you uninstall it, with drafts and unsent mail that exist only on this PC.
+1. **One mailbox:** Preferences, Accounts, "Remove from this PC". This deletes its key, the copy of its mail, its drafts and the words learned from it on this PC. The mailbox itself stays as it is, with the drafts that are in it.
+2. **Everything:** close Correspo and delete the folder `%LOCALAPPDATA%\Correspo`. Uninstalling Correspo doesn't delete this folder, so that your drafts aren't lost by accident. With a copy from the Microsoft Store it is different: Windows deletes what that copy wrote when you uninstall it, with unsent mail and any drafts that exist only on this PC.
 3. **The permission:** you can also withdraw it at the mail service. An app password is deleted where you made it. For Google that is [App passwords](https://myaccount.google.com/apppasswords). For Outlook.com, take Correspo off the list of apps in your Microsoft account. For Microsoft 365 at work, ask your administrator.
 
 We hold nothing about you, so there is nothing we could delete. If you write to us, we use your message only to answer you, and delete it if you ask.

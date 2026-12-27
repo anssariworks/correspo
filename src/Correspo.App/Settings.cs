@@ -16,7 +16,10 @@ public sealed record SignatureDefaults(string? New = null, string? Reply = null)
 }
 
 /// <summary>How the open email stands out in the list.</summary>
-public enum OpenLook { Outlined, Filled }
+public enum OpenLook { Outlined, Filled, Shaded }
+
+/// <summary>What Correspo shows when it opens.</summary>
+public enum StartWith { Inbox, LastPlace }
 
 public sealed class Settings
 {
@@ -54,6 +57,8 @@ public sealed class Settings
     public int Version { get; set; }
     public const int Current = 2;
 
+    /// <summary>Correspo starts with what came in, or where it was closed.</summary>
+    public StartWith StartWith { get; set; }
     public MarkRead MarkRead { get; set; }
     public int MarkReadSeconds { get; set; } = 3;
     /// <summary>What happens when a sender asks to know that a message was read.</summary>
@@ -85,6 +90,14 @@ public sealed class Settings
     public PasteMode Paste { get; set; } = PasteMode.KeepSource;
     /// <summary>Grey words after the caret, learned on this PC from the user's own sent mail. Off also means that nothing is learned.</summary>
     public bool SuggestWords { get; set; } = true;
+    /// <summary>Sentences, the days and "I" begin with a capital while the user writes.</summary>
+    public bool Capitals { get; set; } = true;
+    /// <summary>Common slips of the keyboard are put right while the user writes.</summary>
+    public bool FixMistakes { get; set; } = true;
+    /// <summary>Likely slips of grammar get a line under them.</summary>
+    public bool MarkGrammar { get; set; } = true;
+    /// <summary>Whether new drafts are kept in the mailbox too.</summary>
+    public bool DraftsOnline { get; set; } = true;
     public bool ConfirmPermanentDelete { get; set; } = true;
     public bool Notifications { get; set; } = true;
     /// <summary>Megabytes that copies of mail may take on this PC, and the days after which they are cleared all the same. 0 days: only when the room is full.</summary>

@@ -17,7 +17,7 @@ sealed class SuggestCard
     {
         (this.box, this.frame, this.source, this.take, this.mailbox) = (box, frame, source, take, mailbox); options.Named("Suggestions");
         ScrollViewer.SetHorizontalScrollBarVisibility(options, ScrollBarVisibility.Disabled);
-        var card = new Border { Child = options, BorderThickness = new(1), Padding = new(0, Space.X1, 0, Space.X1) }.Tint("Menu"); card.SetResourceReference(Border.BorderBrushProperty, "MenuLine"); card.SetResourceReference(Border.CornerRadiusProperty, "ControlRadius");
+        var card = new Border { Child = options, BorderThickness = new(1), Padding = new(0, Space.X1, 0, Space.X1) }.Tint("Menu"); card.SetResourceReference(Border.BorderBrushProperty, "MenuEdge"); card.SetResourceReference(Border.CornerRadiusProperty, "ControlRadius");
         Type.Set(card);
         popup = new Popup { PlacementTarget = frame, Placement = PlacementMode.Bottom, VerticalOffset = Space.X1, StaysOpen = true, AllowsTransparency = true, Child = card };
         options.PreviewMouseLeftButtonUp += (_, e) => { if (Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is ListSearch.Offer o) take(o); };

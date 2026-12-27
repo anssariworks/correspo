@@ -124,7 +124,7 @@ public sealed partial class ReaderView : Grid, IDisposable
         Seat(); page.SizeChanged += (_, e) => { if (e.WidthChanged) Shape(); };
 
         BuildFind();
-        page.DockIn(top, Dock.Top); page.DockIn(line, Dock.Top); page.DockIn(bars, Dock.Top); page.DockIn(files, Dock.Top); page.DockIn(find, Dock.Top); page.DockIn(Rule(), Dock.Top);
+        page.DockIn(top, Dock.Top); page.DockIn(line, Dock.Top); page.DockIn(bars, Dock.Top); page.DockIn(find, Dock.Top); page.DockIn(Rule(), Dock.Top); page.DockIn(files, Dock.Top);
         var stage = new Grid(); stage.Children.Add(body); stage.Children.Add(wait = new(() => Pref.Waiting)); stage.Children.Add(failure);
         page.DockIn(stage);
         page.Visibility = Visibility.Hidden;
@@ -166,7 +166,8 @@ public sealed partial class ReaderView : Grid, IDisposable
         // Every edge of the header comes from the same few measures, so a change of density moves all of it together.
         double side = Metric.ReaderSide, text = Metric.ReaderText - PageSide;
         line.Margin = new(side, 0, side, Space.X4);
-        files.Margin = find.Margin = new(side, 0, side, Space.X2); Inset(bars);
+        // The files belong to what was sent, so they stand under the line, at the top of the message.
+        find.Margin = new(side, 0, side, Space.X2); files.Margin = new(side, Space.X3, side, 0); Inset(bars);
         face.Width = face.Height = Metric.Command + Space.X1; face.CornerRadius = new(face.Width / 2);
         Edges(); Shape();
         body.Margin = new(text, 0, text, Pref.Rounded ? Space.X3 : 0);
@@ -251,7 +252,7 @@ public sealed partial class ReaderView : Grid, IDisposable
             // The next email starts in the theme's colours again, and the empty pane behind it has them before the old page goes, so nothing flashes white.
             flipped = false; Lay();
             body.Clear(); Row = row; content = null; rendered = null; pictures = null; remote = false; plain = false; wide = false; spare = false; expand.IsChecked = false;
-            failure.Visibility = Visibility.Collapsed; CloseFind(); Header(); bars.Children.Clear(); files.Show([]); page.Visibility = Visibility.Visible; swapped = true; wait.Begin();
+            failure.Visibility = Visibility.Collapsed; if (find.IsVisible && sought.Length > 0 && findBox.Text == sought && sought == Wanted()) findResult.Text = ""; else CloseFind(); Header(); bars.Children.Clear(); files.Show([]); page.Visibility = Visibility.Visible; swapped = true; wait.Begin();
         }
         try
         {
@@ -301,7 +302,7 @@ public sealed partial class ReaderView : Grid, IDisposable
         int mine = version, turn = ++drawing; var row = Row; var source = Content;
         if (row == null || source == null) return false;
         var token = loading.Token;
-        if (offset == null && body.Shown == row.Key) offset = await body.ScrollOffsetAsync();
+        bool again = body.Shown == row.Key; if (offset == null && again) offset = await body.ScrollOffsetAsync();
         bool dark = Dark; var back = ColorOf(Colors().Back).Color; restyled = Look;
         var options = Shown(dark, remote, plain);
         var next = await Task.Run(() => desk.Work.Formats.Render(source, options), token);
@@ -332,7 +333,8 @@ public sealed partial class ReaderView : Grid, IDisposable
         if (offset is > 0) await body.ScrollToAsync(offset.Value);
         if (mine != version) return false;
         // The same email drawn anew, in other colours for one, keeps the search that is open over it.
-        if (find.IsVisible && findBox.Text.Length > 0) _ = FindAsync(false);
+        if (find.IsVisible && findBox.Text.Length > 0 && findBox.Text != sought) _ = FindAsync(false); else await SeekAsync(offset is null or 0 && !again);
+        if (mine != version) return false;
         Displayed?.Invoke(Row!);
         return true;
     }
@@ -600,6 +602,7 @@ public sealed partial class ReaderView : Grid, IDisposable
         bars.Children.Clear();
         var row = Row!; var h = row.Header; var c = Content;
         void Add(string glyph, string text, bool warn, params (string, Action)[] buttons) => bars.Children.Add(Bar(glyph, text, warn, buttons));
+        if (desk.Writable(row)) Add("\uE70F", "This is a draft.", false, ("Continue writing", () => _ = desk.WriteOnAsync(row)));
         if (h.Sensitivity != Sensitivity.Normal) Add("\uE72E", $"Please treat this message as {h.Sensitivity.ToString().ToLowerInvariant()}.", true);
         if (h.Importance == Importance.High) Add("\uE8C9", "This message was sent with high importance.", false);
         if (h.Flag.State == FlagState.Flagged)
@@ -668,7 +671,7 @@ public sealed partial class ReaderView : Grid, IDisposable
         yield return Option("Plain text", () => { plain = !plain; _ = RenderAsync(null); }, check: plain);
         if (Row?.Key == row.Key && Content is { } source && source.Attachments.Count(a => a.Leftover) is > 0 and var unused)
             yield return Option($"Show {(unused == 1 ? "1 picture" : unused + " pictures")} the text doesn't use", () => { if (Row?.Key != row.Key) return; spare = !spare; files.Show(ItemsOf(row, source, spare)); }, check: spare).Id("Reader.Menu.Unused");
-        var zoom = new MenuItem { Header = "Zoom" };
+        var zoom = new MenuItem { Header = "Zoom" }.Signed();
         foreach (var z in new[] { .75, .9, 1, 1.1, 1.25, 1.5, 2 }) zoom.Items.Add(Option($"{z:P0}", () => SetZoom(z), check: Math.Abs(Pref.ReaderZoom - z) < .01));
         yield return zoom;
         yield return Option("Find in this email", OpenFind, "Ctrl+F");
@@ -699,13 +702,42 @@ public sealed partial class ReaderView : Grid, IDisposable
         var field = new Border { Child = inside, Width = 268, Height = 30, BorderThickness = new(1.5), Cursor = Cursors.IBeam }.Tint("Paper"); field.SetResourceReference(Border.CornerRadiusProperty, "SegmentRadius"); field.MouseLeftButtonDown += (_, _) => findBox.Focus();
         void Edge() => field.SetResourceReference(Border.BorderBrushProperty, findBox.IsKeyboardFocused ? "Accent" : "Line"); findBox.GotKeyboardFocus += (_, _) => Edge(); findBox.LostKeyboardFocus += (_, _) => Edge(); Edge();
         Button Go(string name, string glyph, Action run, string id) { var b = IconButton(name, glyph, run, "Ink", 12).Id(id); b.Width = b.Height = 30; b.Margin = new(Space.X1, 0, 0, 0); return b; }
-        find.Child = Line(field, Go("Previous match  Shift+Enter", Icons.ChevronUp, () => _ = FindAsync(true, true), "Reader.FindPrevious"), Go("Next match  Enter", Icons.ChevronDown, () => _ = FindAsync(true), "Reader.FindNext"), Go("Close  Esc", Icons.Close, () => { CloseFind(); body.Focus(); }, "Reader.FindClose"));
+        find.Child = Line(field, Go("Previous match  Shift+Enter", Icons.ChevronUp, () => _ = FindAsync(true, true), "Reader.FindPrevious"), Go("Next match  Enter", Icons.ChevronDown, () => _ = FindAsync(true), "Reader.FindNext"), Go("Close  Esc", Icons.Close, Leave, "Reader.FindClose"));
         find.Padding = new(Space.X1 + 1); find.SetResourceReference(Border.CornerRadiusProperty, "ControlRadius"); find.HorizontalAlignment = HorizontalAlignment.Right; find.Tint("Field");
         body.Found += (at, of) => { if (find.IsVisible && findBox.Text.Length > 0) Tell(at, of); };
-        findBox.TextChanged += (_, _) => { hint.Show(findBox.Text.Length == 0); _ = FindAsync(false); };
-        findBox.PreviewKeyDown += (_, e) => { if (e.Key is Key.Enter or Key.F3 or Key.Down or Key.Up) { e.Handled = true; _ = FindAsync(true, e.Key == Key.Up || Keyboard.Modifiers == ModifierKeys.Shift); } else if (e.Key == Key.Escape) { e.Handled = true; CloseFind(); body.Focus(); } };
+        findBox.TextChanged += (_, _) => { hint.Show(findBox.Text.Length == 0); if (!filling) _ = FindAsync(false); };
+        findBox.PreviewKeyDown += (_, e) => { if (e.Key is Key.Enter or Key.F3 or Key.Down or Key.Up) { e.Handled = true; _ = FindAsync(true, e.Key == Key.Up || Keyboard.Modifiers == ModifierKeys.Shift); } else if (e.Key == Key.Escape) { e.Handled = true; Leave(); } };
+        // Closed by hand, it stays closed for the other results of the same search.
+        void Leave() { waived = sought; CloseFind(); body.Focus(); }
     }
-    public void OpenFind() { if (Row == null) return; find.Visibility = Visibility.Visible; findBox.Focus(); findBox.SelectAll(); }
+    public void OpenFind()
+    {
+        if (Row == null) return; waived = "";
+        if (find.Visibility != Visibility.Visible && Wanted() is { Length: > 0 }) _ = SeekAsync(true, true);
+        find.Visibility = Visibility.Visible; findBox.Focus(); findBox.SelectAll();
+    }
+
+    // ---- The words of a search of all mail, in the email that was opened from it ----
+
+    /// <summary>The words the list was searched for when this email was opened from it. One in quotation marks is meant as it stands.</summary>
+    public Func<IReadOnlyList<string>>? Searched { get; set; }
+    /// <summary>What the search put into the box, and the same words after somebody closed the box on them.</summary>
+    string sought = "", waived = ""; bool filling;
+    string Wanted() => string.Join(' ', Searched?.Invoke() ?? []);
+    /// <summary>Marks the words and says in the find box where they are. The box only opens when the email has them: a result can also be about its subject or a file. The keyboard stays where it is, so that the arrow keys go on to the next result.</summary>
+    async Task SeekAsync(bool jump, bool asked = false)
+    {
+        var words = Searched?.Invoke() ?? []; string text = string.Join(' ', words); var key = Row?.Key;
+        if (text.Length == 0 || text == waived || key == null || body.Shown != key) { if (find.IsVisible && sought.Length > 0 && findBox.Text == sought) CloseFind(); if (text.Length == 0) sought = waived = ""; return; }
+        if (find.IsVisible && findBox.Text.Length > 0 && findBox.Text != sought) return;
+        waived = ""; filling = true; findBox.Text = sought = text; filling = false; if (asked) findBox.SelectAll();
+        var (at, of) = await body.SeekAsync(words, jump); if (Row?.Key != key || findBox.Text != text) return;
+        if (of > 0) find.Visibility = Visibility.Visible;
+        Tell(at, of);
+    }
+    /// <summary>The list is searched for something else now, or no longer.</summary>
+    internal void Reconsider() { if (Wanted() != (sought.Length > 0 ? sought : waived)) _ = SeekAsync(true); }
+
     void CloseFind() { if (find.Visibility != Visibility.Visible) return; find.Visibility = Visibility.Collapsed; if (findBox.Text.Length > 0) findBox.Text = ""; findResult.Text = ""; body.EndFind(); }
     internal bool Finding => find.IsVisible;
     bool held;
@@ -720,6 +752,7 @@ public sealed partial class ReaderView : Grid, IDisposable
     {
         var key = Row?.Key; string text = findBox.Text;
         if (key == null || body.Shown != key) return;
+        if (text.Length > 0 && text == sought) { var (at, of) = next ? await body.SeekOnAsync(back) : await body.SeekAsync(Searched?.Invoke() ?? [], true); if (Row?.Key == key && findBox.Text == text) Tell(at, of); return; }
         int n = await body.FindAsync(text, next, back);
         if (Row?.Key == key && findBox.Text == text && (n == 0 || text.Length == 0)) findResult.Text = text.Length == 0 ? "" : "None";
     }

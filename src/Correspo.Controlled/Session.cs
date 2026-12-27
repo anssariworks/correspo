@@ -5,7 +5,7 @@ using MimeKit;
 namespace Correspo.Controlled;
 
 /// <summary>One client's connection. Several can be open on the same mailbox, and each sees what the others do.</summary>
-sealed class Session(ControlledService service, string[] accounts) : IMailProvider, IDirectory, IRecall, IAutomaticReplies, IMailRules, ICalendar
+sealed class Session(ControlledService service, string[] accounts) : IMailProvider, IDirectory, IRecall, IAutomaticReplies, IMailRules, ICalendar, IDraftFolder
 {
     readonly ConcurrentDictionary<string, long> seen = [];
     readonly Lock state = new();
@@ -160,6 +160,9 @@ sealed class Session(ControlledService service, string[] accounts) : IMailProvid
     public Task<SubmissionState> SubmissionAsync(string account, string token, CancellationToken cancel) => ReadAsync(account, w => Delivery.Look(w, account, token), cancel);
     public Task<bool> CancelDeferredAsync(string account, string token, CancellationToken cancel) => WriteAsync(account, w => Delivery.Cancel(w, account, token), cancel);
 
+    public Task<(OnlineDraft? Draft, bool Kept)> DraftAsync(string account, string? id, string mark, CancellationToken cancel) => ReadAsync(account, w => Items.Draft(w, account, id, mark), cancel);
+    public Task<OnlineDraft> PutDraftAsync(Submission draft, string? over, CancellationToken cancel) => WriteAsync(draft.Account, w => Items.PutDraft(w, draft, over), cancel);
+
     // People
 
     public Task<IReadOnlyList<Person>> FindPeopleAsync(string account, string text, int limit, CancellationToken cancel) => ReadAsync<IReadOnlyList<Person>>(account, w => People.Search(w, account, text, limit), cancel);
@@ -187,7 +190,7 @@ sealed class Session(ControlledService service, string[] accounts) : IMailProvid
 
     public Task<IReadOnlyList<CalendarEvent>> EventsAsync(string account, DateTimeOffset from, DateTimeOffset to, CancellationToken cancel) => ReadAsync<IReadOnlyList<CalendarEvent>>(account, w => Calendars.Between(w, account, from, to), cancel);
     public Task<CalendarEvent?> EventByUidAsync(string account, string uid, DateTimeOffset? occurrence, CancellationToken cancel) => ReadAsync(account, w => Calendars.ByUid(w, account, uid, occurrence), cancel);
-    public Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel) => WriteAsync(value.Account, w => Calendars.Save(w, value, scope, notify), cancel);
+    public Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel, bool onlyChanged = false) => WriteAsync(value.Account, w => Calendars.Save(w, value, scope, notify, onlyChanged), cancel);
     public Task CancelEventAsync(string account, string id, DateTimeOffset? occurrence, SeriesScope scope, bool notify, string? comment, CancellationToken cancel) =>
         WriteAsync(account, w => Calendars.Cancel(w, account, id, occurrence, scope, notify, comment), cancel);
     public Task<CalendarEvent> RespondAsync(string account, string uid, DateTimeOffset? occurrence, ResponseStatus response, string? comment, bool sendResponse, (DateTimeOffset Start, DateTimeOffset End)? proposed, CancellationToken cancel) =>

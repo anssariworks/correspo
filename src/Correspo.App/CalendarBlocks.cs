@@ -173,6 +173,8 @@ public abstract class CalendarPane : Grid
     public event Action<CalendarItem>? Opened;
     public event Action? ChoiceChanged;
     public event Action<DateTime, DateTime, bool>? CreateRequested;
+    /// <summary>A time was drawn in the empty part of the day. The answer is the menu that was opened for it.</summary>
+    public event Func<DateTime, DateTime, ContextMenu>? SpanRequested;
     public event Action<CalendarItem, DateTime, DateTime>? MoveRequested;
     public event Action<DateTime>? DayRequested;
     /// <summary>The slot left the dates on show.</summary>
@@ -239,6 +241,7 @@ public abstract class CalendarPane : Grid
     /// <summary>Moves the empty slot to another day at the same time.</summary>
     public void PlaceSlot(DateTime day) { Choose(null, false); Slot = day.Date + Slot.TimeOfDay; ShowSlot(); }
     protected void Create(DateTime start, DateTime end, bool allDay) => CreateRequested?.Invoke(start, end, allDay);
+    protected ContextMenu? Span(DateTime start, DateTime end) => SpanRequested?.Invoke(start, end);
     protected void Move(CalendarItem item, DateTime start, DateTime end) => MoveRequested?.Invoke(item, start, end);
     protected void GoTo(DateTime day) => DayRequested?.Invoke(day);
 

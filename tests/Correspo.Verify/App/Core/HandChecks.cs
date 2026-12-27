@@ -50,7 +50,7 @@ sealed class HandChecks : IChecks
         suite.Check(v.Editor.State is { Bullets: true, BulletStyle: "square" }, "the arrow beside Bullets offers other bullets, and Square makes a list of them", $"{v.Editor.State.Bullets} {v.Editor.State.BulletStyle}");
         await Writing.MenuAsync(World.ById<Button>(v, "Format.BulletStyle"), "Hollow", World.ById<Button>(v, "Format.Bullets")); await World.SettleAsync(250);
         suite.Equal("circle", v.Editor.State.BulletStyle, "a list that is there changes its bullet");
-        await Writing.MenuAsync(World.ById<Button>(v, "Format.NumberStyle"), "a, b, c", World.ById<Button>(v, "Format.Numbering")); await World.SettleAsync(250);
+        await Writing.MenuAsync(World.ById<Button>(v, "Format.NumberStyle"), "a.  b.  c.", World.ById<Button>(v, "Format.Numbering")); await World.SettleAsync(250);
         suite.Check(v.Editor.State is { Numbering: true, BulletStyle: "lower-alpha" }, "and the arrow beside Numbering makes it a list with letters", v.Editor.State.BulletStyle);
 
         // ---- Files ----

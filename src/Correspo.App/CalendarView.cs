@@ -104,7 +104,7 @@ public sealed class CalendarView : Grid, IDisposable
         foreach (var pane in new CalendarPane[] { grid, month, agenda })
         {
             pane.Named("Events"); pane.Opened += i => _ = book.OpenAsync(window, i.Event);
-            pane.CreateRequested += (a, b, all) => book.New(window, a, b, all);
+            pane.CreateRequested += (a, b, all) => book.New(window, a, b, all); pane.SpanRequested += (a, b) => Pop(this, SlotMenu(a, b), PlacementMode.MousePoint);
             pane.MoveRequested += (i, a, b) => Dispatcher.InvokeAsync(() => Working = book.MoveAsync(window, i, a, b));
             pane.DayRequested += d => { dayCount = 1; anchor = d; SetMode(CalendarMode.Day); };
             pane.SlotLeft += d => Go(d);
@@ -251,7 +251,12 @@ public sealed class CalendarView : Grid, IDisposable
             void Meet(DateTime a, DateTime b, bool all) => book.New(window, a, b, all, person.Account, person.Person);
             pane.Opened += i => _ = book.OpenAsync(window, i.Event); pane.CreateRequested += Meet; pane.SlotLeft += d => Go(d); pane.ChoiceChanged += () => Alone(pane);
             pane.DayRequested += d => { dayCount = 1; anchor = d; SetMode(CalendarMode.Day); };
-            IEnumerable<Control> Slot(DateTime at) { var why = book.Obstacle; yield return Option($"New meeting with {person.Name}", () => Meet(at, at.AddMinutes(30), false), enabled: why == null, why: why); yield return new Separator(); yield return Option("Hide this calendar", () => { book.Show(person.Id, false); Accounts(); }); }
+            IEnumerable<Control> Slot(DateTime at, DateTime? to = null)
+            {
+                var why = book.Obstacle; var end = to ?? at.AddMinutes(30); yield return Option($"New meeting with {person.Name}", () => Meet(at, end, false), enabled: why == null, why: why);
+                string? no = why ?? (book.MeetsOnline(person.Account) ? null : MeetingWindow.NoMeetings); yield return Option("New online meeting", () => book.New(window, at, end, account: person.Account, with: person.Person, online: true), enabled: no == null, why: no); yield return new Separator(); yield return Option("Hide this calendar", () => { book.Show(person.Id, false); Accounts(); });
+            }
+            pane.SpanRequested += (a, b) => Pop(pane, Slot(a, b), PlacementMode.MousePoint);
             pane.MenuRequested += (b, at, key) => Pop(key && b != null ? b : pane, b != null ? EventMenu(b.Item) : Slot(at), key && b != null ? PlacementMode.Bottom : key ? PlacementMode.Center : PlacementMode.MousePoint);
         });
         page.Hours.Banded += Level; return page;
@@ -380,19 +385,19 @@ public sealed class CalendarView : Grid, IDisposable
     // ---- Menus -------------------------------------------------------------------------------------------------------
 
     /// <summary>A new event at the time the calendar is on, for the command bar of the window it is shown in. False when that window shows no calendar.</summary>
-    internal static bool New(FrameWindow window) { if (views.FirstOrDefault(v => v.window == window && v.IsVisible) is not { } view) return false; view.New(); return true; }
-    void New(bool allDay = false)
+    internal static bool New(FrameWindow window, bool online = false) { if (views.FirstOrDefault(v => v.window == window && v.IsVisible) is not { } view) return false; view.New(online: online); return true; }
+    void New(bool allDay = false, bool online = false)
     {
         var slot = Pane.Chosen == null && Pane == grid && Pane.IsKeyboardFocusWithin ? Pane.Slot : default;
         var (start, end) = slot != default ? (slot, slot.AddMinutes(30)) : book.Suggested(Range.First <= book.Today && book.Today < Range.First.AddDays(Range.Days) ? null : Range.First);
-        if (allDay) book.New(window, start.Date, start.Date.AddDays(1), true); else book.New(window, start, end);
+        if (allDay) book.New(window, start.Date, start.Date.AddDays(1), true); else book.New(window, start, end, online: online);
     }
     void PickDate(FrameworkElement at)
     {
         var popup = new Popup { PlacementTarget = at, StaysOpen = false, AllowsTransparency = true, VerticalOffset = 4 };
         var months = new CalendarNavigator(book) { Margin = new(Space.X3), Width = SideWidth - Space.X3 * 2 }; months.Mark(Range.First, Range.Days, anchor);
         months.Picked += d => { popup.IsOpen = false; Go(d); };
-        var frame = new Border { Child = months, BorderThickness = new(1) }.Tint("Menu"); frame.SetResourceReference(Border.BorderBrushProperty, "MenuLine"); frame.SetResourceReference(Border.CornerRadiusProperty, "ControlRadius");
+        var frame = new Border { Child = months, BorderThickness = new(1) }.Tint("Menu"); frame.SetResourceReference(Border.BorderBrushProperty, "MenuEdge"); frame.SetResourceReference(Border.CornerRadiusProperty, "ControlRadius");
         popup.Child = frame; popup.IsOpen = true; months.Dispatcher.InvokeAsync(() => months.MoveFocus(new(FocusNavigationDirection.First)), DispatcherPriority.Input);
     }
     internal IEnumerable<Control> Options()
@@ -400,27 +405,29 @@ public sealed class CalendarView : Grid, IDisposable
         var state = book.State;
         MenuItem Week(string name, WeekChoice choice) => Option(name, () => { state.Week = choice; book.Keep(); Draw(); }, check: state.Week == choice).Id("Calendar.Week." + choice);
         bool sunday = WeekShape.For(WeekChoice.Automatic, CultureInfo.CurrentCulture).Work == DayOfWeek.Sunday;
-        var week = new MenuItem { Header = "Working week" }; week.Items.Add(Week($"As in Windows ({(sunday ? "Sunday to Thursday" : "Monday to Friday")})", WeekChoice.Automatic)); week.Items.Add(Week("Sunday to Thursday", WeekChoice.SundayToThursday)); week.Items.Add(Week("Monday to Friday", WeekChoice.MondayToFriday));
+        var week = new MenuItem { Header = "Working week" }.Signed(); week.Items.Add(Week($"As in Windows ({(sunday ? "Sunday to Thursday" : "Monday to Friday")})", WeekChoice.Automatic)); week.Items.Add(Week("Sunday to Thursday", WeekChoice.SundayToThursday)); week.Items.Add(Week("Monday to Friday", WeekChoice.MondayToFriday));
         yield return week;
-        var shown = new MenuItem { Header = "Calendars" };
+        var shown = new MenuItem { Header = "Calendars" }.Signed();
         foreach (var a in book.Accounts) shown.Items.Add(Option(a.Name, () => { book.Show(a.Id, !book.Shown(a.Id)); Accounts(); }, check: book.Shown(a.Id)));
         foreach (var p in book.Colleagues) shown.Items.Add(Option(p.Name, () => { book.Show(p.Id, !book.Shown(p.Id)); Accounts(); }, check: book.Shown(p.Id)));
         if (book.Provider != null) { shown.Items.Add(new Separator()); shown.Items.Add(Option("Add a colleague's calendar…", () => ColleagueDialog.Ask(window, book))); }
         yield return shown;
         if (book.Drafts.Count > 0)
         {
-            var written = new MenuItem { Header = $"Drafts ({book.Drafts.Count})" }; foreach (var (id, e) in book.Drafts) written.Items.Add(Option($"{CalendarBook.TitleOf(e.Now)}, {DayOf(e)}", () => book.OpenDraft(window, id)));
+            var written = new MenuItem { Header = $"Drafts ({book.Drafts.Count})" }.Signed(); foreach (var (id, e) in book.Drafts) written.Items.Add(Option($"{CalendarBook.TitleOf(e.Now)}, {DayOf(e)}", () => book.OpenDraft(window, id)));
             yield return written;
         }
         yield return Option("Show reminders", () => { state.Remind = !state.Remind; book.Keep(); }, check: state.Remind);
         yield return new Separator();
         yield return Option("Go to a date…", () => PickDate(pick), "Ctrl+G");
     }
-    IEnumerable<Control> SlotMenu(DateTime at)
+    /// <param name="to">Where a drawn time ends. Without one it is half an hour.</param>
+    internal IEnumerable<Control> SlotMenu(DateTime at, DateTime? to = null)
     {
-        var why = book.Obstacle;
-        yield return Option("New event", () => book.New(window, at, at.AddMinutes(30)), "Ctrl+N", enabled: why == null, why: why);
-        yield return Option("New all-day event", () => book.New(window, at.Date, at.Date.AddDays(1), true), enabled: why == null, why: why);
+        var why = book.Obstacle; var end = to ?? at.AddMinutes(30); string? no = why ?? (book.MeetsOnline() ? null : MeetingWindow.NoMeetings);
+        yield return Option("New event", () => book.New(window, at, end), to == null ? "Ctrl+N" : "", enabled: why == null, why: why);
+        yield return Option("New all-day event", () => book.New(window, at.Date, (end > at.Date.AddDays(1) ? end.Date : at.Date).AddDays(1), true), enabled: why == null, why: why);
+        yield return Option("New online meeting", () => book.New(window, at, end, online: true), enabled: no == null, why: no);
         yield return new Separator();
         yield return Option("Today", () => Go(book.Today)); yield return Option("Go to a date…", () => PickDate(pick), "Ctrl+G");
     }
@@ -440,7 +447,7 @@ public sealed class CalendarView : Grid, IDisposable
             yield return new Separator();
             foreach (var r in new[] { ResponseStatus.Accepted, ResponseStatus.Tentative, ResponseStatus.Declined })
             {
-                var group = new MenuItem { Header = CalendarBook.Verb(r), IsChecked = e.MyResponse == r, IsEnabled = why == null, ToolTip = why }; ToolTipService.SetShowOnDisabled(group, true); if (r == ResponseStatus.Declined) group.Red();
+                var group = new MenuItem { Header = CalendarBook.Verb(r), IsChecked = e.MyResponse == r, IsEnabled = why == null, ToolTip = why }.Signed(); ToolTipService.SetShowOnDisabled(group, true); if (r == ResponseStatus.Declined) group.Red();
                 foreach (var o in MeetingBar.Choices(r, e.RequestResponses, mode => _ = book.RespondAsync(window, e, r, mode))) group.Items.Add(o);
                 yield return group;
             }
@@ -448,11 +455,11 @@ public sealed class CalendarView : Grid, IDisposable
         }
         bool forward = book.Forwards(e), message = e.Attendees.Count > 0 && book.Work.Can(Capability.Send);
         if (forward || message) yield return new Separator();
-        if (forward) yield return Option("Forward…", () => _ = book.ForwardAsync(window, e), enabled: why == null, why: why);
+        if (forward) yield return Option("Forward…", () => _ = book.ForwardAsync(window, e), enabled: why == null, icon: MailIcons.Forward(16), why: why);
         if (message) yield return Option(MeetingWindow.MessageLabel(e), () => _ = book.MessageAsync(window, e));
         yield return new Separator();
         if (book.Able(MeetingAbility.Categories, e.Account) && !e.Cancelled) yield return MeetingWindow.Categories(window, e.Categories, (name, on) => _ = book.CategoriseAsync(window, e, name, on), why);
-        var show = new MenuItem { Header = "Show as", IsEnabled = why == null && !e.Cancelled, ToolTip = why }; ToolTipService.SetShowOnDisabled(show, true);
+        var show = new MenuItem { Header = "Show as", IsEnabled = why == null && !e.Cancelled, ToolTip = why }.Signed(); ToolTipService.SetShowOnDisabled(show, true);
         foreach (var s in Enum.GetValues<BusyStatus>()) show.Items.Add(Option(EventBlock.ShowAs(s), () => _ = book.ShowAsAsync(window, e, s), check: e.ShowAs == s));
         yield return show;
         yield return Option(e.Cancelled ? "Remove from calendar" : e.Attendees.Count > 0 && CalendarBook.Mine(e) ? "Cancel meeting…" : "Delete", () => _ = book.DeleteAsync(window, e), "Delete", enabled: why == null, why: why).Red();

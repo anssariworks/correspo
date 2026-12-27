@@ -124,6 +124,8 @@ public sealed class RecipientBox : Border
     readonly ScrollViewer rows;
     /// <summary>The width something else needs at the end of the first row of names.</summary>
     internal double Kept { get => panel.Kept; set => panel.Kept = value; }
+    /// <summary>The middle of the first row of names. A label beside the line stands there, however many rows follow.</summary>
+    internal double Middle => panel.TranslatePoint(new(0, panel.First / 2), this).Y;
     /// <summary>Where names that are being carried would go in.</summary>
     readonly Border marker = new() { Width = 2, CornerRadius = new(1), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, Visibility = Visibility.Hidden };
     readonly Grid sheet = new();
@@ -136,6 +138,15 @@ public sealed class RecipientBox : Border
     readonly Popup popup; readonly ListBox options;
     readonly List<MailAddress> people = [];
     readonly DispatcherTimer lookup = new() { Interval = TimeSpan.FromMilliseconds(90) };
+    /// <summary>A complete address becomes a person once the typing has rested this long, without Enter.</summary>
+    readonly DispatcherTimer settle = new() { Interval = TimeSpan.FromMilliseconds(900) };
+    /// <summary>The person before whom the text stands while a name among the others is edited. Null when it stands after them all, as it does otherwise.</summary>
+    int? seat;
+    FrameworkElement ChipOf(int i) => (FrameworkElement)panel.Children[seat <= i ? i + 1 : i];
+    /// <summary>Endings that may be the first letters of a longer one, such as .co on the way to .com. They wait until the writer goes on.</summary>
+    static readonly HashSet<string> begun = new(["co", "ne", "or", "in", "inf", "ed", "go", "bi", "na", "nam", "onl"], StringComparer.OrdinalIgnoreCase);
+    /// <summary>The address that was taken by itself just now. A dot straight after it means that it went on, as in .com.au.</summary>
+    MailAddress? taken;
     CancellationTokenSource search = new();
     /// <summary>The text the list of suggestions was made for. Enter and Tab take from the list only while the line still reads that.</summary>
     string? listed;
@@ -171,17 +182,17 @@ public sealed class RecipientBox : Border
         this.desk = desk; this.label = label; this.slim = slim;
         BorderThickness = new(0, 0, 0, 1); SetResourceReference(BorderBrushProperty, "Line"); Background = Brushes.Transparent; Cursor = Cursors.IBeam;
         MinHeight = 36; Padding = new(0, 3, 0, 3); AllowDrop = true; if (slim) { BorderThickness = new(0); MinHeight = 0; Padding = new(0); }
-        // Wide enough to click into after the last name. Beside Send and the line's own button a wider one would push the caret onto a second row.
+        // An empty line is wide enough to be found. After a name the text is as wide as what is typed, so the caret alone never begins another row: a click anywhere on the line comes here.
         input = new TextBox { MinWidth = 56, MinHeight = slim ? Low : 26, FontSize = 14, IsUndoEnabled = false, BorderThickness = new(0), VerticalContentAlignment = VerticalAlignment.Center }.Bare().Named(label).Id("Compose." + label);
         input.SetResourceReference(Control.ForegroundProperty, "Ink"); input.SetResourceReference(TextBoxBase.CaretBrushProperty, "Ink");
         panel.Children.Add(input);
         marker.Tint("AccentMark"); sheet.Children.Add(panel); sheet.Children.Add(marker);
-        CornerRadius = new(6);
+        CornerRadius = new(slim ? 6 : 0);
         Child = rows = new ScrollViewer { Content = sheet, MaxHeight = slim ? 148 : 118, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         // Names that scroll would pass under what stands at the end of the first row.
         rows.ScrollChanged += (_, e) => { if (e.ExtentHeightChange != 0 || e.ViewportHeightChange != 0) panel.Throughout = panel.Kept > 0 && (panel.Throughout ? panel.ActualHeight : rows.ExtentHeight) > rows.MaxHeight + 0.5; };
         options = new ListBox { BorderThickness = new(0), MaxHeight = 330, MinWidth = 340, MaxWidth = 560, Focusable = false, Background = Brushes.Transparent, ItemContainerStyle = (Style)Application.Current.FindResource("Suggestion") }.Named("Suggestions");
-        var frame = new Border { Child = options, BorderThickness = new(1), CornerRadius = new(10), Padding = new(0, 5, 0, 5) }.Tint("Menu"); frame.SetResourceReference(BorderBrushProperty, "MenuLine");
+        var frame = new Border { Child = options, BorderThickness = new(1), CornerRadius = new(10), Padding = new(0, 5, 0, 5) }.Tint("Menu"); frame.SetResourceReference(BorderBrushProperty, "MenuEdge");
         popup = new Popup { PlacementTarget = input, Placement = PlacementMode.Bottom, VerticalOffset = 5, StaysOpen = true, AllowsTransparency = true, Child = frame };
         // A press beside the names puts the caret after them. Held and moved, it sweeps over the names and chooses those it passes, as over words.
         MouseLeftButtonDown += (_, e) => { if (e.OriginalSource is not TextBox) { input.Focus(); input.CaretIndex = input.Text.Length; e.Handled = true; Unpick(); if (people.Count > 0) { swept = At(e.GetPosition(panel)); CaptureMouse(); } } };
@@ -198,11 +209,17 @@ public sealed class RecipientBox : Border
             if (loading) return;
             input.SetResourceReference(Control.ForegroundProperty, "Ink"); input.ClearValue(ToolTipProperty);
             input.FlowDirection = Direction.IsRightToLeft(input.Text) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+            if (taken is { } early && input.Text == "." && people.Contains(early)) { taken = null; Reopen(early); return; }
+            taken = null; settle.Stop();
             history.Note(this); Changed?.Invoke();
+            // No address goes on after a space or a closing bracket.
+            if (input.Text.Length > 0 && input.Text[^1] is ' ' or '\u00a0' or '>' && Recipients.Read(input.Text) is { People.Count: > 0, Left.Length: 0 }) { Take(true); return; }
+            if (Recipients.Valid(input.Text.Trim()) && !begun.Contains(input.Text.Trim().Split('.')[^1]) && input.Text.Trim().Split('.')[^1].Length > 1) settle.Start();
             if (input.Text.AsSpan().ContainsAny(";؛\n\r") || input.Text.Contains(',') && input.Text.Contains('@')) { Take(true); return; }
             lookup.Stop(); if (input.Text.Trim().Length == 0) Hide(); else lookup.Start();
         };
         lookup.Tick += (_, _) => { lookup.Stop(); _ = SuggestAsync(); };
+        settle.Tick += (_, _) => { settle.Stop(); if (input.CaretIndex != input.Text.Length || !Recipients.Valid(Unresolved)) return; string address = Unresolved; Take(true); taken = people.FirstOrDefault(p => p.Same(address)); };
         SizeChanged += (_, e) => { if (e.WidthChanged) foreach (var chip in panel.Children.OfType<Button>()) chip.MaxWidth = Widest; };
         PreviewKeyDown += (_, e) => { if (Turns(e.Key, Keyboard.Modifiers)) e.Handled = true; };
         history.Join(this);
@@ -212,7 +229,7 @@ public sealed class RecipientBox : Border
         input.LostKeyboardFocus += (_, e) =>
         {
             if (e.NewFocus is DependencyObject to && Ancestor<Popup>(to) == popup) return;
-            Hide(); _ = ResolveAsync();
+            Hide(); settle.Stop(); if (seat != null && input.Text.Trim().Length == 0) { seat = null; Draw(); } _ = ResolveAsync();
         };
         options.PreviewMouseLeftButtonUp += (_, e) => { if (Ancestor<Button>(e.OriginalSource as DependencyObject) == null && Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is Suggestion s) Accept(s); };
         // Words dragged out of a line come from here, as long as the drag goes on.
@@ -229,20 +246,20 @@ public sealed class RecipientBox : Border
         if (picked.Count > 0) foreach (var other in Group().Where(b => b != this)) other.Unpick();
     }
     void Unpick() { if (picked.Count == 0) return; picked.Clear(); Paint(); }
-    void Paint() { for (int i = 0; i < people.Count && i < panel.Children.Count - 1; i++) ((Button)panel.Children[i]).Tint(picked.Contains(people[i]) ? "Chosen" : "Field"); }
+    void Paint() { for (int i = 0; i < people.Count && i < panel.Children.Count - 1; i++) ((Button)ChipOf(i)).Tint(picked.Contains(people[i]) ? "Chosen" : "Field"); }
     void EndSweep()
     {
         if (swept is not { } from) return;
         swept = null; if (IsMouseCaptured) ReleaseMouseCapture();
         // The keys that follow, such as Delete or Ctrl+C, are for the names that were chosen.
-        if (picked.Count > 0) { anchor = Math.Clamp(people.IndexOf(picked[0]) < from ? people.IndexOf(picked[^1]) : people.IndexOf(picked[0]), 0, people.Count - 1); panel.Children[people.IndexOf(picked[^1])].Focus(); }
+        if (picked.Count > 0) { anchor = Math.Clamp(people.IndexOf(picked[0]) < from ? people.IndexOf(picked[^1]) : people.IndexOf(picked[0]), 0, people.Count - 1); ChipOf(people.IndexOf(picked[^1])).Focus(); }
     }
     /// <summary>Goes to a name with the keyboard. With <paramref name="more"/> everything from where the walk began up to it is chosen.</summary>
     void Reach(int at, bool more = false)
     {
         if (at < 0 || at >= people.Count) return;
         if (!more) anchor = at;
-        Pick(more ? Range(Math.Min(anchor, at), Math.Max(anchor, at) + 1) : [people[at]]); panel.Children[at].Focus();
+        Pick(more ? Range(Math.Min(anchor, at), Math.Max(anchor, at) + 1) : [people[at]]); ChipOf(at).Focus();
     }
     /// <summary>What a command on this name is for: everything that is chosen, or only this name when it isn't part of that.</summary>
     MailAddress[] Held(MailAddress p) => picked.Contains(p) ? [.. picked] : [p];
@@ -284,7 +301,7 @@ public sealed class RecipientBox : Border
         double y = Math.Clamp(p.Y, 0, Math.Max(0, panel.ActualHeight - 1));
         for (int i = 0; i < people.Count; i++)
         {
-            var chip = (FrameworkElement)panel.Children[i]; var r = new Rect(chip.TranslatePoint(default, panel), chip.RenderSize);
+            var chip = (FrameworkElement)ChipOf(i); var r = new Rect(chip.TranslatePoint(default, panel), chip.RenderSize);
             if (y < r.Top - Air || y <= r.Bottom + Air && p.X < r.Left + r.Width / 2) return i;
         }
         return people.Count;
@@ -297,7 +314,7 @@ public sealed class RecipientBox : Border
         this.Tint("Hover"); double x = 0, y = Math.Max(0, (panel.TranslatePoint(default, sheet).Y)), tall = Low;
         if (people.Count > 0)
         {
-            var chip = (FrameworkElement)panel.Children[Math.Min(i, people.Count - 1)]; var place = chip.TranslatePoint(default, sheet);
+            var chip = (FrameworkElement)ChipOf(Math.Min(i, people.Count - 1)); var place = chip.TranslatePoint(default, sheet);
             x = i < people.Count ? Math.Max(0, place.X - 3.5) : place.X + chip.ActualWidth + 1.5; y = place.Y; tall = chip.ActualHeight;
         }
         marker.Margin = new(x, y, 0, 0); marker.Height = tall;
@@ -317,7 +334,7 @@ public sealed class RecipientBox : Border
             if (fresh.Count > 0) { people.InsertRange(Math.Min(at, people.Count), fresh); Draw(); Report(); }
         });
         // They stay chosen where they are now, so they can go on to the next line or be taken out again.
-        Pick(m.People); if (picked.Count > 0) { anchor = people.IndexOf(picked[0]); panel.Children[people.IndexOf(picked[^1])].Focus(); }
+        Pick(m.People); if (picked.Count > 0) { anchor = people.IndexOf(picked[0]); ChipOf(people.IndexOf(picked[^1])).Focus(); }
     }
     /// <param name="from">The line the words were taken from, when they come from this draft. There they are gone afterwards.</param>
     internal void Land(string text, RecipientBox? from)
@@ -333,7 +350,7 @@ public sealed class RecipientBox : Border
     /// <summary>Carries names with the pointer. They fade where they are, and a small label goes along.</summary>
     void Carry(MailAddress[] held, Button from)
     {
-        var chips = people.Select((p, i) => (p, Chip: panel.Children[i])).Where(x => held.Contains(x.p)).Select(x => x.Chip).ToList();
+        var chips = people.Select((p, i) => (p, Chip: ChipOf(i))).Where(x => held.Contains(x.p)).Select(x => x.Chip).ToList();
         foreach (var c in chips) c.Opacity = .4;
         var label = LabelText("", "Ink", Type.Secondary); label.Bidi(held.Length == 1 ? held[0].Display : Plural(held.Length, "person", "people"));
         var card = new Border { Child = label, Padding = new(Space.X3, Space.X1 + 1, Space.X3, Space.X1 + 1), CornerRadius = new(8), BorderThickness = new(1) }.Tint("Chosen"); card.SetResourceReference(BorderBrushProperty, "Line"); Type.Set(card);
@@ -357,14 +374,14 @@ public sealed class RecipientBox : Border
     double Widest => ActualWidth > 0 ? Math.Max(64, ActualWidth - 5) : double.PositiveInfinity;
     public void Set(IReadOnlyList<MailAddress> next, string unresolved)
     {
-        loading = true;
+        loading = true; seat = null; settle.Stop();
         people.Clear(); people.AddRange(next); input.Text = unresolved; Draw();
         loading = false; history.Reset();
     }
     /// <summary>Puts the line back as it once was.</summary>
     internal void Put(IReadOnlyList<MailAddress> next, string text)
     {
-        loading = true; people.Clear(); people.AddRange(next); input.Text = text; input.CaretIndex = text.Length; Draw(); loading = false;
+        loading = true; seat = null; settle.Stop(); people.Clear(); people.AddRange(next); input.Text = text; input.CaretIndex = text.Length; Draw(); loading = false;
         input.SetResourceReference(Control.ForegroundProperty, "Ink"); input.ClearValue(ToolTipProperty); Hide(); Changed?.Invoke();
     }
     /// <summary>Undo and redo, in the text and on the names alike.</summary>
@@ -378,7 +395,9 @@ public sealed class RecipientBox : Border
     public void Add(IEnumerable<MailAddress> next)
     {
         bool any = false;
-        foreach (var p in next) if (!people.Any(x => x.Same(p.Address))) { people.Add(p); any = true; }
+        // Whoever was edited among the others comes back to the same place.
+        foreach (var p in next) if (!people.Any(x => x.Same(p.Address))) { if (seat is { } at) { people.Insert(Math.Min(at, people.Count), p); seat = at + 1; } else people.Add(p); any = true; }
+        if (seat != null && input.Text.Length == 0) seat = null;
         if (any) { Draw(); Report(); }
     }
     public void Remove(MailAddress person)
@@ -389,11 +408,13 @@ public sealed class RecipientBox : Border
     void Draw()
     {
         bool focused = input.IsKeyboardFocused;
-        while (panel.Children.Count > 1) panel.Children.RemoveAt(0);
-        for (int i = 0; i < people.Count; i++) panel.Children.Insert(i, Chip(people[i]));
-        picked.RemoveAll(p => !people.Contains(p)); Paint();
+        if (seat >= people.Count) seat = null;
+        for (int i = panel.Children.Count - 1; i >= 0; i--) if (ChildAt(i) != input) panel.Children.RemoveAt(i);
+        int before = seat ?? people.Count; for (int i = 0; i < people.Count; i++) panel.Children.Insert(i < before ? i : i + 1, Chip(people[i]));
+        picked.RemoveAll(p => !people.Contains(p)); input.MinWidth = people.Count > 0 ? 8 : 56; Paint();
         if (focused && !input.IsKeyboardFocused) input.Focus();
     }
+    UIElement ChildAt(int i) => panel.Children.Cast<UIElement>().ElementAt(i);
     Button Chip(MailAddress p)
     {
         var name = LabelText("", "Ink", slim ? Type.Body : 13); name.Bidi(p.Display); name.MaxWidth = 280;
@@ -453,7 +474,13 @@ public sealed class RecipientBox : Border
         };
         return chip;
     }
-    void Edit(MailAddress p) { Take(false); history.Step(() => { Remove(p); input.Text = p.ToString(); }, this); input.Focus(); input.SelectAll(); Hide(); }
+    /// <summary>The name turns back into text where it stands, and comes back there.</summary>
+    void Edit(MailAddress p)
+    {
+        Take(false); int at = people.IndexOf(p); if (at < 0) return;
+        history.Step(() => { seat = null; Remove(p); seat = at < people.Count ? at : null; Draw(); input.Text = p.ToString(); }, this); settle.Stop(); input.Focus(); input.SelectAll(); Hide();
+    }
+    void Reopen(MailAddress p) { string more = p.Address + "."; history.Step(() => { Remove(p); input.Text = more; }, this); input.Focus(); input.CaretIndex = more.Length; }
 
     /// <summary>Turns complete addresses in the text into chips. Returns true when nothing unresolved is left.</summary>
     public bool Take(bool keepFocus)
@@ -523,6 +550,8 @@ public sealed class RecipientBox : Border
     }
 
     /// <param name="everyone">Also the people who are on this line already. The list of suggestions leaves them out.</param>
+    /// <summary>Everybody this line would offer for the text, whether they are in it already or not.</summary>
+    internal async Task<IReadOnlyList<MailAddress>> KnownAsync(string text) => desk.Connected ? [.. (await FindAsync(text, desk.Work.Life, everyone: true)).Select(s => s.Person)] : [];
     async Task<List<Suggestion>> FindAsync(string text, CancellationToken cancel, bool everyone = false)
     {
         deaf = false; var list = desk.Work.Mailbox.RecentRecipients(text, 6).Select(p => new Suggestion(p, null, true)).ToList();
@@ -587,13 +616,13 @@ public sealed class RecipientBox : Border
             case Key.Enter when !current && Unresolved.Length > 0 && !Recipients.Valid(Unresolved): e.Handled = true; _ = CatchUpAsync(); break;
             case Key.Enter: e.Handled = true; Take(true); break;
             case Key.Left when input.CaretIndex == 0 && input.SelectionLength == 0 && people.Count > 0 && Keyboard.Modifiers == 0 && input.FlowDirection == FlowDirection.LeftToRight:
-                e.Handled = true; Reach(people.Count - 1); break;
+                e.Handled = true; Reach((seat ?? people.Count) - 1); break;
             // Everything in the line: the text first, and the names once there is no text left to take.
-            case Key.A when Keyboard.Modifiers == ModifierKeys.Control && people.Count > 0 && input.SelectionLength == input.Text.Length: e.Handled = true; Pick(people.ToArray()); anchor = 0; panel.Children[people.Count - 1].Focus(); break;
+            case Key.A when Keyboard.Modifiers == ModifierKeys.Control && people.Count > 0 && input.SelectionLength == input.Text.Length: e.Handled = true; Pick(people.ToArray()); anchor = 0; ChipOf(people.Count - 1).Focus(); break;
             case Key.Delete when open && options.SelectedItem is ListBoxItem { DataContext: Suggestion { Recent: true } old } && input.CaretIndex == input.Text.Length:
                 desk.Work.Mailbox.ForgetRecipient(old.Person.Address); e.Handled = true; _ = SuggestAsync(); break;
             case Key.Back when input.Text.Length == 0 && people.Count > 0:
-                e.Handled = true; Reach(people.Count - 1); break;
+                e.Handled = true; Reach((seat ?? people.Count) - 1); break;
             case Key.K when Keyboard.Modifiers == ModifierKeys.Control: e.Handled = true; _ = ResolveAsync(); break;
         }
     }

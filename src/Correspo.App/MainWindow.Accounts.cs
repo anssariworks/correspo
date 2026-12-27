@@ -35,7 +35,7 @@ public sealed partial class MainWindow
     /// <summary>Lists like Unread stay what they are and change over to the account. A subject, a folder or a search belongs to where it was opened, so the account's latest mail follows it.</summary>
     internal async Task ChooseAccountAsync(string? id)
     {
-        if (id == place.Account && active == null) return;
+        if (id == place.Account && !Covered) return;
         bool general = place.Scope.Kind is ScopeKind.Latest or ScopeKind.Unread or ScopeKind.Flagged or ScopeKind.Drafts or ScopeKind.Sent;
         await NavigateAsync(new Place(general ? place.Scope : ListScope.Latest, general ? place.Filter : BoxFilter.All, Account: id), elsewhere: true);
     }

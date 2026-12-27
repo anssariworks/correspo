@@ -175,7 +175,7 @@ sealed partial class PreferencesWindow
     internal async Task RemoveAsync(MailAccount a)
     {
         if (switchingHere || Main is not { } window) return;
-        if (Dialog.Warn(this, $"Remove {a.Address} from this PC?", "The copy of its mail on this PC is deleted, and so are drafts you haven't sent: those exist only here. The mailbox itself stays as it is, and you can add the account again.", "Remove", "Cancel") != 0) return;
+        if (Dialog.Warn(this, $"Remove {a.Address} from this PC?", "The copy of its mail on this PC is deleted, and so are the drafts written here. A draft that isn't in the mailbox yet is lost. The mailbox itself stays as it is, and you can add the account again.", "Remove", "Cancel") != 0) return;
         switchingHere = true;
         try
         {

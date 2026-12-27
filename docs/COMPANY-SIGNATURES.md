@@ -50,4 +50,4 @@ Send these to addresses of your own only.
 5. A message from a shared address: no person's name anywhere, From included.
 6. If the mail server adds a signature of its own to a shared address, switch that rule off first. Otherwise the mail has two.
 
-Drafts live on this PC, so one can't be started here and finished in Outlook.
+A draft that is begun here can be finished in Outlook. If the signature comes back changed from there, Correspo says so above the draft.

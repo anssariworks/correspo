@@ -1,0 +1,1349 @@
+v accept, agree to, take on, approve, welcome
+v achieve, reach, accomplish, attain, fulfil, realise
+v acknowledge, recognise, confirm, accept, admit
+v adapt, adjust, modify, tailor, alter
+v add, include, attach, append, insert
+v address, deal with, handle, tackle, attend to
+v adjust, change, tweak, fine-tune, correct, adapt
+v advise, recommend, suggest, counsel, guide
+v affect, influence, impact, change, alter
+v agree, concur, consent, accept, go along
+v aim, intend, plan, hope, aspire
+v allow, let, permit, enable, authorise
+v analyse, examine, study, assess, evaluate, review
+v announce, declare, share, publish, reveal
+v answer, reply, respond, get back
+v anticipate, expect, foresee, predict
+v apologise, say sorry, express regret
+v appear, seem, look, emerge
+v appoint, name, select, nominate, assign
+v appreciate, value, be grateful for, welcome, treasure
+v approve, authorise, sign off, endorse, accept, clear
+v argue, claim, maintain, contend, reason
+v arrange, organise, set up, plan, schedule
+v ask, request, enquire, query, invite
+v assess, evaluate, judge, appraise, review, measure
+v assign, allocate, give, delegate, allot
+v assist, help, support, aid, back
+v assume, suppose, presume, take it, expect
+v assure, promise, guarantee, reassure, convince
+v attach, enclose, include, add, append
+v attend, join, take part in, be present at, go to
+v avoid, prevent, steer clear of, escape, bypass
+v begin, start, commence, launch, kick off, initiate
+v believe, think, feel, consider, trust
+v boost, increase, raise, strengthen, improve, lift
+v break, damage, smash, crack, breach
+v bring, carry, deliver, fetch, supply
+v build, create, develop, construct, establish, form
+v buy, purchase, acquire, obtain, get
+v calculate, work out, compute, estimate, determine
+v cancel, call off, withdraw, scrap, abandon
+v cause, lead to, bring about, trigger, create, produce
+v change, alter, modify, amend, adjust, revise
+v check, verify, confirm, review, inspect, examine
+v choose, select, pick, opt for, decide on
+v clarify, explain, clear up, spell out, make clear
+v close, shut, end, conclude, finish
+v collaborate, work together, cooperate, team up, partner
+v collect, gather, assemble, compile, pick up
+v combine, merge, join, unite, blend, bring together
+v comment, remark, note, observe, mention
+v communicate, convey, share, pass on, express
+v compare, contrast, weigh, measure against
+v compile, gather, collect, put together, assemble
+v complain, object, protest, grumble
+v complete, finish, finalise, conclude, wrap up
+v comply, conform, follow, adhere, obey
+v concern, affect, involve, relate to, worry
+v conclude, finish, end, close, decide
+v conduct, carry out, run, perform, lead
+v confirm, verify, validate, establish, approve
+v connect, link, join, attach, relate
+v consider, think about, weigh, examine, contemplate
+v contact, reach, get in touch with, write to, call
+v contain, include, hold, comprise, cover
+v continue, carry on, proceed, go on, keep going, persist
+v contribute, add, give, provide, supply
+v control, manage, direct, regulate, govern
+v convince, persuade, satisfy, win over, assure
+v coordinate, organise, arrange, manage, align
+v correct, fix, amend, put right, rectify
+v cover, include, deal with, address, span
+v create, make, produce, develop, design, build, generate
+v cut, reduce, trim, lower, shorten, decrease
+v deal with, handle, manage, address, take care of
+v decide, determine, settle, choose, resolve
+v decline, refuse, turn down, reject, fall
+v decrease, reduce, lower, cut, drop, lessen, diminish
+v define, describe, specify, set out, explain
+v delay, postpone, put off, hold up, defer
+v delete, remove, erase, clear, take out
+v deliver, provide, supply, hand over, bring, send
+v demand, require, insist on, call for, request
+v demonstrate, show, prove, illustrate, present
+v deny, reject, refuse, dispute, contradict
+v describe, explain, outline, portray, depict
+v design, create, plan, develop, draft, devise
+v determine, decide, establish, work out, identify
+v develop, build, grow, expand, create, evolve
+v differ, vary, diverge, contrast
+v disagree, differ, object, dissent
+v discover, find, uncover, learn, detect
+v discuss, talk about, go over, debate, consider
+v display, show, present, exhibit, reveal
+v distribute, share, circulate, hand out, spread, send out
+v divide, split, separate, share, break up
+v draft, write, prepare, draw up, outline
+v drop, fall, decline, lower, decrease
+v earn, gain, make, receive, deserve
+v emphasise, stress, highlight, underline, accentuate
+v enable, allow, let, help, empower
+v encourage, motivate, inspire, support, urge
+v end, finish, conclude, stop, close, terminate
+v engage, involve, interest, attract, employ
+v enhance, improve, strengthen, enrich, boost
+v enjoy, like, love, appreciate, relish
+v ensure, make sure, guarantee, secure, see to it
+v enter, go in, join, type, record
+v establish, set up, create, found, form
+v estimate, gauge, assess, guess, project
+v evaluate, assess, appraise, judge, review
+v examine, inspect, study, review, look at
+v exceed, go beyond, surpass, top, outdo
+v expand, grow, extend, enlarge, widen
+v expect, anticipate, await, look for, suppose
+v explain, clarify, describe, set out, spell out
+v explore, look into, investigate, examine, consider
+v express, state, voice, convey, communicate
+v extend, lengthen, prolong, expand, stretch
+v face, meet, confront, encounter, deal with
+v facilitate, help, enable, ease, make easier
+v fail, miss, fall short, collapse, neglect
+v fill, complete, load, pack, occupy
+v finalise, complete, settle, conclude, wrap up
+v find, discover, locate, identify, spot
+v finish, complete, end, conclude, wrap up
+v fix, repair, mend, correct, resolve
+v focus, concentrate, centre, direct
+v follow, go after, track, obey, pursue
+v forget, overlook, miss, neglect
+v forward, send on, pass on, redirect
+v gain, get, earn, win, obtain, acquire
+v gather, collect, assemble, understand, bring together
+v get, obtain, receive, acquire, gain, fetch
+v give, provide, offer, hand, grant, supply
+v go, leave, travel, move, proceed
+v grow, increase, expand, rise, develop
+v guarantee, promise, assure, ensure, warrant
+v guide, lead, direct, steer, advise
+v handle, manage, deal with, take care of, process
+v happen, occur, take place, come about, arise
+v help, assist, support, aid, guide
+v hesitate, pause, waver, hold back
+v highlight, emphasise, stress, point out, underline
+v hold, keep, have, grasp, retain, host
+v hope, wish, trust, expect, aspire
+v identify, recognise, spot, find, pinpoint
+v ignore, overlook, disregard, neglect, pass over
+v illustrate, show, demonstrate, explain, depict
+v imagine, picture, suppose, envisage, think
+v implement, carry out, put in place, introduce, apply, execute
+v imply, suggest, hint, indicate, mean
+v improve, enhance, better, refine, upgrade, strengthen
+v include, contain, cover, incorporate, comprise
+v increase, raise, grow, boost, expand, lift
+v indicate, show, suggest, point to, signal
+v inform, tell, notify, advise, let know, update
+v inspect, examine, check, review, look over
+v inspire, motivate, encourage, stimulate, move
+v install, set up, fit, put in, place
+v intend, plan, mean, aim, propose
+v introduce, present, launch, bring in, start
+v investigate, look into, examine, explore, research
+v invite, ask, request, welcome, call
+v involve, include, concern, entail, engage
+v join, connect, link, enter, unite
+v judge, assess, evaluate, decide, consider
+v keep, hold, retain, maintain, save, store
+v know, understand, realise, recognise, be aware of
+v launch, start, introduce, release, begin
+v lead, guide, direct, head, manage
+v learn, find out, discover, study, pick up
+v leave, go, depart, exit, set off
+v let, allow, permit, enable
+v like, enjoy, appreciate, be fond of, prefer
+v limit, restrict, cap, curb, confine
+v link, connect, join, tie, relate
+v listen, hear, pay attention, attend
+v look, see, watch, view, glance, appear
+v lose, mislay, miss, forfeit
+v lower, reduce, cut, decrease, drop
+v maintain, keep, preserve, sustain, uphold
+v make, create, produce, build, form
+v manage, run, handle, direct, oversee, supervise
+v match, fit, correspond to, equal, suit
+v mean, signify, indicate, imply, intend
+v measure, gauge, assess, quantify, evaluate
+v meet, encounter, gather, see, satisfy, fulfil
+v mention, note, refer to, bring up, point out
+v miss, overlook, skip, fail to notice, long for
+v monitor, track, watch, observe, check
+v motivate, inspire, encourage, drive, stimulate
+v move, shift, transfer, relocate, go
+v need, require, call for, want, demand
+v negotiate, discuss, bargain, agree, settle
+v note, notice, record, observe, point out
+v notice, see, spot, observe, note
+v notify, inform, tell, let know, alert
+v obtain, get, acquire, secure, gain
+v occur, happen, take place, arise, come about
+v offer, provide, propose, give, present
+v omit, leave out, skip, exclude, drop
+v open, start, unlock, begin, launch
+v operate, run, work, function, manage
+v organise, arrange, plan, coordinate, set up
+v outline, sketch, summarise, set out, describe
+v overcome, beat, get over, conquer, resolve
+v oversee, supervise, manage, monitor, direct
+v participate, take part, join in, engage, contribute
+v pay, settle, cover, spend, remit
+v perform, carry out, do, execute, conduct
+v permit, allow, let, authorise, enable
+v persuade, convince, influence, win over, encourage
+v plan, arrange, intend, prepare, organise, schedule
+v point out, mention, note, highlight, indicate
+v postpone, put off, delay, defer, reschedule, push back
+v prefer, favour, like better, choose
+v prepare, get ready, arrange, draft, draw up
+v present, show, introduce, offer, give
+v prevent, stop, avoid, block, avert
+v prioritise, rank, put first, focus on
+v proceed, continue, go ahead, carry on, move forward
+v process, handle, deal with, treat
+v produce, make, create, generate, manufacture
+v promise, pledge, assure, commit, guarantee
+v promote, encourage, support, advance, advertise
+v propose, suggest, put forward, offer, recommend
+v protect, guard, secure, shield, safeguard
+v prove, show, demonstrate, confirm, establish
+v provide, give, supply, offer, deliver
+v publish, release, issue, print, post
+v pursue, follow, chase, seek, go after
+v question, ask, query, doubt, challenge
+v raise, lift, increase, bring up, boost
+v reach, arrive at, get to, achieve, contact
+v read, study, go through, look over
+v realise, understand, grasp, notice, achieve
+v receive, get, obtain, accept, be given
+v recognise, identify, know, acknowledge, accept
+v recommend, suggest, advise, propose, endorse
+v record, note, log, write down, register
+v reduce, cut, lower, decrease, lessen, trim
+v refer, mention, direct, send, point
+v refine, improve, polish, perfect, hone
+v refuse, decline, reject, turn down, deny
+v regret, be sorry for, lament, rue
+v reject, refuse, turn down, decline, dismiss
+v relate, connect, link, tell, associate
+v release, issue, publish, launch, free
+v rely, depend, count, bank, trust
+v remain, stay, continue, last, be left
+v remember, recall, recollect, keep in mind
+v remind, prompt, nudge, jog the memory of
+v remove, take away, delete, take out, eliminate
+v repair, fix, mend, restore
+v repeat, say again, restate, redo, duplicate
+v replace, substitute, swap, change, exchange
+v reply, answer, respond, write back
+v report, state, tell, describe, announce
+v represent, stand for, act for, show, depict
+v request, ask for, seek, call for, apply for
+v require, need, call for, demand, involve
+v research, study, investigate, look into, explore
+v reserve, book, set aside, keep, save
+v resolve, solve, settle, fix, sort out
+v respond, reply, answer, react, get back
+v restore, return, repair, renew, bring back
+v restrict, limit, curb, confine, control
+v result in, lead to, cause, bring about, end in
+v return, come back, give back, send back, go back
+v reveal, show, disclose, uncover, make known
+v review, look over, check, assess, examine, go through
+v revise, amend, change, update, edit
+v rise, increase, climb, go up, grow
+v run, operate, manage, conduct, direct
+v save, keep, store, rescue, preserve
+v say, state, mention, remark, express, tell
+v schedule, plan, arrange, book, set up
+v search, look for, seek, hunt, explore
+v secure, obtain, protect, lock, guarantee
+v see, notice, observe, view, spot, understand
+v seem, appear, look, sound
+v select, choose, pick, opt for, single out
+v send, forward, dispatch, transmit, post
+v separate, divide, split, part, detach
+v serve, help, assist, supply, work for
+v set up, arrange, establish, organise, install
+v settle, resolve, agree, decide, pay
+v share, pass on, circulate, distribute, split
+v show, display, demonstrate, present, reveal, indicate
+v simplify, streamline, make easier, clarify, reduce
+v solve, resolve, work out, fix, crack
+v speak, talk, say, converse, chat
+v specify, state, define, detail, set out
+v spend, use, pay, devote, invest
+v split, divide, separate, share, break up
+v start, begin, commence, launch, kick off
+v state, say, declare, express, set out
+v stay, remain, wait, continue, linger
+v stop, end, halt, cease, finish, prevent
+v strengthen, reinforce, boost, fortify, support
+v stress, emphasise, highlight, underline
+v struggle, strive, battle, have difficulty
+v study, examine, learn, research, review
+v submit, send in, hand in, present, file
+v succeed, do well, thrive, prosper, follow
+v suggest, propose, recommend, advise, imply
+v suit, fit, match, work for, be convenient for
+v summarise, sum up, outline, recap, condense
+v supply, provide, give, deliver, furnish
+v support, help, back, assist, endorse
+v suppose, assume, think, guess, imagine
+v take, get, carry, accept, grab, bring
+v talk, speak, chat, discuss, converse
+v tell, inform, let know, notify, say to
+v terminate, end, cancel, close, stop
+v test, try out, check, trial, examine
+v thank, express gratitude to, credit
+v think, believe, feel, consider, reckon
+v track, follow, monitor, trace, record
+v transfer, move, shift, pass, hand over
+v transform, change, convert, turn, reshape
+v trust, rely on, believe in, count on
+v try, attempt, aim, seek, endeavour
+v understand, grasp, see, follow, appreciate
+v undertake, take on, carry out, commit to, begin
+v update, revise, refresh, bring up to date, inform
+v upgrade, improve, enhance, update, modernise
+v urge, encourage, press, advise, push
+v use, apply, employ, make use of, utilise
+v validate, confirm, verify, approve, support
+v vary, differ, change, fluctuate, range
+v verify, check, confirm, validate, prove
+v view, see, look at, watch, consider
+v visit, call on, go to, see, drop by
+v wait, hold on, stand by, remain, pause
+v want, wish for, would like, desire, need
+v warn, alert, caution, advise, notify
+v welcome, greet, receive, accept, appreciate
+v win, gain, earn, succeed, secure
+v withdraw, pull out, remove, take back, retract
+v wonder, ask oneself, be curious, question
+v work, function, operate, run, labour
+v worry, concern, trouble, bother, be anxious
+v write, compose, draft, note down, pen
+a able, capable, competent, qualified
+a absolute, complete, total, utter, definite
+a acceptable, satisfactory, fine, suitable, adequate
+a accurate, correct, exact, precise, right
+a active, busy, lively, engaged, energetic
+a actual, real, true, genuine
+a additional, extra, further, more, added
+a adequate, sufficient, enough, satisfactory, acceptable
+a advanced, sophisticated, modern, cutting-edge, developed
+a afraid, scared, frightened, worried
+a aggressive, forceful, hostile, assertive
+a alternative, other, different, another, substitute
+a amazing, astonishing, remarkable, wonderful, incredible
+a angry, annoyed, cross, furious, upset
+a annual, yearly
+a anxious, worried, nervous, uneasy, concerned
+a apparent, clear, obvious, evident, seeming
+a appropriate, suitable, proper, right, fitting
+a attractive, appealing, good-looking, inviting
+a available, free, on hand, ready, accessible
+a average, ordinary, typical, usual, medium
+a aware, conscious, informed, mindful
+a awkward, clumsy, difficult, uncomfortable, embarrassing
+a bad, poor, unpleasant, harmful, unfavourable
+a basic, simple, fundamental, essential, elementary
+a beautiful, lovely, attractive, stunning, pretty
+a beneficial, helpful, useful, valuable, favourable
+a big, large, sizeable, major, substantial
+a brief, short, concise, quick, succinct
+a bright, light, brilliant, vivid, clever
+a brilliant, excellent, outstanding, bright, superb
+a broad, wide, extensive, general
+a busy, occupied, engaged, tied up, hectic
+a calm, peaceful, quiet, composed, relaxed
+a careful, cautious, thorough, attentive, prudent
+a careless, sloppy, inattentive, negligent
+a central, main, key, core, middle
+a certain, sure, definite, confident, particular
+a cheap, inexpensive, affordable, low-cost, economical
+a clean, tidy, spotless, neat, clear
+a clear, obvious, plain, evident, understandable
+a clever, smart, bright, intelligent, ingenious
+a close, near, nearby, intimate, similar
+a cold, chilly, cool, freezing
+a comfortable, cosy, relaxed, at ease, pleasant
+a common, frequent, usual, widespread, shared
+a competitive, ambitious, keen, reasonable
+a complete, full, entire, whole, finished
+a complex, complicated, intricate, involved, difficult
+a complicated, complex, involved, intricate, difficult
+a comprehensive, full, thorough, complete, detailed
+a concerned, worried, anxious, troubled, involved
+a concise, brief, short, succinct, to the point
+a confident, sure, certain, positive, assured
+a confidential, private, secret, sensitive
+a confused, puzzled, unsure, baffled, muddled
+a considerable, substantial, significant, sizeable, large
+a consistent, steady, constant, uniform, regular
+a constant, continuous, steady, regular, unchanging
+a convenient, handy, suitable, easy, practical
+a correct, right, accurate, true, exact
+a creative, imaginative, inventive, original, artistic
+a critical, crucial, vital, essential, important
+a crucial, vital, essential, critical, key
+a curious, interested, inquisitive, intrigued
+a current, present, existing, latest, up-to-date
+a dangerous, risky, unsafe, hazardous
+a dear, beloved, expensive, costly
+a decent, reasonable, good, respectable, fair
+a deep, profound, thorough, intense
+a definite, certain, clear, firm, fixed
+a delighted, pleased, thrilled, happy, glad
+a dependable, reliable, trustworthy, steady
+a detailed, thorough, in-depth, full, comprehensive
+a different, distinct, unlike, other, varied
+a difficult, hard, tough, challenging, tricky
+a direct, straight, frank, immediate, straightforward
+a disappointed, let down, dissatisfied, saddened
+a distinct, separate, clear, different, noticeable
+a diverse, varied, mixed, different, assorted
+a due, owed, expected, payable, outstanding
+a eager, keen, enthusiastic, willing, excited
+a early, prompt, initial, first, advance
+a easy, simple, straightforward, effortless
+a effective, successful, efficient, useful, productive
+a efficient, effective, productive, well-organised, economical
+a elegant, stylish, graceful, refined
+a eligible, qualified, suitable, entitled
+a emotional, moving, touching, sensitive
+a empty, vacant, blank, bare
+a enormous, huge, immense, vast, massive
+a enough, sufficient, adequate, ample
+a enthusiastic, keen, eager, passionate, excited
+a entire, whole, complete, full, total
+a environmental, ecological, green
+a equal, same, equivalent, identical, even
+a essential, vital, necessary, crucial, key
+a ethical, moral, principled, honest, fair
+a evident, clear, obvious, apparent, plain
+a exact, precise, accurate, correct
+a excellent, outstanding, great, superb, first-rate
+a exceptional, outstanding, remarkable, extraordinary, rare
+a excited, thrilled, eager, enthusiastic
+a exciting, thrilling, stimulating, gripping
+a exclusive, sole, unique, limited, select
+a existing, current, present, available
+a expensive, costly, pricey, high-priced
+a experienced, skilled, seasoned, expert, practised
+a extensive, wide, broad, comprehensive, large
+a external, outside, outer, outward
+a extra, additional, further, more, spare
+a extraordinary, remarkable, exceptional, amazing, unusual
+a extreme, severe, intense, great, drastic
+a fair, just, reasonable, even-handed, impartial
+a false, untrue, wrong, incorrect, fake
+a familiar, known, well-known, common
+a famous, well-known, renowned, celebrated
+a fantastic, wonderful, great, marvellous, terrific
+a fast, quick, rapid, swift, speedy
+a favourable, positive, good, promising, beneficial
+a final, last, closing, ultimate, concluding
+a financial, monetary, fiscal, economic
+a fine, good, excellent, all right, acceptable
+a firm, solid, steady, strong, fixed
+a flexible, adaptable, adjustable, versatile
+a following, next, subsequent, coming
+a formal, official, proper, ceremonial
+a former, previous, earlier, past, one-time
+a fortunate, lucky, blessed
+a free, available, complimentary, at no cost, independent
+a frequent, regular, common, repeated
+a fresh, new, recent, clean, original
+a friendly, kind, warm, pleasant, welcoming
+a frustrated, annoyed, irritated, exasperated
+a full, complete, whole, packed, entire
+a fun, enjoyable, entertaining, amusing
+a fundamental, basic, essential, key, core
+a funny, amusing, humorous, comical, odd
+a further, additional, more, extra
+a future, coming, upcoming, later
+a general, overall, common, broad, usual
+a generous, kind, giving, liberal, ample
+a gentle, soft, mild, kind, tender
+a genuine, real, authentic, sincere, true
+a glad, pleased, happy, delighted
+a global, worldwide, international, universal
+a good, fine, excellent, great, pleasant, positive
+a gradual, slow, steady, step-by-step
+a grateful, thankful, appreciative, obliged
+a great, excellent, wonderful, large, superb
+a guilty, responsible, at fault, ashamed
+a happy, pleased, glad, delighted, content
+a hard, difficult, tough, firm, demanding
+a healthy, fit, well, sound, wholesome
+a heavy, weighty, substantial, intense
+a helpful, useful, valuable, supportive, beneficial
+a high, tall, elevated, great, lofty
+a honest, truthful, sincere, open, frank
+a hot, warm, boiling, spicy
+a huge, enormous, massive, vast, immense
+a ideal, perfect, best, model
+a immediate, instant, prompt, direct, urgent
+a impatient, restless, eager, irritable
+a important, significant, key, vital, major, essential
+a impossible, unachievable, unworkable, out of the question
+a impressive, striking, remarkable, outstanding
+a inadequate, insufficient, poor, lacking
+a incorrect, wrong, false, inaccurate, mistaken
+a independent, self-reliant, separate, autonomous, free
+a individual, single, separate, personal
+a informal, casual, relaxed, unofficial
+a initial, first, early, opening, original
+a innovative, original, new, creative, groundbreaking
+a intelligent, clever, bright, smart
+a intense, strong, powerful, extreme, fierce
+a interested, keen, curious, involved
+a interesting, fascinating, engaging, intriguing
+a internal, inside, inner, in-house
+a joint, shared, common, combined
+a keen, eager, enthusiastic, sharp
+a key, main, important, crucial, central
+a kind, considerate, thoughtful, caring, generous
+a large, big, sizeable, substantial, great
+a last, final, latest, closing, previous
+a late, delayed, overdue, behind schedule
+a latest, newest, most recent, current
+a legal, lawful, legitimate, permitted
+a likely, probable, expected, possible
+a limited, restricted, small, finite
+a little, small, tiny, slight, brief
+a local, nearby, regional, neighbouring
+a logical, reasonable, sensible, rational
+a long, lengthy, extended, prolonged
+a loud, noisy, booming, blaring
+a lovely, delightful, beautiful, pleasant
+a low, small, reduced, short
+a lucky, fortunate, blessed
+a main, chief, principal, key, primary, major
+a major, important, significant, key, serious
+a mandatory, compulsory, required, obligatory
+a many, numerous, several, a lot of, countless
+a massive, huge, enormous, vast
+a maximum, greatest, highest, top
+a meaningful, significant, important, worthwhile
+a minimal, slight, least, tiny, negligible
+a minor, small, slight, unimportant, lesser
+a missing, lost, absent, lacking
+a mistaken, wrong, incorrect, misguided
+a modern, current, up-to-date, contemporary, new
+a mutual, shared, common, joint
+a narrow, thin, slim, limited
+a natural, normal, organic, innate
+a necessary, needed, required, essential, vital
+a negative, unfavourable, bad, adverse
+a nervous, anxious, tense, worried, uneasy
+a new, fresh, recent, novel, latest
+a next, following, subsequent, coming
+a nice, pleasant, lovely, kind, enjoyable
+a normal, usual, ordinary, standard, typical
+a notable, noteworthy, remarkable, significant
+a numerous, many, countless, several
+a obvious, clear, evident, plain, apparent
+a odd, strange, unusual, peculiar
+a official, formal, authorised, approved
+a old, aged, former, ancient, dated
+a ongoing, continuing, current, in progress
+a open, unlocked, available, frank, exposed
+a optional, voluntary, not required, elective
+a ordinary, usual, normal, common, everyday
+a original, first, initial, new, inventive
+a outstanding, excellent, exceptional, unpaid, superb
+a overall, general, total, complete
+a particular, specific, special, certain
+a past, previous, former, earlier
+a patient, tolerant, calm, understanding
+a perfect, ideal, flawless, faultless
+a permanent, lasting, fixed, long-term
+a personal, private, individual, own
+a pleasant, nice, enjoyable, agreeable, lovely
+a pleased, happy, glad, delighted, satisfied
+a polite, courteous, well-mannered, respectful
+a poor, bad, inadequate, weak, needy
+a popular, well-liked, in demand, common
+a positive, good, favourable, constructive, certain
+a possible, potential, feasible, likely
+a potential, possible, likely, prospective
+a powerful, strong, influential, effective
+a practical, realistic, useful, sensible, hands-on
+a precise, exact, accurate, specific
+a preliminary, initial, early, provisional
+a present, current, existing, here
+a previous, earlier, former, prior, past
+a primary, main, chief, principal, key
+a prior, earlier, previous, former
+a private, personal, confidential, secluded
+a productive, efficient, effective, fruitful
+a professional, expert, skilled, businesslike
+a profitable, lucrative, rewarding, gainful
+a prompt, quick, swift, immediate, timely
+a proper, correct, right, suitable, appropriate
+a proud, honoured, pleased, gratified
+a public, open, common, civic
+a qualified, skilled, certified, trained, eligible
+a quick, fast, rapid, swift, brief
+a quiet, silent, calm, peaceful
+a random, chance, arbitrary, haphazard
+a rapid, fast, quick, swift
+a rare, uncommon, unusual, scarce
+a ready, prepared, set, willing, available
+a real, true, actual, genuine
+a realistic, practical, sensible, achievable
+a reasonable, fair, sensible, moderate, logical
+a recent, new, latest, fresh
+a regular, steady, usual, routine, frequent
+a related, connected, linked, associated
+a relevant, applicable, related, pertinent, appropriate
+a reliable, dependable, trustworthy, steady
+a reluctant, unwilling, hesitant
+a remaining, left, outstanding, other
+a remarkable, extraordinary, notable, striking
+a responsible, accountable, in charge, liable, dependable
+a rich, wealthy, well-off, abundant
+a right, correct, proper, accurate, suitable
+a risky, dangerous, unsafe, uncertain
+a rough, approximate, uneven, coarse
+a rude, impolite, disrespectful, offensive
+a sad, unhappy, upset, sorry
+a safe, secure, protected, harmless
+a same, identical, equal, matching
+a satisfactory, acceptable, adequate, good enough
+a satisfied, happy, pleased, content
+a senior, higher-ranking, chief, elder
+a sensible, reasonable, practical, wise
+a sensitive, delicate, responsive, confidential
+a separate, different, individual, distinct
+a serious, grave, important, severe, earnest
+a several, some, a few, a number of, various
+a severe, serious, harsh, extreme
+a short, brief, concise, quick
+a significant, important, considerable, notable, major
+a similar, alike, comparable, like
+a simple, easy, straightforward, plain, basic
+a sincere, honest, genuine, heartfelt
+a single, one, sole, individual
+a skilled, experienced, trained, expert, able
+a slight, small, minor, faint
+a slow, gradual, unhurried, sluggish
+a small, little, tiny, minor, compact
+a smart, clever, bright, intelligent, neat
+a smooth, even, level, seamless
+a social, community, public, sociable
+a sorry, apologetic, regretful, sad
+a special, particular, exceptional, unique
+a specific, particular, precise, exact
+a stable, steady, secure, firm
+a standard, usual, normal, regular
+a steady, constant, stable, regular
+a strange, odd, unusual, peculiar
+a strategic, planned, key, tactical
+a strict, firm, rigid, tight, stern
+a strong, powerful, sturdy, solid, robust
+a substantial, considerable, large, significant
+a successful, effective, thriving, prosperous
+a sudden, unexpected, abrupt
+a sufficient, enough, adequate, ample
+a suitable, appropriate, right, fitting, proper
+a sure, certain, confident, positive
+a surprised, astonished, amazed, taken aback
+a surprising, unexpected, astonishing, remarkable
+a sustainable, lasting, viable, green, eco-friendly
+a temporary, short-term, interim, provisional
+a terrible, awful, dreadful, horrible
+a thankful, grateful, appreciative
+a thorough, complete, careful, detailed, comprehensive
+a thoughtful, considerate, kind, caring
+a tight, close, narrow, strict
+a timely, prompt, well-timed, punctual
+a tired, exhausted, weary, worn out
+a total, complete, whole, entire, overall
+a tough, hard, difficult, strong, demanding
+a traditional, conventional, classic, customary
+a transparent, clear, open, see-through
+a true, correct, real, genuine
+a typical, usual, normal, characteristic
+a ultimate, final, eventual, greatest
+a unable, incapable, powerless
+a unclear, vague, uncertain, ambiguous
+a unexpected, surprising, unforeseen, sudden
+a unfortunate, unlucky, regrettable, sad
+a unique, one-off, special, distinctive
+a unnecessary, needless, not needed, superfluous
+a upcoming, forthcoming, coming, approaching
+a upset, unhappy, distressed, annoyed
+a urgent, pressing, critical, immediate
+a useful, helpful, handy, valuable, practical
+a usual, normal, regular, typical, customary
+a valid, sound, legitimate, legal
+a valuable, useful, precious, worthwhile
+a various, several, different, diverse
+a vast, huge, enormous, immense
+a visible, noticeable, in sight, clear
+a vital, essential, crucial, critical, key
+a warm, heated, friendly, kind
+a weak, feeble, fragile, poor
+a weird, strange, odd, bizarre
+a whole, entire, complete, full
+a wide, broad, extensive, large
+a willing, ready, prepared, happy
+a wise, sensible, prudent, sound
+a wonderful, marvellous, great, fantastic, lovely
+a worried, anxious, concerned, troubled
+a worth, deserving, equal to
+a wrong, incorrect, mistaken, false
+a yearly, annual
+a young, youthful, junior, new
+n ability, skill, talent, capability, capacity
+n absence, lack, leave, time off
+n access, entry, admission, way in
+n accident, mishap, crash, chance
+n account, report, record, profile, description
+n achievement, accomplishment, success, feat
+n action, step, measure, deed, act
+n activity, task, action, exercise, pursuit
+n advantage, benefit, plus, strength, edge
+n advice, guidance, recommendation, counsel, suggestion
+n agenda, plan, schedule, programme
+n agreement, deal, contract, understanding, consensus
+n aim, goal, objective, purpose, target
+n amount, quantity, sum, volume, total
+n analysis, study, examination, review, assessment
+n answer, reply, response, solution
+n appointment, meeting, booking, date
+n approach, method, way, strategy, technique
+n approval, permission, consent, sign-off, authorisation
+n area, region, zone, field, section
+n argument, dispute, disagreement, case, reasoning
+n arrangement, plan, agreement, layout, preparation
+n article, piece, item, story, report
+n aspect, feature, side, element, part
+n assessment, evaluation, review, appraisal, analysis
+n assignment, task, job, project
+n assistance, help, support, aid
+n attempt, try, effort, go
+n attention, notice, focus, care
+n attitude, outlook, approach, view
+n audience, viewers, readers, listeners, public
+n author, writer, creator
+n background, history, context, experience
+n balance, remainder, stability, equilibrium
+n basis, foundation, ground, base
+n beginning, start, opening, outset
+n behaviour, conduct, actions, manner
+n belief, opinion, view, conviction
+n benefit, advantage, gain, plus, value
+n board, committee, panel, council
+n boss, manager, supervisor, head, chief
+n budget, funds, allowance, financial plan
+n business, company, firm, trade, organisation
+n campaign, drive, initiative, operation
+n capacity, volume, room, ability
+n care, attention, caution, support
+n case, example, instance, situation
+n category, class, group, type
+n cause, reason, source, origin
+n challenge, difficulty, test, problem, hurdle
+n chance, opportunity, possibility, luck
+n change, alteration, modification, shift, amendment
+n choice, option, selection, decision
+n client, customer, buyer, patron
+n colleague, co-worker, associate, teammate
+n comment, remark, note, observation
+n commitment, dedication, promise, obligation
+n communication, contact, message, correspondence
+n community, group, society, neighbourhood
+n company, firm, business, organisation, corporation
+n comparison, contrast, likeness, parallel
+n competition, rivalry, contest, rivals
+n complaint, grievance, objection, criticism
+n component, part, element, piece
+n concept, idea, notion, principle
+n concern, worry, issue, interest
+n conclusion, end, finding, decision, outcome
+n condition, state, term, requirement
+n conference, meeting, convention, summit
+n confidence, trust, certainty, self-assurance
+n conflict, dispute, clash, disagreement
+n confusion, misunderstanding, uncertainty, mix-up
+n connection, link, relationship, tie
+n consequence, result, effect, outcome
+n consultant, adviser, expert, specialist
+n contact, connection, touch, communication
+n content, material, text, subject matter
+n context, background, setting, circumstances
+n contract, agreement, deal, arrangement
+n contribution, input, donation, addition
+n control, command, power, authority
+n conversation, talk, discussion, chat, dialogue
+n copy, duplicate, reproduction, version
+n cost, price, expense, charge, fee
+n country, nation, state, land
+n couple, pair, two, few
+n criteria, standards, requirements, measures
+n criticism, disapproval, critique, objection
+n crisis, emergency, disaster, trouble
+n customer, client, buyer, shopper
+n damage, harm, loss, injury
+n danger, risk, threat, hazard
+n data, information, figures, facts
+n date, day, time, appointment
+n deadline, due date, time limit, target date
+n deal, agreement, arrangement, bargain
+n debate, discussion, argument, dispute
+n decision, choice, conclusion, ruling
+n decline, drop, fall, decrease, reduction
+n decrease, reduction, drop, fall, cut
+n definition, meaning, explanation, description
+n degree, level, extent, amount
+n delay, hold-up, wait, postponement
+n demand, need, request, requirement
+n department, division, section, unit
+n description, account, explanation, portrayal
+n design, plan, layout, style, pattern
+n detail, particular, fact, point
+n development, growth, progress, expansion
+n difference, distinction, contrast, gap
+n difficulty, problem, trouble, challenge
+n direction, course, way, guidance
+n director, manager, head, chief
+n disadvantage, drawback, downside, weakness
+n discussion, talk, debate, conversation
+n document, paper, file, record
+n doubt, uncertainty, question, hesitation
+n draft, outline, version, sketch
+n duty, responsibility, task, obligation
+n effect, result, impact, influence, consequence
+n effort, work, attempt, exertion
+n element, part, component, factor
+n email, message, note
+n emergency, crisis, urgent situation
+n employee, worker, staff member, member of the team
+n end, finish, conclusion, close
+n energy, power, vigour, strength
+n engagement, involvement, participation, commitment
+n enquiry, question, query, request
+n environment, surroundings, setting, nature
+n equipment, gear, tools, kit
+n error, mistake, slip, fault, oversight
+n event, occasion, function, happening
+n evidence, proof, facts, support
+n example, instance, sample, illustration, case
+n exchange, swap, trade, conversation
+n exercise, activity, practice, training
+n existence, being, presence, life
+n expectation, hope, belief, assumption
+n expense, cost, outlay, spending
+n experience, knowledge, background, practice
+n expert, specialist, authority, professional
+n explanation, reason, clarification, account
+n extension, addition, expansion, more time
+n extent, degree, scope, range, size
+n fact, truth, detail, reality
+n factor, element, aspect, consideration
+n failure, breakdown, collapse, defeat
+n fault, error, defect, flaw, blame
+n favour, good turn, kindness, courtesy
+n feature, characteristic, quality, aspect
+n fee, charge, cost, payment, price
+n feedback, comments, response, opinion, input
+n feeling, emotion, sense, impression
+n figure, number, statistic, chart
+n file, document, folder, record
+n finding, result, discovery, conclusion
+n flaw, fault, defect, weakness
+n focus, emphasis, centre, attention
+n form, shape, type, document
+n format, layout, arrangement, style
+n foundation, basis, base, groundwork
+n framework, structure, outline, system
+n friend, companion, pal, mate
+n function, role, purpose, task
+n fund, reserve, pool, budget
+n future, time ahead, tomorrow, prospects
+n gap, space, break, difference
+n goal, aim, objective, target, ambition
+n governance, management, administration, control
+n group, team, set, collection
+n growth, increase, expansion, development
+n guidance, advice, direction, help
+n guide, manual, handbook, leader
+n guideline, rule, principle, recommendation
+n habit, custom, practice, routine
+n head, leader, chief, manager
+n help, assistance, support, aid
+n history, past, background, record
+n holiday, vacation, break, leave
+n idea, thought, concept, suggestion, notion
+n image, picture, photo, impression
+n impact, effect, influence, consequence
+n importance, significance, value, weight
+n impression, feeling, idea, sense
+n improvement, enhancement, progress, upgrade
+n incident, event, occurrence, episode
+n income, earnings, revenue, pay
+n increase, rise, growth, gain
+n indication, sign, hint, signal
+n industry, sector, trade, business
+n influence, effect, impact, power
+n information, details, facts, data
+n initiative, plan, scheme, project, drive
+n input, contribution, comments, advice
+n insight, understanding, perception, awareness
+n instruction, direction, order, guideline
+n intention, plan, aim, purpose
+n interest, concern, curiosity, attention
+n introduction, opening, presentation, start
+n investigation, enquiry, study, examination
+n investment, funding, spending, stake
+n invitation, request, call
+n issue, problem, matter, topic, question
+n item, thing, article, point
+n job, work, task, position, role
+n journey, trip, voyage, travel
+n key, answer, solution, code
+n kind, type, sort, variety
+n knowledge, understanding, information, expertise
+n label, tag, sticker, name
+n lack, shortage, absence, need
+n language, wording, speech, tongue
+n law, rule, regulation, act
+n layout, arrangement, design, format
+n leader, head, manager, chief
+n leadership, guidance, direction, management
+n lesson, class, session, teaching
+n letter, note, message, character
+n level, degree, stage, grade
+n limit, boundary, maximum, restriction
+n link, connection, relationship, tie
+n list, register, record, catalogue
+n location, place, site, position
+n loss, deficit, defeat, waste
+n lot, great deal, plenty, load
+n management, administration, control, leadership
+n manager, head, supervisor, director
+n manner, way, style, approach
+n mark, sign, spot, grade
+n market, trade, demand, marketplace
+n material, substance, content, information
+n matter, issue, subject, topic, affair
+n meaning, sense, significance, definition
+n measure, step, action, standard
+n meeting, appointment, gathering, session, discussion
+n member, participant, associate, part
+n message, note, communication, email
+n method, way, approach, technique, procedure
+n mind, brain, intellect, thoughts
+n minute, moment, instant, note
+n mission, purpose, goal, task
+n mistake, error, slip, oversight
+n model, example, version, design
+n moment, instant, minute, second
+n money, cash, funds, capital
+n mood, feeling, spirit, atmosphere
+n name, title, label
+n nature, character, kind, environment
+n need, requirement, demand, necessity
+n network, system, web, contacts
+n news, information, update, word
+n note, message, memo, comment
+n notice, announcement, warning, attention
+n number, figure, amount, total
+n objection, protest, complaint, disagreement
+n objective, goal, aim, target, purpose
+n obligation, duty, commitment, responsibility
+n offer, proposal, bid, suggestion
+n office, workplace, workspace, department
+n operation, process, activity, procedure
+n opinion, view, belief, judgement, feeling
+n opportunity, chance, opening, prospect
+n option, choice, alternative, possibility
+n order, sequence, instruction, purchase
+n organisation, company, body, structure
+n outcome, result, end, consequence
+n outline, summary, sketch, draft
+n overview, summary, outline, survey
+n owner, holder, proprietor
+n package, parcel, bundle, set
+n page, sheet, side, leaf
+n part, piece, section, portion, role
+n participant, member, attendee, contributor
+n partner, associate, colleague, ally
+n partnership, alliance, cooperation, collaboration
+n patience, tolerance, calm, understanding
+n pattern, design, model, trend
+n pay, salary, wages, earnings
+n payment, settlement, fee, sum
+n people, persons, individuals, public
+n percentage, share, proportion, part
+n performance, results, execution, show
+n period, time, stage, phase
+n permission, consent, approval, authorisation
+n person, individual, human being, somebody
+n perspective, view, viewpoint, outlook
+n phase, stage, period, step
+n picture, image, photo, drawing
+n place, spot, location, site
+n plan, scheme, strategy, proposal, programme
+n platform, system, stage, base
+n pleasure, delight, joy, enjoyment
+n point, idea, detail, purpose, spot
+n policy, rule, guideline, approach
+n position, place, job, view, post
+n possibility, chance, option, likelihood
+n potential, promise, capability, possibility
+n power, strength, control, authority
+n practice, habit, custom, training
+n preference, choice, liking, wish
+n preparation, planning, groundwork, arrangement
+n presence, attendance, existence, company
+n presentation, talk, display, demonstration
+n pressure, stress, strain, force
+n price, cost, charge, fee, rate
+n principle, rule, standard, belief
+n priority, main concern, preference, precedence
+n privacy, confidentiality, secrecy, seclusion
+n problem, issue, difficulty, trouble, challenge
+n procedure, process, method, routine
+n process, procedure, method, course
+n product, item, article, goods
+n profit, gain, return, earnings
+n programme, plan, schedule, scheme
+n progress, advance, development, headway
+n project, scheme, plan, undertaking
+n promise, pledge, commitment, word
+n proof, evidence, confirmation, verification
+n property, asset, belongings, quality
+n proposal, suggestion, offer, plan, bid
+n protection, safety, security, defence
+n provider, supplier, source
+n purchase, buy, acquisition, order
+n purpose, aim, goal, reason, intention
+n quality, standard, characteristic, excellence
+n quantity, amount, number, volume
+n query, question, enquiry
+n question, query, enquiry, issue
+n range, variety, scope, selection
+n rate, speed, price, pace
+n reaction, response, reply, feedback
+n reality, fact, truth, real life
+n reason, cause, explanation, motive
+n recommendation, suggestion, advice, proposal
+n record, document, account, register
+n reduction, cut, decrease, drop
+n reference, mention, source, note
+n region, area, district, zone
+n registration, enrolment, sign-up, booking
+n regulation, rule, law, directive
+n relation, connection, relative, link
+n relationship, connection, bond, link, partnership
+n relief, comfort, ease, help
+n reminder, prompt, nudge, memo
+n reply, answer, response
+n report, account, statement, study, document
+n reputation, name, standing, image
+n request, appeal, call, demand
+n requirement, need, condition, demand, necessity
+n research, study, investigation, analysis
+n resource, supply, asset, means
+n respect, regard, esteem, admiration
+n response, reply, answer, reaction, feedback
+n responsibility, duty, task, obligation
+n result, outcome, effect, consequence, finding
+n return, profit, comeback, yield
+n revenue, income, earnings, turnover
+n review, assessment, evaluation, check, critique
+n revision, change, amendment, update
+n reward, prize, bonus, benefit
+n right, entitlement, privilege, claim
+n risk, danger, threat, chance, hazard
+n role, part, function, position
+n room, space, place, chamber
+n rule, regulation, law, guideline
+n safety, security, protection, well-being
+n salary, pay, wages, earnings
+n sale, deal, transaction, purchase
+n sample, example, specimen, trial
+n scale, size, extent, range
+n schedule, timetable, plan, calendar
+n scheme, plan, programme, project
+n scope, range, extent, reach
+n section, part, portion, segment
+n sector, area, field, industry
+n security, safety, protection
+n selection, choice, range, pick
+n sense, feeling, meaning, awareness
+n sequence, order, series, succession
+n series, sequence, set, string
+n service, help, assistance, work
+n session, meeting, period, sitting
+n set, group, collection, batch
+n setting, place, environment, background
+n share, part, portion, stake
+n shift, change, move, turn
+n shortage, lack, scarcity, shortfall
+n sign, signal, indication, mark
+n significance, importance, meaning, weight
+n site, location, place, spot
+n situation, circumstances, position, state
+n size, extent, dimensions, scale
+n skill, ability, talent, expertise
+n society, community, public, association
+n solution, answer, fix, resolution
+n source, origin, cause, supply
+n space, room, area, gap
+n speaker, presenter, lecturer, talker
+n specialist, expert, professional, consultant
+n speech, talk, address, lecture
+n speed, pace, rate, velocity
+n staff, employees, team, workforce, personnel
+n stage, phase, step, level
+n standard, level, norm, quality, benchmark
+n start, beginning, opening, launch
+n state, condition, situation, nation
+n statement, declaration, announcement, comment
+n status, position, standing, state
+n step, measure, action, stage
+n strategy, plan, approach, policy
+n strength, power, force, asset
+n stress, pressure, strain, tension
+n structure, framework, organisation, arrangement
+n study, research, analysis, investigation
+n style, manner, design, fashion
+n subject, topic, theme, matter
+n success, achievement, triumph, victory
+n suggestion, idea, proposal, recommendation
+n summary, outline, overview, recap
+n supervisor, manager, boss, overseer
+n supplier, provider, vendor, seller
+n supply, stock, store, provision
+n support, help, assistance, backing
+n surprise, shock, wonder, bombshell
+n survey, poll, study, questionnaire
+n system, structure, method, network
+n table, chart, grid, desk
+n talent, gift, ability, skill
+n talk, chat, discussion, speech
+n target, goal, aim, objective
+n task, job, assignment, duty
+n team, group, crew, squad
+n technique, method, way, approach
+n technology, equipment, machinery, know-how
+n tendency, trend, inclination, habit
+n term, word, condition, period
+n test, trial, check, exam
+n text, wording, words, copy
+n theme, topic, subject, idea
+n theory, idea, hypothesis, belief
+n thing, item, object, matter
+n thought, idea, opinion, consideration
+n threat, danger, risk, warning
+n time, period, moment, occasion
+n timeline, schedule, timetable, time frame
+n tip, hint, suggestion, pointer
+n title, name, heading, caption
+n tool, instrument, device, aid
+n topic, subject, theme, issue
+n total, sum, whole, full amount
+n trade, business, commerce, exchange
+n tradition, custom, practice, convention
+n training, instruction, coaching, teaching
+n transaction, deal, sale, exchange
+n transition, change, shift, move
+n treatment, care, handling, therapy
+n trend, tendency, pattern, direction
+n trial, test, experiment, pilot
+n trip, journey, visit, outing
+n trouble, difficulty, problem, bother
+n trust, confidence, faith, belief
+n truth, fact, reality, honesty
+n type, kind, sort, category
+n understanding, grasp, knowledge, agreement
+n unit, part, section, piece
+n update, news, revision, latest information
+n usage, use, consumption, application
+n use, purpose, application, usage
+n user, customer, consumer, operator
+n value, worth, price, importance
+n variety, range, mix, assortment
+n version, form, edition, variant
+n view, opinion, outlook, sight
+n visit, call, trip, stay
+n visitor, guest, caller
+n vision, dream, sight, foresight
+n volume, amount, quantity, size
+n warning, alert, notice, caution
+n waste, rubbish, loss, litter
+n way, method, manner, route
+n weakness, flaw, shortcoming, drawback
+n website, site, web page
+n wish, desire, hope, request
+n word, term, expression, promise
+n work, job, task, labour
+n worker, employee, member of staff, labourer
+n workshop, seminar, class, session
+n world, earth, globe, planet
+n worry, concern, anxiety, fear
+d about, around, roughly, approximately, concerning
+d absolutely, completely, totally, definitely
+d accordingly, therefore, so, consequently
+d actually, in fact, really, in reality
+d additionally, also, moreover, in addition, furthermore
+d afterwards, later, then, subsequently
+d again, once more, another time, afresh
+d almost, nearly, practically, just about
+d already, by now, previously, before now
+d also, too, as well, in addition, besides
+d although, though, even though, while
+d always, constantly, forever, every time
+d apparently, seemingly, it seems, evidently
+d approximately, about, roughly, around, nearly
+d basically, essentially, fundamentally, in essence
+d because, since, as, given that
+d before, earlier, previously, ahead of
+d briefly, in short, quickly, shortly
+d but, however, yet, though
+d carefully, cautiously, thoroughly, attentively
+d certainly, definitely, surely, of course
+d clearly, obviously, plainly, evidently
+d closely, carefully, nearly, intently
+d completely, fully, entirely, totally
+d consequently, therefore, as a result, so
+d constantly, always, continually, all the time
+d correctly, rightly, accurately, properly
+d currently, at present, now, at the moment
+d definitely, certainly, without doubt, surely
+d despite, in spite of, regardless of, notwithstanding
+d directly, straight, immediately, at once
+d easily, simply, without difficulty, effortlessly
+d effectively, successfully, efficiently, in effect
+d entirely, completely, wholly, fully
+d especially, particularly, in particular, above all
+d essentially, basically, in essence, fundamentally
+d eventually, in the end, finally, ultimately
+d exactly, precisely, just, specifically
+d extremely, very, highly, exceptionally
+d fairly, quite, reasonably, justly
+d fast, quickly, rapidly, swiftly
+d finally, lastly, in the end, at last
+d firstly, first, to begin with, first of all
+d frequently, often, regularly, repeatedly
+d fully, completely, entirely, totally
+d furthermore, moreover, in addition, also
+d generally, usually, in general, mostly
+d gladly, happily, with pleasure, willingly
+d gradually, slowly, step by step, steadily
+d greatly, very much, considerably, highly
+d hardly, barely, scarcely, only just
+d hence, therefore, thus, so
+d highly, very, extremely, greatly
+d honestly, frankly, truthfully, sincerely
+d hopefully, with luck, I hope, all being well
+d however, but, nevertheless, yet, still
+d immediately, at once, right away, straight away, instantly
+d importantly, significantly, crucially
+d indeed, in fact, certainly, truly
+d initially, at first, to begin with, originally
+d instead, rather, alternatively, in place of that
+d just, only, simply, merely, exactly
+d largely, mainly, mostly, for the most part
+d lately, recently, of late
+d later, afterwards, subsequently, in due course
+d likely, probably, presumably
+d mainly, mostly, chiefly, primarily
+d maybe, perhaps, possibly
+d meanwhile, in the meantime, for now, at the same time
+d merely, only, just, simply
+d mostly, mainly, largely, usually
+d moreover, furthermore, in addition, besides
+d nearly, almost, practically, close to
+d never, at no time, not ever
+d nevertheless, however, even so, still, nonetheless
+d normally, usually, generally, as a rule
+d now, currently, at present, right away
+d obviously, clearly, plainly, of course
+d occasionally, sometimes, now and then, from time to time
+d often, frequently, regularly, many times
+d only, just, merely, solely
+d originally, initially, at first, in the beginning
+d otherwise, or else, if not, apart from that
+d particularly, especially, in particular, specifically
+d perfectly, completely, flawlessly, ideally
+d perhaps, maybe, possibly
+d personally, in person, for my part, individually
+d possibly, perhaps, maybe, conceivably
+d previously, before, earlier, formerly
+d primarily, mainly, chiefly, first and foremost
+d probably, likely, most likely, presumably
+d promptly, quickly, without delay, right away
+d properly, correctly, suitably, appropriately
+d quickly, fast, rapidly, swiftly, promptly
+d quite, fairly, rather, completely
+d rapidly, quickly, fast, swiftly
+d rarely, seldom, hardly ever, infrequently
+d really, truly, very, actually
+d recently, lately, not long ago, of late
+d regarding, about, concerning, with regard to, on
+d regularly, often, frequently, routinely
+d relatively, comparatively, fairly, reasonably
+d roughly, about, approximately, around
+d separately, individually, apart, one by one
+d seriously, gravely, earnestly, badly
+d several times, repeatedly, often
+d shortly, soon, before long, in a little while
+d significantly, considerably, substantially, notably
+d similarly, likewise, in the same way
+d simply, just, merely, easily
+d slightly, a little, somewhat, a bit
+d slowly, gradually, steadily, unhurriedly
+d so, therefore, thus, very
+d sometimes, occasionally, now and then, at times
+d soon, shortly, before long, in the near future
+d specifically, particularly, in particular, precisely
+d still, even now, yet, nevertheless
+d strongly, firmly, powerfully, forcefully
+d successfully, effectively, well, favourably
+d suddenly, all at once, unexpectedly, abruptly
+d surely, certainly, definitely, undoubtedly
+d therefore, so, as a result, consequently, thus
+d though, although, however, but
+d thoroughly, carefully, completely, fully
+d thus, therefore, so, in this way
+d together, jointly, collectively, side by side
+d too, also, as well, overly
+d totally, completely, entirely, fully
+d truly, really, genuinely, sincerely
+d typically, usually, normally, generally
+d ultimately, in the end, finally, eventually
+d unfortunately, sadly, regrettably, unluckily
+d until, till, up to, before
+d usually, normally, generally, as a rule
+d very, extremely, highly, really, truly
+d well, properly, thoroughly, successfully
+d while, whereas, although, as
+d within, inside, in, during
+d without, lacking, minus, free from

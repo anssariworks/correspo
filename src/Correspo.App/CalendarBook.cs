@@ -146,17 +146,24 @@ public sealed partial class CalendarBook
 
     // ---- Windows -----------------------------------------------------------------------------------------------------
 
-    public void New(FrameWindow window, DateTime start, DateTime end, bool allDay = false, string? account = null, MailAddress? with = null)
+    /// <summary>Whether a new event can have an online meeting that really opens.</summary>
+    public bool MeetsOnline(string? account = null) => Work.Provider.Info is { Live: false } || Of(account ?? Home ?? "")?.Meetings != null;
+    /// <summary>The account a new event goes to.</summary>
+    string? Home => Accounts.FirstOrDefault(a => a.Id == Desk.Windows.OfType<MainWindow>().FirstOrDefault()?.Viewed)?.Id ?? ShownAccounts.FirstOrDefault(a => Work.AccountOf(a) is { Shared: false }) ?? Accounts.FirstOrDefault(a => !a.Shared)?.Id ?? Work.Primary?.Id;
+    /// <param name="online">With an online meeting from the start.</param>
+    public void New(FrameWindow window, DateTime start, DateTime end, bool allDay = false, string? account = null, MailAddress? with = null, bool online = false)
     {
         if (Obstacle is { } why) { Desk.Say(why); return; }
-        account ??= Accounts.FirstOrDefault(a => a.Id == Desk.Windows.OfType<MainWindow>().FirstOrDefault()?.Viewed)?.Id ?? ShownAccounts.FirstOrDefault(a => Work.AccountOf(a) is { Shared: false }) ?? Accounts.FirstOrDefault(a => !a.Shared)?.Id ?? Work.Primary?.Id;
+        account ??= Home;
         if (account == null) { Desk.Say("No account is available yet."); return; }
+        if (online && !MeetsOnline(account)) { Desk.Say(MeetingWindow.NoMeetings); return; }
         var zone = CalendarTime.Iana(Zone);
-        MeetingWindow.Open(window, new CalendarEvent
+        var opened = MeetingWindow.Open(window, new CalendarEvent
         {
             Account = account, Id = "", Uid = "", Start = CalendarTime.At(start, Zone), End = CalendarTime.At(end, Zone), AllDay = allDay, TimeZone = zone,
             ShowAs = allDay ? BusyStatus.Free : BusyStatus.Busy, ReminderMinutes = allDay ? null : 15, Attendees = with == null ? [] : [new(with, false, ResponseStatus.NotResponded)]
         }, SeriesScope.WholeSeries);
+        if (online) opened.AddLink();
     }
     /// <summary>A start that is useful to type over: the next half hour today, or the start of the working day on another date.</summary>
     public (DateTime Start, DateTime End) Suggested(DateTime? day = null)

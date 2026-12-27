@@ -103,7 +103,7 @@ public static class Palette
         // A colour is found by its hue, however pale. Black on a black page or chalk on a white one has none and would be a button nobody finds, so a grey moves as far as it takes to be seen.
         bool grey = Math.Max(seed.R, Math.Max(seed.G, seed.B)) - Math.Min(seed.R, Math.Min(seed.G, seed.B)) < 14; var fill = grey ? Lift(seed, [map["Paper"], map["Bar"], map["Tabs"]], 1.35, dark) : seed;
         map["AccentFill"] = fill; map["OnAccent"] = Ratio(fill, Colors.White) >= Ratio(fill, Colors.Black) ? Colors.White : Colors.Black;
-        string[] plain = ["Swatch", "Line", "MenuLine", "Accent", "Sub", "Ink", "AccentFill", "OnAccent"];
+        string[] plain = ["Swatch", "Line", "MenuLine", "MenuEdge", "Accent", "Sub", "Ink", "AccentFill", "OnAccent"];
         Color Readable(Color start)
         {
             var c = start;
@@ -117,6 +117,8 @@ public static class Palette
         // Hover and selection are shades of the page's own grey, in Foldera's strengths. The accent never colours a ground: it marks, it fills what is the one thing to press, and it draws the line around the chosen message.
         map["Pick"] = Surface(fg, dark ? .145 : .108);
         map["Hover"] = Surface(fg, dark ? .088 : .062);
+        // An email under the pointer is gentler than the one that is open, on a light page and on a dark one.
+        map["RowHover"] = Surface(fg, dark ? .045 : .030);
         map["Field"] = Surface(fg, dark ? .070 : .048);
         // Something chosen that already lies on a shade at rest, such as a name among the recipients.
         map["Chosen"] = Surface(fg, dark ? .26 : .19);
@@ -128,8 +130,8 @@ public static class Palette
             var top = Mix(map["Tabs"], fg, (dark ? .135 : .070) + more * (dark ? 1 : .7)); for (int i = 1; i <= 100 && Ratio(top, fg) < 4.55; i++) top = Mix(top, reverse, .012);
             map["Top" + step] = top;
         }
-        // Menus, lists that drop down, tips and every other small window that opens over the page. On a dark page it is a step lighter, because nothing here casts a shadow.
-        map["Menu"] = dark ? Surface(fg, .085) : bg; map["MenuLine"] = Mix(map["Menu"], fg, dark ? .11 : .15);
+        // Menus, lists that drop down, tips and every other small window that opens over the page. Nothing here casts a shadow. They have no outline either, so on every page their own shade sets them apart.
+        map["Menu"] = Surface(fg, dark ? .094 : .072); map["MenuLine"] = Mix(map["Menu"], fg, dark ? .11 : .15); map["MenuEdge"] = map["Menu"];
         // Behind a flagged row in a list. Everything written there keeps its contrast, because it is one of the grounds that the words are fitted to.
         map["FlagTint"] = dark ? Mix(bg, Amber, .11) : Mix(bg, Sun, .62);
         var grounds = map.Where(x => !plain.Contains(x.Key)).Select(x => x.Value).ToArray();
@@ -166,8 +168,9 @@ public static class Palette
         // One that is tentative, free or not answered yet. It is faint, and still not lost on the shade of a day off.
         map["EventSoft"] = Surface(fg, dark ? .115 : .082);
         // An invitation without an answer is woven from two of these: at rest, under the pointer and chosen.
-        map["StripeA"] = Surface(fg, dark ? .15 : .115); map["StripeB"] = Surface(fg, dark ? .055 : .035);
-        map["StripeOverA"] = Surface(fg, dark ? .20 : .16); map["StripeOverB"] = Surface(fg, dark ? .10 : .07);
+        // Shaded all over like every other event, and striped on top of that.
+        map["StripeA"] = Surface(fg, dark ? .19 : .145); map["StripeB"] = Surface(fg, dark ? .115 : .082);
+        map["StripeOverA"] = Surface(fg, dark ? .24 : .185); map["StripeOverB"] = Surface(fg, dark ? .16 : .12);
         map["StripeOnA"] = Surface(fg, dark ? .34 : .26); map["StripeOnB"] = Surface(fg, dark ? .24 : .18);
         // Closing a window is the one thing that is red, in every theme.
         map["CloseRed"] = ColorOf("#E81123").Color; map["CloseRedDown"] = ColorOf("#B50D1B").Color;
@@ -199,12 +202,12 @@ public static class Palette
         app.Resources["ControlRadius"] = new CornerRadius(s.Rounded ? 10 : 5);
         app.Resources["SegmentRadius"] = new CornerRadius(s.Rounded ? 7 : 4);
         foreach (string of in new[] { "", "Over", "On" }) app.Resources["Stripes" + of] = Stripes(Of("Stripe" + of + "A"), Of("Stripe" + of + "B"));
-        // How the open email stands out: the page's own grey with a line in the accent, or filled with it.
-        OpenFilled = s.Open == OpenLook.Filled; app.Resources["OpenShade"] = app.Resources[OpenFilled ? "AccentFill" : "Hover"]; app.Resources["OpenEdge"] = OpenFilled ? Brushes.Transparent : app.Resources["AccentMark"];
+        // How the open email stands out: the page's own grey with a line in the accent, filled with the accent, or a stronger grey and nothing else.
+        OpenFilled = s.Open == OpenLook.Filled; app.Resources["OpenShade"] = app.Resources[s.Open switch { OpenLook.Filled => "AccentFill", OpenLook.Shaded => "Pick", _ => "Hover" }]; app.Resources["OpenEdge"] = s.Open == OpenLook.Outlined ? app.Resources["AccentMark"] : Brushes.Transparent;
         // The last of all, for the rows wait for it before they take the new colours.
         var last = new SolidColorBrush(Of("OpenInk")); last.Freeze(); app.Resources["OpenReady"] = last;
-        var veil = Of("PickVeil");
-        SurfaceTones.Current = new(Hex("Paper"), Hex("Ink"), Hex("Sub"), Hex("Line"), Hex("Hover"), Hex("Pick"), Hex("AccentMark"), string.Create(CultureInfo.InvariantCulture, $"rgba({veil.R},{veil.G},{veil.B},{veil.A / 255d:0.###})"));
+        string Veil(string key) { var c = Of(key); return string.Create(CultureInfo.InvariantCulture, $"rgba({c.R},{c.G},{c.B},{c.A / 255d:0.###})"); }
+        SurfaceTones.Current = new(Hex("Paper"), Hex("Ink"), Hex("Sub"), Hex("Line"), Hex("Hover"), Hex("Pick"), Hex("AccentMark"), Veil("PickVeil"), Hex("Menu"), Veil("HoverVeil"));
     }
 
     /// <summary>Slanted stripes of one width, five units each. Their edges are a little soft, so they are calm at every size. A gradient that repeats costs no picture in the graphics memory.</summary>
@@ -234,7 +237,8 @@ public static class Palette
     static readonly (string Shade, string[] Theirs)[] menus =
     [
         ("Menu", ["FlyoutBackground", "ContextMenuBackground", "MenuPopupBrush", "ComboBoxDropDownBackground", "DatePickerPopupBackground", "CalendarViewBackground", "ToolTipBackground", "ToolTipBackgroundBrush"]),
-        ("MenuLine", ["FlyoutBorderBrush", "ContextMenuBorderBrush", "MenuBorderColorDefaultBrush", "ComboBoxDropDownBorderBrush", "CalendarViewBorderBrush", "ToolTipBorderBrush", "SurfaceStrokeColorFlyoutBrush", "DividerStrokeColorDefaultBrush"]),
+        ("MenuEdge", ["FlyoutBorderBrush", "ContextMenuBorderBrush", "MenuBorderColorDefaultBrush", "ComboBoxDropDownBorderBrush", "CalendarViewBorderBrush", "ToolTipBorderBrush", "SurfaceStrokeColorFlyoutBrush"]),
+        ("MenuLine", ["DividerStrokeColorDefaultBrush"]),
         ("Ink", ["ContextMenuForeground", "MenuBarForeground", "ComboBoxDropDownForeground", "ComboBoxForeground", "ComboBoxItemForeground", "ComboBoxItemForegroundSelected", "ToolTipForeground", "ToolTipForegroundBrush", "TextFillColorPrimaryBrush"]),
         ("HoverVeil", ["MenuBarItemBackgroundSelected", "MenuBarItemBackgroundPointerOver", "MenuBarItemBackgroundMousePointer", "ComboBoxDropDownBackgroundPointerOver", "ComboBoxItemBackgroundSelected", "SubtleFillColorSecondaryBrush"]),
         ("PickVeil", ["ComboBoxDropDownBackgroundPointerPressed", "SubtleFillColorTertiaryBrush"]),
