@@ -2,11 +2,13 @@
 <h1 align="center">Correspo</h1>
 <p align="center"><strong>Stay sharp, own your mail.</strong></p>
 
-Correspo was built out of spite, by somebody who couldn't find an email. It doesn't play with you. If you're looking for something, you'll find it.
+Correspo was built out of spite. It doesn't play with you. If you're looking for something, you'll find it.
 
-It's a mail app for Windows, built for one kind of person. The workhorse. Someone who sends and receives far too much mail, all of it as important as the rest, where finding one sentence from five weeks ago is a matter of life and death. If that isn't you, Correspo will be useless. Go and find something with stickers.
+It's a mail app for Windows built for one kind of person. The workhorse. Someone who sends and receives far too much mail, all of it as important as the rest, where finding one sentence from five weeks ago is a matter of life and death. If that isn't you, Correspo will be useless. Go and find something with stickers.
 
-It puts a search bar in every pane, keeps your chains where you can see them, and digs up the attachments from the old emails underneath. It takes the chaos and puts it in order. You still have to respond.
+It puts a search bar in every pane, keeps your chains where you can see them, and digs up the attachments from the old emails underneath. It takes the chaos and puts it in order. 
+
+You still have to respond.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/correspo-dark.png">
@@ -33,7 +35,7 @@ Every subject is also a folder from the moment its first email lands. The replie
 <td width="50%" valign="top">
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/searches-dark.png"><img src="docs/images/searches-light.png" width="100%" alt="Four search fields: all mail, the subjects, the list, and the open email with 1 of 2 matches."></picture>
 <h3>A search bar in every pane</h3>
-One for all your mail. One for the subjects, one for the list, one inside the email you have open. The settings have one too, because nobody should have to read settings.
+One for all your mail. One for the subjects, one for the list, one inside the email you have open. The settings have one too, because nobody should have to read through the settings.
 </td>
 </tr>
 <tr>
@@ -76,7 +78,7 @@ Twenty backgrounds, thirteen accent colours, and a colour picker for both. Put p
 
 ## Why I built it
 
-Classic Outlook and new Outlook both make looking for an email miserable, and it gets worse when a single word is all you have. There's a word for how that feels in South Africa: *gatvol*. It means you're full, and it has nothing to do with food. Correspo was built from that.
+Classic Outlook and new Outlook both make looking for an email miserable, and it gets worse when a single word is all you have. There's a word for how that feels in South Africa: *gatvol*. It means you're full, and it has nothing to do with food. Correspo was built from that hate.
 
 <table>
 <tr><th width="50%" align="left">Other apps</th><th width="50%" align="left">Correspo</th></tr>
