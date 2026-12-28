@@ -153,7 +153,7 @@ sealed class FilePickChecks : IChecks
 
                 // In a draft
                 World.Click(owner.CommandButton(MailCommand.New)); var view = await owner.ComposerAsync(); foldera.Choice = $"\"{one}\" \"{two}\"";
-                World.Click(World.ById<System.Windows.Controls.Button>(view, "Compose.Attach")); await World.UntilAsync(() => view.Files.Items.Count == 2, "the two files on the draft", 15);
+                World.Click(World.ById<System.Windows.Controls.Button>(view, "Compose.Attach")); await World.UntilAsync(() => World.Menus().Count > 0, "the menu of Attach"); World.Click(World.Menus().Last().Items.OfType<System.Windows.Controls.MenuItem>().First(m => (string)m.Header == "Choose files…")); await World.UntilAsync(() => view.Files.Items.Count == 2, "the two files on the draft", 15);
                 suite.Equal("First figures.csv|Second \u0646\u0635.txt", string.Join("|", view.Files.Items.Select(a => a.Name).Order(StringComparer.Ordinal)), "Attach in a draft brings the files chosen in Quick Picker");
                 await World.ShotAsync(owner, Path.Combine(suite.Evidence, "chosen-with-quick-picker.png"));
             }
@@ -211,6 +211,19 @@ sealed class FilePickChecks : IChecks
             suite.Check(says.StartsWith("A name can't contain", StringComparison.Ordinal) && says.EndsWith("False False", StringComparison.Ordinal), "a name Windows can't write is explained, and neither it nor an empty one can be saved", says); suite.Check(one.Got == null && !one.Windows, "Cancel saves nothing, and no dialog comes after it");
             one = await During(() => Save("Report", "PDF (*.pdf)|*.pdf"), bar => { if (bar.Folder == null) return false; World.Click(bar.Accept); return true; }); suite.Equal(Path.Combine(inner, "Report.pdf"), one.Got ?? "nothing", "a PDF gets its extension when the name has none");
             one = await During(() => Save("a.txt"), bar => { PostMessage(foldera.Handle, 0x0010, 0, 0); return true; }); suite.Check(one.Got == null && !one.Windows, "closing the picker saves nothing either");
+
+            // The date and the sender of the email, in the name.
+            var naming = new Naming(new(2026, 3, 9), "Nora Haddad", new() { NameDate = "yyyy-MM-dd" }); var steps = new List<string>(); string pointers = ""; string? written = await Named(bar =>
+            {
+                Button date = World.ById<Button>(bar, "Folder.date"), sender = World.ById<Button>(bar, "Folder.sender"); steps.Add(AutomationProperties.GetName(date) + " / " + AutomationProperties.GetName(sender)); pointers = $"{Pointer(date)}, {Pointer(sender)}, {Pointer((UIElement)VisualTreeHelper.GetParent(date))}"; World.Click(date); steps.Add(bar.Box.Text); World.Click(sender); steps.Add(bar.Box.Text); steps.Add(AutomationProperties.GetName(date)); World.Click(date); steps.Add(bar.Box.Text); World.Click(date); World.Click(bar.Accept);
+            });
+            async Task<string?> Named(Action<FolderBar> act) => (await During(() => FilePick.Save(owner, "Save attachment", "Plan.pdf", naming: naming), bar => { if (bar.Folder == null) return false; act(bar); return true; })).Got;
+            suite.Equal("Add the date, 2026-03-09 to the name / Add the sender, Nora Haddad to the name | 2026-03-09 Plan.pdf | 2026-03-09 Plan - Nora Haddad.pdf | Take the date out of the name | Plan - Nora Haddad.pdf", string.Join(" | ", steps), "one button adds the date to the name, one the sender, and each takes its own out again"); suite.Equal("2026-03-09 Plan - Nora Haddad.pdf", Path.GetFileName(written) ?? "nothing", "the file gets that name");
+            suite.Equal("Arrow, Arrow, IBeam", pointers, "over these buttons the pointer is the ordinary one, though the field around them has the one for text");
+            // What the mouse shows: the pointer of the thing under it, or of the nearest thing around it that has one.
+            static string Pointer(DependencyObject? on) { for (; on != null; on = VisualTreeHelper.GetParent(on)) if ((on as FrameworkElement)?.Cursor is { } c) return c.ToString(); return "none"; }
+            var set = new Naming(new(2026, 3, 9), "Nora Haddad", new() { NameDate = "yyyy-MM-dd" }); await During(() => FilePick.Folder(owner, "Save all attachments", set), bar => { if (bar.Folder == null) return false; World.Click(World.ById<Button>(bar, "Folder.date")); World.Click(bar.Accept); return true; }); suite.Check(set.Dated && !set.Signed && set.Apply("Plan.pdf") == "2026-03-09 Plan.pdf", "for several files the same buttons speak for every name");
+            await During(() => Save("a.txt"), bar => { suite.Check(World.All<Button>(bar).All(b => AutomationProperties.GetAutomationId(b) != "Folder.date"), "a file that came with no email has neither"); World.Click(World.ById<Button>(bar, "Folder.Cancel")); return true; });
 
             // The kinds of file, and the end of a name.
             const string kinds = "Email message (*.eml)|*.eml|PDF (*.pdf)|*.pdf|Text only (*.txt)|*.txt"; says = "";

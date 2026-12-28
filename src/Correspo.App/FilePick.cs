@@ -27,10 +27,10 @@ internal static class FilePick
 
     /// <summary>The file to write, or null. Somebody who chooses one that is there already has agreed to replace it.</summary>
     /// <param name="filter">The kinds of file it can be, as Windows' dialogs name them. Which one was chosen shows in the end of the name.</param>
-    public static string? Save(FrameWindow owner, string title, string name, string filter = "All files|*.*")
+    public static string? Save(FrameWindow owner, string title, string name, string filter = "All files|*.*", Naming? naming = null)
     {
         var parts = filter.Split('|'); var kinds = parts.Chunk(2).Where(p => p.Length == 2 && !p[1].EndsWith(".*", StringComparison.Ordinal)).Select(p => (Name: p[0].Split(" (")[0], End: p[1].TrimStart('*'))).ToList();
-        if (Place(owner, new(title, name, kinds, "Save"), out var chosen, out bool file))
+        if (Place(owner, new(title, name, kinds, "Save", naming), out var chosen, out bool file))
         {
             if (chosen == null || !file) return chosen;
             // A file opened in the picker is one to write over. Nothing has said so yet.
@@ -41,9 +41,10 @@ internal static class FilePick
         return d.ShowDialog(owner) == true ? d.FileName : null;
     }
     /// <summary>A folder to save several files in, or null.</summary>
-    public static string? Folder(FrameWindow owner, string title)
+    /// <param name="naming">Says afterwards whether the date and the sender are to be added to the names of the files.</param>
+    public static string? Folder(FrameWindow owner, string title, Naming? naming = null)
     {
-        if (Place(owner, new(title, null, [], "Save here"), out var chosen, out bool file)) return file ? Path.GetDirectoryName(chosen) : chosen;
+        if (Place(owner, new(title, null, [], "Save here", naming), out var chosen, out bool file)) return file ? Path.GetDirectoryName(chosen) : chosen;
         var d = new Microsoft.Win32.OpenFolderDialog { Title = title }; return d.ShowDialog(owner) == true ? d.FolderName : null;
     }
     /// <summary>Asks in Quick Picker. False when it didn't come about, and Windows' own dialog has to ask.</summary>
@@ -102,6 +103,8 @@ internal sealed class QuickPick
         }
         finally { bar?.Close(); }
     }
+    /// <summary>Whether a choice would be made in Foldera right now.</summary>
+    public static bool There => Find() != null;
     /// <summary>Null when Foldera isn't open or its Quick Picker is switched off.</summary>
     internal static (uint Program, nint Main)? Find()
     {

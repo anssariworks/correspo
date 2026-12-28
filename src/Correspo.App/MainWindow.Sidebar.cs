@@ -204,7 +204,7 @@ public sealed partial class MainWindow
             int unread = (await work.Mailbox.ListAsync(new ListScope(ScopeKind.Unread, account), BoxFilter.All, work.Life)).Rows.Count(m => m.Header.Unread);
             if (work != Desk.Work || account != place.Account) return;
             draftCount.Text = n > 0 ? n.ToString("N0") : ""; unreadCount.Text = unread > 0 ? unread.ToString("N0") : "";
-            await CountAccountsAsync();
+            await CountAccountsAsync(); await BadgeAsync(account == null ? unread : null);
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or MailException) { }
     }

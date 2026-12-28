@@ -90,6 +90,7 @@ public sealed class MailReaderView : Grid, IDisposable
         Surround = shade; if (ground == (page, shade)) return;
         ground = (page, shade); if (Shown != null) Shade(false);
     }
+    static bool Dark(string colour) => colour.Length > 0 && ColorConverter.ConvertFromString(colour) is Color c && 0.299 * c.R + 0.587 * c.G + 0.114 * c.B < 128;
     static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
     bool Shaded(RenderedMessage message) => ground is { } g && g.Page != g.Shade && message.Paper.Length > 0 && ColorConverter.ConvertFromString(message.Paper) is Color own && own == g.Page;
     /// <param name="arriving">More of the message may have come since the last time.</param>
@@ -229,6 +230,27 @@ public sealed class MailReaderView : Grid, IDisposable
             const file = from[2]; from = null; correspoHand('drag/' + file);
           }, true);
           addEventListener('mouseup', () => { from = null; }, true);
+
+          // The way back to the top of a long email. It is made the first time somebody has scrolled further than a page, and stands beside the message, not in it.
+          let up = null, on = false;
+          const lift = () => {
+            const page = document.scrollingElement; if (!page) return;
+            const far = page.scrollTop > Math.max(240, visualViewport.height * .6); if (far === on) return;
+            on = far; up ??= make(); up.classList.toggle('on', on); up.tabIndex = on ? 0 : -1;
+          };
+          const make = () => {
+            const host = document.createElement('correspo-up'), root = host.attachShadow({ mode: 'closed' }), look = new CSSStyleSheet(), b = document.createElement('button');
+            look.replaceSync(`:host{all:initial!important}button{all:unset;position:fixed;right:18px;bottom:18px;z-index:2147483647;width:40px;height:40px;border-radius:10px;display:grid;place-items:center;cursor:default;opacity:0;visibility:hidden;transition:opacity .12s,visibility .12s;background:var(--correspo-up,#E4E4E4);color:var(--correspo-up-ink,#1B1B1B)}
+              button.on{opacity:1;visibility:visible}button:hover{background:var(--correspo-up-hover,#D8D8D8)}button:active{background:var(--correspo-up-press,#CCC)}button:focus-visible{outline:2px solid currentColor;outline-offset:-4px}@media print{button{display:none}}@media (prefers-reduced-motion:reduce){button{transition:none}}`);
+            root.adoptedStyleSheets = [look]; b.type = 'button'; b.title = 'Back to the top  Ctrl+Home'; b.setAttribute('aria-label', 'Back to the top');
+            const s = 'http://www.w3.org/2000/svg', svg = document.createElementNS(s, 'svg'), line = document.createElementNS(s, 'path');
+            for (const [k, v] of [['width', 18], ['height', 18], ['viewBox', '0 0 18 18'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', 1.5], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', true]]) svg.setAttribute(k, v);
+            line.setAttribute('d', 'M9 15V3.5M3.75 8.5L9 3.25L14.25 8.5'); svg.append(line); b.append(svg); root.append(b);
+            b.addEventListener('mousedown', e => e.preventDefault());
+            b.addEventListener('click', () => { scrollTo({ top: 0, behavior: 'instant' }); if (document.activeElement === host) b.blur(); });
+            document.documentElement.append(host); return b;
+          };
+          addEventListener('scroll', lift, { passive: true });
         })()
         """;
     void Handed(string json)
@@ -283,7 +305,9 @@ public sealed class MailReaderView : Grid, IDisposable
             if (turn.Files.Any(f => f.Count > 0)) html = WithFiles(turn, html).Replace("</head>", FileLook + "</head>", StringComparison.Ordinal);
             // The page has its shade from the first frame on. Its text ends where it would without the scroll bar that stands beside it.
             string shade = turn.Message is { } shown && Shaded(shown) ? $"html,body{{background-color:{Hex(ground!.Value.Shade)}}}" : "";
-            html = html.Replace("</head>", string.Create(CultureInfo.InvariantCulture, $"<style>{Pane.Bars}@media screen{{body{{margin-right:{Math.Max(0, RenderedMessage.Side - Edge.Width / pane.Zoom):0.##}px}}}}{shade}</style></head>"), StringComparison.Ordinal);
+            // The arrow back to the top has the application's colours, unless the email keeps light paper in a dark theme.
+            string up = SurfaceTones.Current is var t && turn.Message is { } lit && Dark(lit.Paper) == Dark(t.Surface) ? $":root{{--correspo-up:{t.Menu};--correspo-up-ink:{t.Ink};--correspo-up-hover:{t.Pick};--correspo-up-press:color-mix(in srgb,{t.Pick} 90%,{t.Ink})}}" : "";
+            html = html.Replace("</head>", string.Create(CultureInfo.InvariantCulture, $"<style>{up}{Pane.Bars}@media screen{{body{{margin-right:{Math.Max(0, RenderedMessage.Side - Edge.Width / pane.Zoom):0.##}px}}}}{shade}</style></head>"), StringComparison.Ordinal);
             e.Response = pane.Answer(200, Encoding.UTF8.GetBytes(html), string.Join('\n', "Content-Type: text/html; charset=utf-8",
                 "Content-Security-Policy: " + string.Format(CultureInfo.InvariantCulture, Policy, turn.Parts), "Connection-Allowlist: (response-origin)",
                 "Referrer-Policy: no-referrer", "X-DNS-Prefetch-Control: off", "X-Content-Type-Options: nosniff", "Cache-Control: no-store"));

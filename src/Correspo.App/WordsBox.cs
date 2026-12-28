@@ -88,7 +88,7 @@ sealed class WordsBox : Border
         var name = LabelText("", "Ink", Type.Secondary); name.Bidi(word); name.MaxWidth = 280;
         var x = Btn("Remove " + word, Symbol(Icons.Close, "Sub", 9), () => Remove(word, false)).Id("Word.Remove"); x.Padding = new(6, 5, 6, 5); x.Margin = new(4, 0, -5, 0); x.Focusable = false;
         var face = new DockPanel(); face.DockIn(x, Dock.Right); face.DockIn(name);
-        var chip = Btn(word, face, () => { }).Id("Word"); chip.Tint("Field"); chip.Padding = new(9, 1, 6, 1); chip.Margin = new(0, 2, 5, 2); chip.MinHeight = 26; chip.Cursor = Cursors.Arrow; chip.IsTabStop = false;
+        var chip = Btn(word, face, () => { }).Id("Word"); chip.Tint("Field"); chip.Padding = new(9, 1, 6, 1); chip.Margin = new(0, 2, 5, 2); chip.MinHeight = 26; chip.IsTabStop = false;
         chip.MouseDoubleClick += (_, e) => { e.Handled = true; Remove(word, true); };
         chip.PreviewKeyDown += (_, e) =>
         {

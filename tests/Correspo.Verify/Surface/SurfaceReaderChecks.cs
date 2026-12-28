@@ -211,6 +211,13 @@ public sealed class SurfaceReaderChecks : IChecks
         suite.Check(Math.Abs(await view.ScrollOffsetAsync() - there) <= 1.5, "Moving that bar scrolls the page", $"{await view.ScrollOffsetAsync()}");
         suite.Equal("none 0", await stage.JsAsync<string>("getComputedStyle(document.documentElement).overscrollBehaviorY+' '+(innerWidth-document.documentElement.clientWidth)"), "The page has no upright bar of its own and doesn't bounce at its ends");
 
+        // The arrow that leads back to the top. It stands in the page, because nothing can be laid over a page, but not in the message.
+        const string under = "(() => { const e = document.elementFromPoint(innerWidth - 38, innerHeight - 38); return e?.localName === 'correspo-up' })()"; async Task<bool> Arrow(bool there) { for (int i = 0; i < 50; i++) { if (await stage.JsAsync<bool>(under) == there) return true; await Task.Delay(20); } return false; }
+        await view.ShowAsync(Message("short way", body), none, default); suite.Check(await Arrow(false) && await stage.JsAsync<bool>("document.querySelector('correspo-up') === null"), "A message at its top has no arrow, and none was made");
+        await view.ScrollToAsync(80); suite.Check(await Arrow(false), "nor a little further down"); await view.ScrollToAsync(1600); suite.Check(await Arrow(true), "Further down an arrow stands at the bottom right"); await Task.Delay(180);
+        suite.Check(!(await view.VisibleTextAsync()).Contains("top", StringComparison.OrdinalIgnoreCase) && await stage.JsAsync<bool>("document.querySelector('correspo-up').shadowRoot === null && !document.body.contains(document.querySelector('correspo-up'))"), "It is no part of the message, and a message can't reach into it");
+        await stage.ClickAsync(await stage.JsAsync<double>("innerWidth - 38"), await stage.JsAsync<double>("innerHeight - 38")); suite.Check(await Arrow(false) && await view.ScrollOffsetAsync() == 0, "A click on it goes to the top at once, and it is gone");
+
         await view.ShowAsync(Message("pictures", $"<p>Top</p><img src=\"{RenderedMessage.PartPrefix}tall\"><p>End</p>"),
             async (_, cancel) => { await Task.Delay(250, cancel); return (SurfaceStage.Png(20, 3000, Colors.Teal), "image/png"); }, default);
         await view.ScrollToAsync(1500);

@@ -250,7 +250,7 @@ sealed class SignaturePage : DockPanel, IPreferencePage, IDisposable
         await desk.Guard(async () =>
         {
             var drafts = desk.Work.Drafts;
-            await editor.LoadAsync(new EditorDocument(next.Html, Direction.IsRightToLeft(desk.Work.Formats.PlainText(next.Html)), window.Draft.Font + ", Calibri, Segoe UI", window.Draft.FontSize, Paper, "#1B1B1B"),
+            await editor.LoadAsync(new EditorDocument(next.Html, Direction.IsRightToLeft(desk.Work.Formats.PlainText(next.Html)), WritingFonts.With(window.Draft.Font), window.Draft.FontSize, Paper, "#1B1B1B"),
                 async (cid, cancel) => pictures.TryGetValue(cid, out var p) ? (await drafts.ReadAsync(p, cancel), p.ContentType) : null);
             if (mine == turn) current = next;
         }, "Could not open the signature.");
@@ -274,7 +274,7 @@ sealed class SignaturePage : DockPanel, IPreferencePage, IDisposable
         Shape();
         string domain = made.People.FirstOrDefault() ?? "company.example";
         var text = made.Fill(own ?? new("Sara Example", "Senior Consultant", "+971 50 000 0000", "sara@" + domain));
-        await desk.Guard(() => editor.LoadAsync(new EditorDocument(desk.Work.Formats.Sanitise(text.Html), false, window.Draft.Font + ", Calibri, Segoe UI", window.Draft.FontSize, Paper, "#1B1B1B", ReadOnly: true), (_, _) => Task.FromResult<(byte[], string)?>(null)), "Could not show the signature.");
+        await desk.Guard(() => editor.LoadAsync(new EditorDocument(desk.Work.Formats.Sanitise(text.Html), false, WritingFonts.With(window.Draft.Font), window.Draft.FontSize, Paper, "#1B1B1B", ReadOnly: true), (_, _) => Task.FromResult<(byte[], string)?>(null)), "Could not show the signature.");
     }
 
     // ---- Saving ------------------------------------------------------------------------------------------------------
@@ -446,9 +446,9 @@ sealed class SignaturePage : DockPanel, IPreferencePage, IDisposable
         void Format(string hint, string glyph, EditorCommand command, string toggle) => toggles[toggle] = Put(hint, glyph, () => _ = ExecAsync(command), command.ToString());
         foreach (var box in new[] { font, size }) { box.IsEditable = true; box.SetResourceReference(HeightProperty, "IconButtonSize"); box.VerticalAlignment = VerticalAlignment.Center; box.Margin = new(0, 0, Space.X2, 0); }
         font.Margin = new(Space.X2, 0, Space.X2, 0); font.Named("Font").Id("Signature.Font"); size.Named("Font size").Id("Signature.Size");
-        foreach (var f in new[] { "Aptos", "Arial", "Calibri", "Cambria", "Georgia", "Segoe UI", "Tahoma", "Times New Roman", "Verdana", "Sakkal Majalla", "Dubai" }) font.Items.Add(f);
+        foreach (var f in WritingFonts.Offered) font.Items.Add(f);
         foreach (var s in new[] { "8", "9", "10", "11", "12", "14", "16", "18", "20", "24" }) size.Items.Add(s);
-        void SetFont() { if (font.Text.Trim() is { Length: > 0 } f) _ = ExecAsync(EditorCommand.Font, f); }
+        void SetFont() { if (font.Text.Trim() is { Length: > 0 } f) _ = ExecAsync(EditorCommand.Font, WritingFonts.With(f)); }
         void SetSize() { if (double.TryParse(size.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out var v) && v is >= 1 and <= 400) _ = ExecAsync(EditorCommand.Size, v.ToString(CultureInfo.InvariantCulture)); }
         // While the list is open, arrow keys only preview. The choice counts when it closes.
         font.DropDownClosed += (_, _) => { if (font.SelectedItem is string f) { font.Text = f; SetFont(); } }; size.DropDownClosed += (_, _) => { if (size.SelectedItem is string s) { size.Text = s; SetSize(); } };

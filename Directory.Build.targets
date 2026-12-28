@@ -1,0 +1,8 @@
+<Project>
+  <!-- The PDF library brings charts, bar codes, samples and a font. Correspo uses none of them, so they stay out of the program's folder and its list of files. -->
+  <Target Name="LeavePdfExtras" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <RuntimeCopyLocalItems Remove="@(RuntimeCopyLocalItems)" Condition="'%(Filename)' == 'PdfSharp.BarCodes' Or '%(Filename)' == 'PdfSharp.Charting' Or '%(Filename)' == 'PdfSharp.Quality' Or '%(Filename)' == 'PdfSharp.Snippets' Or '%(Filename)' == 'PdfSharp.WPFonts'" />
+    </ItemGroup>
+  </Target>
+</Project>

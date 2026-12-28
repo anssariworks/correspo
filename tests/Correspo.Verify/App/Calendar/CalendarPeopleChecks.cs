@@ -54,7 +54,9 @@ sealed class CalendarPeopleChecks : IChecks
         var all = view.Pane.Shown; var greys = new[] { "EventSoft", "Pick", "Chosen" };
         suite.Check(all.All(b => greys.Append("Stripes").Contains(b.Ground)) && greys.All(g => Palette.Of(g) is var c && Math.Max(c.R, Math.Max(c.G, c.B)) - Math.Min(c.R, Math.Min(c.G, c.B)) <= 10), "events are neutral grey");
         suite.Check(all.All(b => World.All<Border>(b).All(x => x.BorderThickness == default || x.BorderBrush is null || (x.BorderBrush as SolidColorBrush)?.Color.A == 0)), "and have no outline");
-        view.Go(book.Today.AddDays(5)); await CalendarKit.LoadedAsync(view);
+        // On which day the open invitation lies depends on the weekday the checks run on, so the calendar is asked for it.
+        var ahead = (await book.LoadAsync(book.Today, book.Today.AddDays(28), book.ShownAccounts, default)).Items.First(i => i.Event.MyResponse == ResponseStatus.NotResponded && !i.Event.Cancelled && book.PersonOf(i.Event) == null);
+        view.Go(ahead.Start.Date); await CalendarKit.LoadedAsync(view);
         var open = view.Pane.Shown.FirstOrDefault(b => b.Item.Event.MyResponse == ResponseStatus.NotResponded && !b.Item.Event.Cancelled); suite.Check(open?.Ground == "Stripes" && !World.All<TextBlock>(open).Any(t => t.Text == "\uE897") && World.All<Border>(open).First().Background is LinearGradientBrush { SpreadMethod: GradientSpreadMethod.Repeat } woven && woven.GradientStops.All(s => Palette.Ratio(s.Color, Palette.Of("Ink")) >= 4.5), "an invitation without an answer is woven from stripes, without a sign that takes room, and its words can be read", open?.TitleText ?? "none on show");
         suite.Check(view.Pane.Shown.Where(b => b.Item.Event.MyResponse != ResponseStatus.NotResponded).All(b => b.Ground != "Stripes"), "and nothing else has them"); await Writing.BothAsync(suite, w, w.Main, "invite-stripes");
         // The agenda begins with the day the calendar is on, so that is the day of the invitation, whatever weekday it is today.

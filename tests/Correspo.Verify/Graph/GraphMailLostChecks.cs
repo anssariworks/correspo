@@ -69,10 +69,11 @@ public abstract class GraphMailLost
         return wrong.Count == 0 ? null : string.Join(", ", wrong);
     }
 
+    const double Patience = 360;
     protected static async Task SweepAsync(Suite suite, bool large)
     {
         var results = new System.Collections.Concurrent.ConcurrentBag<(string Mishap, string Manner, int Step, string? Wrong)>();
-        var folder = suite.Folder(large ? "large" : "small");
+        var folder = suite.Folder(large ? "large" : "small"); List<(TimeSpan Clock, TimeSpan Real, string What)> spent = [];
         var runs = from m in mishaps from way in manners.Take(large ? 1 : 3) from step in Enumerable.Range(1, large ? 12 : 6) select (m, way, step);
         await Parallel.ForEachAsync(runs, new ParallelOptions { MaxDegreeOfParallelism = 48 }, async (run, _) =>
         {
@@ -80,9 +81,10 @@ public abstract class GraphMailLost
             run.way.Set(desk.World.Graph);
             int seen = 0;
             desk.World.Graph.Trouble = a => Counts(a) && ++seen == run.step ? run.m.Mishap : null;
-            var id = await desk.SendAsync(large);
+            var id = await desk.SendAsync(large); var began = desk.World.Clock.GetUtcNow(); var real = System.Diagnostics.Stopwatch.StartNew();
             string? wrong;
-            try { await desk.World.Until(() => desk.Last?.State is DraftState.Sent or DraftState.Failed, "sent"); wrong = await VerdictAsync(desk, id); }
+            // The clock of the checks also runs while this PC is busy with real work, so on a full PC one case used 42 minutes of it. Only one that never ends reaches this limit.
+            try { await desk.World.Until(() => desk.Last?.State is DraftState.Sent or DraftState.Failed, "sent", Patience); lock (spent) spent.Add((desk.World.Clock.GetUtcNow() - began, real.Elapsed, $"{run.m.Name}, {run.way.Name}, step {run.step}")); wrong = await VerdictAsync(desk, id); }
             catch (TimeoutException) { wrong = "it never came to an end: " + desk.Last?.Message; }
             results.Add((run.m.Name, run.way.Name, run.step, wrong));
         });
@@ -91,6 +93,7 @@ public abstract class GraphMailLost
             var wrong = results.Where(r => r.Mishap == m.Name && r.Wrong != null).OrderBy(r => r.Step).ToArray();
             suite.Check(wrong.Length == 0, $"{(large ? "A large message" : "A message")}, {m.Name} at any step: exactly one arrives, and nothing is left", string.Join(" | ", wrong.Take(5).Select(w => $"step {w.Step}, {w.Manner}: {w.Wrong}")));
         }
+        suite.Metric(large ? "longest until a large message was settled" : "longest until a message was settled", string.Join("; ", spent.OrderByDescending(s => s.Clock).Take(3).Select(s => $"{s.Clock.TotalMinutes:N1} minutes on the clock of the checks, {s.Real.TotalSeconds:N1} s in truth ({s.What})")));
         suite.Metric(large ? "large messages sent through trouble" : "messages sent through trouble", results.Count.ToString());
     }
 
@@ -112,7 +115,7 @@ public abstract class GraphMailLost
             desk.World.Graph.Trouble = a => null;
             await desk.RestartAsync();
             string? wrong;
-            try { await desk.World.Until(() => desk.Last?.State is DraftState.Sent or DraftState.Failed || seen < run.step, "sent"); wrong = await VerdictAsync(desk, id); }
+            try { await desk.World.Until(() => desk.Last?.State is DraftState.Sent or DraftState.Failed || seen < run.step, "sent", Patience); wrong = await VerdictAsync(desk, id); }
             catch (TimeoutException) { wrong = "it never came to an end: " + desk.Last?.Message; }
             if (wrong != null) results.Add($"{run.loss} at step {run.step}, {run.way.Name}, {run.minutes} minutes: {wrong}");
         });

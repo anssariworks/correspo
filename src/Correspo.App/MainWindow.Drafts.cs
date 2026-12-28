@@ -25,6 +25,8 @@ public sealed partial class MainWindow
         var close = TabClose("Close. The draft is kept", () => _ = CloseDraftAsync(d));
         close.Click += (_, e) => e.Handled = true; ((StackPanel)b.Content).Children.Add(close);
         b.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle) { e.Handled = true; _ = CloseDraftAsync(d); } };
+        // The keyboard stays where it is until something was let go.
+        rests.On(b, () => ShowDraft(d.Id, false), ComposeView.Takes, carried => { ShowDraft(d.Id, true); d.View?.Take(carried); });
         d = new(id, b) { Title = subject }; drafts.Add(d); tabs.Children.Add(b); RememberDrafts(); Mark();
         return d;
     }
@@ -333,6 +335,7 @@ public sealed partial class MainWindow
             case (Key.D1, ctrl): Do(() => ShowCalendar(false)); return true;
             case (Key.D2, ctrl): Do(() => ShowCalendar(true)); return true;
             case (Key.D3, ctrl): Do(() => Tools.People(this)); return true;
+            case (Key.W, ctrl): Do(CloseFront); return true;
             case (Key.OemComma, ctrl): Do(() => Preferences.Open(this)); return true;
         }
         if (from is PressFrom.Editor || calendarFrame.IsVisible) return false;
@@ -352,6 +355,11 @@ public sealed partial class MainWindow
         var rowsNow = from == PressFrom.Reader && Front.Row is { } open ? [open] : list.IsKeyboardFocusWithin && list.SelectedItems.Count > 0 ? Selection : Chosen;
         Run(() => Commands.RunAsync(this, command, rowsNow));
         return true;
+    }
+    /// <summary>Closes the tab on screen: the calendar, a draft, which is kept, or an email. The Mail tab stays, since it is Correspo itself.</summary>
+    void CloseFront()
+    {
+        if (calendarFrame.IsVisible) ShowCalendar(false); else if (news != null) CloseNews(); else if (active is { } draft) _ = CloseDraftAsync(draft); else if (aside is { } mail) CloseTab(mail);
     }
     /// <summary>Space pages through the open email, then moves to the next one, as in Outlook.</summary>
     async Task PageAsync(bool up)

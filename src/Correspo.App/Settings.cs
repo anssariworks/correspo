@@ -69,8 +69,12 @@ public sealed class Settings
     public bool AutoPictures { get; set; } = true;
     /// <summary>Senders whose remote pictures the user chose to load while AutoPictures is off.</summary>
     public List<string> TrustedImages { get; set; } = [];
+    /// <summary>Says when a known name, or nearly a known domain, comes with an address that is new.</summary>
+    public bool WatchSenders { get; set; } = true;
+    /// <summary>Addresses the user has said are fine.</summary>
+    public List<string> KnownSenders { get; set; } = [];
 
-    public string Font { get; set; } = "Aptos";
+    public string Font { get; set; } = WritingFonts.Usual;
     public double FontSize { get; set; } = 12;
     /// <summary>Enter leaves a little space instead of going to the very next line.</summary>
     public bool ParagraphGap { get; set; }
@@ -100,9 +104,36 @@ public sealed class Settings
     public bool DraftsOnline { get; set; } = true;
     public bool ConfirmPermanentDelete { get; set; } = true;
     public bool Notifications { get; set; } = true;
+    public NoticeFrom NoticeFrom { get; set; }
+    /// <summary>Accounts whose new mail is never announced.</summary>
+    public List<string> QuietAccounts { get; set; } = [];
+    /// <summary>Whether a notice shows how the text begins.</summary>
+    public bool NoticeText { get; set; } = true;
+    public bool NoticeSound { get; set; }
+    /// <summary>The number of unread emails on the taskbar button.</summary>
+    public bool TaskbarCount { get; set; } = true;
+    public bool QuietHours { get; set; }
+    /// <summary>As "18:00".</summary>
+    public string QuietFrom { get; set; } = "18:00";
+    public string QuietTo { get; set; } = "08:00";
+    public List<DayOfWeek> QuietDays { get; set; } = [];
+    public bool QuietMeetings { get; set; }
+    public DateTimeOffset? PausedUntil { get; set; }
+    /// <summary>Keeps settings, signatures and the list of accounts in one file in the user's documents.</summary>
+    public bool KeepSettings { get; set; } = true;
+    /// <summary>Marks that file as written by this Correspo.</summary>
+    public string? FileId { get; set; }
+    /// <summary>The version whose news the user has seen.</summary>
+    public string? Told { get; set; }
+    /// <summary>How the date of an email is written in the name of a file: a pattern of y, M and d.</summary>
+    public string NameDate { get; set; } = Naming.Usual;
+    public bool NameDateLast { get; set; }
+    public NameGap NameGap { get; set; }
     /// <summary>Megabytes that copies of mail may take on this PC, and the days after which they are cleared all the same. 0 days: only when the room is full.</summary>
     public int CopiesRoom { get; set; } = Copies.Usual;
     public int CopiesDays { get; set; }
+    /// <summary>Remembers which email a saved file came with, and offers "Show its email" in the menu of files. Off until the person wants it.</summary>
+    public bool FindEmails { get; set; }
     /// <summary>An installed Correspo looks for a newer version by itself.</summary>
     public bool AutoUpdates { get; set; } = true;
 
@@ -124,9 +155,15 @@ public sealed class Settings
         {
             // Keep the unreadable file beside the new one instead of silently losing the choices in it.
             try { File.Copy(file, file + ".unreadable", true); } catch (IOException) { }
-            // Somebody whose choices were lost still knows Correspo.
-            return new() { Welcomed = true };
+            // Somebody whose choices were lost still knows Correspo, and nothing about it is new.
+            return new() { Welcomed = true, Told = News.Current.ToString() };
         }
+        return Tidy(s);
+    }
+    /// <summary>The same from a text, such as the one in a settings file. Null when it can't be read.</summary>
+    public static Settings? Of(string text) { try { return JsonSerializer.Deserialize<Settings>(text, json) is { } s ? Tidy(s) : null; } catch (Exception ex) when (ex is JsonException or NotSupportedException) { return null; } }
+    static Settings Tidy(Settings s)
+    {
         // 0.1.0 stored dark messages as off only because that was its default, never as a choice anyone made.
         if (s.Version < 2) s.DarkMessages = true;
         s.Version = Current;
@@ -140,7 +177,7 @@ public sealed class Settings
         s.MarkReadSeconds = Math.Clamp(s.MarkReadSeconds, 0, 120);
         if (!Copies.Rooms.Contains(s.CopiesRoom)) s.CopiesRoom = Copies.Usual; if (!Copies.Ages.Contains(s.CopiesDays)) s.CopiesDays = 0;
         s.W = Math.Clamp(Finite(s.W, 1480), 720, 10000); s.H = Math.Clamp(Finite(s.H, 900), 460, 10000);
-        s.Places ??= []; s.OpenDrafts ??= []; s.Favourites ??= []; s.TrustedImages ??= []; s.TrustedImages.RemoveAll(string.IsNullOrWhiteSpace); s.Signatures ??= [];
+        s.Places ??= []; s.OpenDrafts ??= []; s.Favourites ??= []; s.TrustedImages ??= []; s.TrustedImages.RemoveAll(string.IsNullOrWhiteSpace); s.Signatures ??= []; s.KnownSenders ??= []; s.QuietAccounts ??= []; s.QuietDays ??= []; s.QuietFrom ??= "18:00"; s.QuietTo ??= "08:00"; if (!Naming.Fits(s.NameDate)) s.NameDate = Naming.Usual;
         foreach (var bad in s.Signatures.Where(p => p.Value == null).Select(p => p.Key).ToArray()) s.Signatures.Remove(bad);
         foreach (var bad in s.Places.Where(p => p.Value?.Scope == null).Select(p => p.Key).ToArray()) s.Places.Remove(bad);
         return s;
@@ -166,7 +203,7 @@ public sealed class Settings
     /// <summary>Everything that was kept about one account.</summary>
     public void ForgetAccount(string id)
     {
-        Forget(Workspace.KindOf(id)); AccountNames.Remove(id); Signatures.Remove(Workspace.Together + "|" + id);
+        Forget(Workspace.KindOf(id)); AccountNames.Remove(id); QuietAccounts.Remove(id); Signatures.Remove(Workspace.Together + "|" + id);
         if (Favourites.TryGetValue(Workspace.Together, out var pins)) pins.RemoveAll(p => p.StartsWith(id + "|", StringComparison.Ordinal));
         if (Places.TryGetValue(Workspace.Together, out var place) && (place.Account == id || place.Scope.Account == id)) Places.Remove(Workspace.Together);
     }

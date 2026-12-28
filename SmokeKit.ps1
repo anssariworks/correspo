@@ -27,9 +27,11 @@ function Start-Correspo([string]$Folder,[string]$Profile,[switch]$Welcome){
     # The program's windows are asked for by process, not by "main window": off-screen, Windows adds an input indicator of its own
     # to every program, and that would be taken for the main window.
     $mine=New-Object Windows.Automation.PropertyCondition($A::ProcessIdProperty,$p.Id)
-    $w=Wait-For { $p.Refresh(); if($p.HasExited){ return $null }; foreach($now in $A::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$mine)){ if($now.Current.ClassName -like 'UAC*'){ continue }; foreach($sign in 'Reader.ReplyAll','Compose.Subject'){ $s=Get-ById $now $sign; if($s -and !$s.Current.IsOffscreen){ return $now } }; if(Get-ById $now 'Welcome.Skip'){ return $now } } } 'the first window' 40
+    $w=Wait-For { $p.Refresh(); if($p.HasExited){ return $null }; foreach($now in $A::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$mine)){ if($now.Current.ClassName -like 'UAC*'){ continue }; foreach($sign in 'Reader.ReplyAll','Compose.Subject','News.Delete'){ $s=Get-ById $now $sign; if($s -and !$s.Current.IsOffscreen){ return $now } }; if(Get-ById $now 'Welcome.Skip'){ return $now } } } 'the first window' 40
     $took=$clock.ElapsedMilliseconds; if(!$Welcome -and (Get-ById $w 'Welcome.Skip')){ $took=Open-Practice $w }
-    [pscustomobject]@{Process=$p;Window=$w;Milliseconds=$took}
+    # After an update an email with the news lies over the mailbox. It is looked at and deleted, as a person would.
+    $news=Get-ById $w 'News.Delete'; if($news){ Invoke-Element $news; [void](Wait-For { $s=Get-ById $w 'Reader.ReplyAll'; if($s -and !$s.Current.IsOffscreen){ $s } } 'the mailbox behind the news' 20) }
+    [pscustomobject]@{Process=$p;Window=$w;Milliseconds=$took;News=[bool]$news}
 }
 function Stop-Correspo($App){ $App.Window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close(); $App.Process.WaitForExit(20000) }
 function Get-Rows($Window){ $Window.FindAll($Under,(New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::ListItem))) | ForEach-Object { $_.Current.Name } }

@@ -150,12 +150,24 @@ public sealed class SurfaceWritingChecks : IChecks
         var menu = await On("#editor > div"); suite.Check(menu.Word.Length > 3 && !menu.Selected && menu.Number == 0, "The menu knows the word under the pointer", menu.ToString());
         var spot = await stage.JsAsync<double[]>("(() => { const r = document.querySelector('#editor > div').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom] })()");
         suite.Check(menu.At.X >= spot[0] - 1 && menu.At.X <= spot[2] + 1 && menu.At.Y >= spot[1] - 1 && menu.At.Y <= spot[3] + 1, "and where it was asked for", $"{menu.At} in {string.Join(", ", spot)}");
-        menu.Closed(); string word = menu.Word; await view.SwapWordAsync("Thing"); suite.Check((await Text()).Contains("Thing") && !(await Text()).Contains(word), "Another word takes its place", await Text()); await stage.PressAsync("Ctrl+Z"); suite.Check((await Text()).Contains(word), "and one undo gives it back");
-        menu = await On("li"); suite.Equal("1 False", $"{menu.Number} {menu.ListAbove}", "In a list it knows the number"); menu.Closed();
-        help = new(false, false, true, false); await Load("<div style=\"display: inline-block\"><br></div>"); await stage.TypeAsync("informations "); menu = await On("#editor > div"); suite.Equal("informations information", menu.Slip + " " + menu.Put, "On a marked word it knows the proposal"); menu.Closed();
+        string word = menu.Word; await view.SwapWordAsync("Thing"); suite.Check((await Text()).Contains("Thing") && !(await Text()).Contains(word), "Another word takes its place", await Text()); await stage.PressAsync("Ctrl+Z"); suite.Check((await Text()).Contains(word), "and one undo gives it back");
+        menu = await On("li"); suite.Equal("1 False", $"{menu.Number} {menu.ListAbove}", "In a list it knows the number");
+        help = new(false, false, true, false); await Load("<div style=\"display: inline-block\"><br></div>"); await stage.TypeAsync("informations "); menu = await On("#editor > div"); suite.Equal("informations information", menu.Slip + " " + menu.Put, "On a marked word it knows the proposal");
         help = new(false, false, true, false); await Load("<div style=\"display: inline-block\"><br></div>"); await stage.TypeAsync("mistaek "); await Task.Delay(1500);
-        menu = await On("#editor > div"); if (menu.Spelling.Count == 0) suite.Untested("A misspelt word is put right from the menu", "The browser had not checked the spelling in time, or the click met another word: " + menu.Word);
-        else { menu.Spelling[0].Take(); menu.Closed(); for (int i = 0; i < 20 && (await Text()).Contains("mistaek"); i++) await Task.Delay(100); suite.Check((await Text()).Contains(menu.Spelling[0].Word), "A misspelt word is put right from the menu", await Text()); }
+        menu = await On("#editor > div"); if (!menu.Misspelt) suite.Untested("A misspelt word is put right from the menu", "The browser had not checked the spelling in time, or the click met another word: " + menu.Word);
+        else
+        {
+            suite.Equal("mistaek", menu.Word, "The menu knows which word is misspelt"); suite.Check(menu.Spelling.Contains("mistake") && menu.Spelling.All(w => w.Trim().Length > 0), "and has the words it could be, each of them written out", string.Join(", ", menu.Spelling));
+            await view.SwapWordAsync("mistake"); suite.Equal("mistake ", (await Text()).Replace('\u00A0', ' ').TrimEnd('\n'), "A misspelt word is put right from the menu, and the space after it stays");
+        }
+        // A double click takes the space after a word along, and a drag often one of the two.
+        await Load("<div>Well done and thank you</div><div>Next</div>");
+        foreach (var (from, to, want, what) in new[] { (0, 4, "Well", "A selected word"), (0, 5, "Well", "a word selected with the space after it"), (4, 9, "done", "one with the space before it"), (4, 10, "done", "one with both"), (0, 9, "", "but not two words"), (4, 5, "", "and not a space alone") })
+        {
+            await stage.JsAsync<bool>($"(() => {{ const t = editor.firstChild.firstChild; getSelection().setBaseAndExtent(t, {from}, t, {to}); return true }})()");
+            suite.Equal(want, await stage.JsAsync<string>("correspo.about().word"), what + " is one word for the menu");
+        }
+        await stage.JsAsync<bool>("(() => { const t = editor.firstChild.firstChild; getSelection().setBaseAndExtent(t, 0, t, 5); correspo.about(); return true })()"); await view.SwapWordAsync("Nicely"); suite.Check((await Text()).StartsWith("Nicely done"), "The word is changed and its space stays", await Text());
     }
 
     /// <summary>The help costs nothing anybody could notice: each finished word is looked at once, and only then.</summary>

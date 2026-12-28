@@ -79,10 +79,10 @@ public sealed class World : IAsyncDisposable
     }
     /// <summary>Another person sends real mail through the practice service, and the window is told to look for it.</summary>
     /// <param name="to">One address, or several with commas between them.</param>
-    public async Task DeliverAsync(string from, string to, string subject, string html, IReadOnlyList<(string Name, byte[] Bytes)>? files = null, (string Method, string Text)? calendar = null)
+    public async Task DeliverAsync(string from, string to, string subject, string html, IReadOnlyList<(string Name, byte[] Bytes)>? files = null, (string Method, string Text)? calendar = null, string name = "")
     {
         await using var sender = Service.Connect(from);
-        var id = Guid.NewGuid().ToString("N") + "@checks.example"; var person = new MailAddress("", from);
+        var id = Guid.NewGuid().ToString("N") + "@checks.example"; var person = new MailAddress(name, from);
         var message = new OutgoingMessage { From = person, To = to.Split(',').Select(a => new MailAddress("", a)).ToArray(), Subject = subject, Html = html, InternetMessageId = id, Date = Clock.GetUtcNow(), Calendar = calendar?.Text, CalendarMethod = calendar?.Method,
             Attachments = (files ?? []).Select(f => (new DraftAttachment(Guid.NewGuid().ToString("N"), f.Name, "application/octet-stream", f.Bytes.Length, "", false, null), f.Bytes)).ToList() };
         var result = await sender.SubmitAsync(new(from, id, person, message.To, [], [], Desk.Work.Formats.Encode(message), id), CancellationToken.None);
@@ -90,7 +90,7 @@ public sealed class World : IAsyncDisposable
         await Desk.Work.Mailbox.SyncAsync(CancellationToken.None);
     }
     /// <summary>The menus that are open now.</summary>
-    public static List<ContextMenu> Menus() => [.. PresentationSource.CurrentSources.OfType<PresentationSource>().Where(s => s.RootVisual != null).SelectMany(s => All<ContextMenu>(s.RootVisual)).Where(m => m.IsOpen)];
+    public static List<ContextMenu> Menus() => [.. PresentationSource.CurrentSources.OfType<PresentationSource>().Where(s => s.CheckAccess() && s.RootVisual != null).SelectMany(s => All<ContextMenu>(s.RootVisual)).Where(m => m.IsOpen)];
     public static async Task SettleAsync(int milliseconds = 250) { await Task.Delay(milliseconds); await Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle); }
     /// <summary>Waits a few seconds for something to become so, and says whether it did.</summary>
     public static async Task<bool> SoonAsync(Func<bool> so) { var limit = DateTime.UtcNow.AddSeconds(4); while (!so() && DateTime.UtcNow < limit) await Task.Delay(30); await World.SettleAsync(60); return so(); }

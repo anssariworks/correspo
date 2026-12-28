@@ -158,13 +158,16 @@ public sealed class ComposeView : DockPanel, IDisposable
         };
         autosave.Tick += (_, _) => { autosave.Stop(); _ = SaveAsync(); };
         AllowDrop = true;
-        DragOver += (_, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop) || e.Data.GetDataPresent(typeof(MessageRow[]))) { e.Effects = DragDropEffects.Copy; e.Handled = true; } };
-        Drop += (_, e) =>
-        {
-            if (e.Data.GetData(DataFormats.FileDrop) is string[] paths) { e.Handled = true; _ = AttachAsync(paths); }
-            else if (e.Data.GetData(typeof(MessageRow[])) is MessageRow[] rows) { e.Handled = true; _ = AttachMessagesAsync(rows); }
-        };
+        DragOver += (_, e) => { if (Takes(e.Data)) { e.Effects = DragDropEffects.Copy; e.Handled = true; } };
+        Drop += (_, e) => { if (Takes(e.Data)) { e.Handled = true; Take(e.Data); } };
         Restyle();
+    }
+    /// <summary>Whether what is carried can be attached: files, and emails of the list.</summary>
+    internal static bool Takes(IDataObject carried) => carried.GetDataPresent(DataFormats.FileDrop) || carried.GetDataPresent(typeof(MessageRow[]));
+    internal void Take(IDataObject carried)
+    {
+        if (carried.GetData(DataFormats.FileDrop) is string[] paths) _ = AttachAsync(paths);
+        else if (carried.GetData(typeof(MessageRow[])) is MessageRow[] rows) _ = AttachMessagesAsync(rows);
     }
     /// <summary>One edge for everything: Send, the files, the first tool and the first letter of the text, whose page keeps this much at its sides as editor.html sets it.</summary>
     const double Side = Space.X6;
@@ -316,6 +319,8 @@ public sealed class ComposeView : DockPanel, IDisposable
     {
         // A draft can be closed, or its mailbox let go, while it is still being read. Then nobody waits for it and nothing went wrong.
         try { await ReadAsync(focus); } catch (ObjectDisposedException) when (disposed) { }
+        // A draft that couldn't be opened takes nothing, and what was waiting for it is told so.
+        finally { loaded.TrySetCanceled(); }
     }, "Could not open the draft.");
     async Task ReadAsync(bool focus)
     {
@@ -345,6 +350,8 @@ public sealed class ComposeView : DockPanel, IDisposable
         }
         catch (Exception ex) when (ex is MailException or OperationCanceledException or ObjectDisposedException) { }
     }
+    /// <summary>What is attached before the draft was read from the disk waits for it. Otherwise the draft would come in over it, and the file would be gone without a word.</summary>
+    readonly TaskCompletionSource loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     async Task FillAsync(Draft d)
     {
         filling = true;
@@ -362,8 +369,8 @@ public sealed class ComposeView : DockPanel, IDisposable
             // The fields are live from here on, while the body still loads. What is typed into them now counts.
             filling = false;
             var (back, text) = Sheet; string start = d.Html[..Math.Min(400, d.Html.Length)];
-            await editor.LoadAsync(new EditorDocument(d.Html, start.Contains("dir=\"rtl\"", StringComparison.OrdinalIgnoreCase), desk.Pref.Font + ", Calibri, Segoe UI", desk.Pref.FontSize, back, text), ImageAsync);
-            seen = await editor.HtmlAsync(); signedText = SignatureIn(seen); Ready = true;
+            await editor.LoadAsync(new EditorDocument(d.Html, start.Contains("dir=\"rtl\"", StringComparison.OrdinalIgnoreCase), WritingFonts.With(desk.Pref.Font), desk.Pref.FontSize, back, text), ImageAsync);
+            seen = await editor.HtmlAsync(); signedText = SignatureIn(seen); Ready = true; loaded.TrySetResult();
             FollowFrom();
         }
         finally { filling = false; }
@@ -574,7 +581,7 @@ public sealed class ComposeView : DockPanel, IDisposable
     // ---- Attachments and pictures ------------------------------------------------------------------------------------
 
     void ShowFiles() => files.Show(attachments.Where(a => !a.Inline).Select(a => new AttachmentItem(a.Name, a.ContentType, a.Size, a.Kind, cancel => work.Drafts.ReadAsync(a, cancel), a.Url,
-        () => { attachments.Remove(a); ShowFiles(); Touch(); })).ToList());
+        () => { attachments.Remove(a); ShowFiles(); Touch(); }) { Prepare = () => Prepare(a) }).ToList());
 #if CHECKS
     internal static Func<string[]>? Picked;
     /// <summary>Stands for a slow disk or a file that is only in the cloud.</summary>
@@ -586,6 +593,71 @@ public sealed class ComposeView : DockPanel, IDisposable
         if (Picked != null) { _ = AttachAsync(Picked()); return; }
 #endif
         if (FilePick.Open(window, "Attach files", "All files|*.*", many: true) is { Length: > 0 } files) _ = AttachAsync(files);
+    }
+    /// <summary>The files opened last, then everywhere else a file can come from.</summary>
+    internal Task OfferFilesAsync(FrameworkElement at)
+    {
+#if CHECKS
+        if (Picked != null) { PickFiles(); return Task.CompletedTask; }
+#endif
+        return AttachMenu.ShowAsync(at, [.. attachments.Select(a => a.SourcePath).OfType<string>()], PickFiles, path => _ = AttachAsync([path]), MoreFilesAsync);
+    }
+    async Task<IReadOnlyList<Control>> MoreFilesAsync()
+    {
+        List<Control> more = [Option("Attach an email…", () => _ = AttachMessagesAsync(MailPicker.Ask(window, work)), icon: Symbol(Icons.Mail)).Id("Attach.Email")];
+        // An answer leaves the files of the email behind. Whoever answers often wants to send one of them back.
+        if (draft is not { Source: { } source, Mode: ComposeMode.Reply or ComposeMode.ReplyAll }) return more;
+        try
+        {
+            var load = work.Mailbox.ContentAsync(source, work.Life); if (await Task.WhenAny(load, Task.Delay(300)) != load) return more;
+            var there = (await load).Attachments.Where(a => a.Listed && a.Kind != AttachmentKind.CloudLink).ToList(); if (there.Count == 0) return more;
+            var under = new MenuItem { Header = "From the email you're answering", Icon = Symbol(Icons.Attach) }.Id("Attach.Answered");
+            void Take(AttachmentInfo a) => _ = BringAsync(a.Name, async cancel =>
+            {
+                var kept = await work.Drafts.AttachBytesAsync(a.Name, a.ContentType, await work.Mailbox.AttachmentAsync(source, a.Id, cancel), false, null, cancel); cancel.ThrowIfCancellationRequested();
+                if (attachments.Any(x => !x.Inline && x.Name == kept.Name && x.Sha256 == kept.Sha256)) { desk.Say(kept.Name + " is already attached."); return; }
+                attachments.Add(kept with { Kind = a.Kind }); ShowFiles(); Touch();
+            });
+            foreach (var a in there.Take(15)) { var (glyph, colour) = MailIcons.ForFile(a.Name, a.Kind); var icon = Symbol(glyph); icon.Foreground = ColorOf(colour); var row = Option(AttachMenu.Brief(a.Name), () => Take(a), FileSize(a.Size)); row.Icon = icon; under.Items.Add(row); }
+            if (there.Count > 1) { under.Items.Add(new Separator()); under.Items.Add(Option($"All {there.Count}", () => { foreach (var a in there) Take(a); }, icon: Symbol(Icons.All))); }
+            more.Add(under);
+        }
+        catch (Exception ex) when (ex is MailException or OperationCanceledException or ObjectDisposedException) { }
+        return more;
+    }
+
+    /// <summary>What an attached file is made ready with: another name, less weight. Either can be taken back.</summary>
+    IEnumerable<Control> Prepare(DraftAttachment a)
+    {
+        if (a.Kind == AttachmentKind.CloudLink) yield break;
+        yield return Option("Rename…", () => RenameFile(a)).Id("Attachment.Rename");
+        if (a.Kind == AttachmentKind.File && Smaller.Can(a.Name, a.Size)) yield return Option("Compress", () => _ = ShrinkAsync(a)).Id("Attachment.Compress");
+    }
+    void RenameFile(DraftAttachment a)
+    {
+        string end = Path.GetExtension(a.Name), stem = Path.GetFileNameWithoutExtension(a.Name);
+        string Whole(string typed) => typed.Trim() + (typed.Trim().EndsWith(end, StringComparison.OrdinalIgnoreCase) ? "" : end);
+        if (Dialog.Prompt(window, "Rename the file", $"Name{(end.Length > 0 ? $" (without {end})" : "")}", stem, "Rename", typed => typed.Trim().Length == 0 ? "Write a name." : Shell.Files.SafeName(Whole(typed)) != Whole(typed) ? "A name can't contain \\ / : * ? \" < > |, or end in a dot." : null) is not { } typed) return;
+        string name = Whole(typed); int at = attachments.IndexOf(a); if (at < 0 || name == a.Name) return;
+        var made = a with { Id = Guid.NewGuid().ToString("N"), Name = name }; attachments[at] = made; ShowFiles(); Touch(); desk.Say($"Renamed to {name}. The file on your PC keeps its name.", "Undo", () => Back([a], made));
+    }
+    internal Task ShrinkAsync(DraftAttachment a) => ChangeAsync([a], "Compressing", async cancel =>
+    {
+        var bytes = await work.Drafts.ReadAsync(a, cancel); if (await Task.Run(() => Smaller.Make(a.Name, bytes, cancel), cancel) is not { } made) { desk.Say(a.Name + " is already about as small as it gets."); return null; }
+        return (made.Name, made.Name == a.Name ? a.ContentType : "", made.Bytes, $"{made.Name} went from {FileSize(a.Size)} to {FileSize(made.Bytes.Length)}. The file on your PC is unchanged.");
+    });
+    /// <summary>Puts one file in the place of others. What was there stays in the draft's store for days, so it can come back.</summary>
+    Task ChangeAsync(DraftAttachment[] old, string doing, Func<CancellationToken, Task<(string Name, string Type, byte[] Bytes, string Said)?>> make) => BringAsync(old[0].Name, async cancel =>
+    {
+        if (await make(cancel) is not { } m) return;
+        var made = await work.Drafts.AttachBytesAsync(m.Name, m.Type, m.Bytes, false, null, cancel); cancel.ThrowIfCancellationRequested();
+        int at = attachments.IndexOf(old[0]); if (at < 0) return; foreach (var a in old) attachments.Remove(a);
+        attachments.Insert(Math.Min(at, attachments.Count), made); ShowFiles(); Touch(); desk.Say(m.Said, "Undo", () => Back(old, made));
+    }, doing);
+    void Back(DraftAttachment[] old, DraftAttachment made)
+    {
+        int at = attachments.IndexOf(made); if (disposed || at < 0) return;
+        attachments.RemoveAt(at); attachments.InsertRange(at, old); ShowFiles(); Touch();
     }
     public Task AttachAsync(IReadOnlyList<string> paths) => Task.WhenAll(paths.Select(path => BringAsync(Path.GetFileName(path), async cancel =>
     {
@@ -616,12 +688,13 @@ public sealed class ComposeView : DockPanel, IDisposable
     }
 
     /// <summary>Something on its way into the draft. Done holds the reason when it didn't arrive.</summary>
-    sealed class Incoming(string name) { public string Name => name; public CancellationTokenSource Stop { get; } = new(); public Task<string?> Done = Task.FromResult<string?>(null); }
+    sealed class Incoming(string name, string? doing) { public string Name => name; public string? Doing => doing; public CancellationTokenSource Stop { get; } = new(); public Task<string?> Done = Task.FromResult<string?>(null); }
     readonly List<Incoming> incoming = [];
     /// <summary>Takes files in one after the other, so they keep their order. One that takes a while is shown and can be stopped.</summary>
-    Task<string?> BringAsync(string name, Func<CancellationToken, Task> bring)
+    /// <param name="doing">What happens to it, when it is in the draft already.</param>
+    Task<string?> BringAsync(string name, Func<CancellationToken, Task> bring, string? doing = null)
     {
-        var item = new Incoming(name); var before = incoming.LastOrDefault()?.Done; incoming.Add(item);
+        var item = new Incoming(name, doing); var before = incoming.LastOrDefault()?.Done; incoming.Add(item);
         _ = RevealAsync(); return item.Done = RunAsync();
         async Task RevealAsync() { await Task.Delay(250); if (incoming.Contains(item)) ShowArriving(); }
         async Task<string?> RunAsync()
@@ -629,15 +702,15 @@ public sealed class ComposeView : DockPanel, IDisposable
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(item.Stop.Token, work.Life);
             try
             {
-                if (before != null) await before.WaitAsync(stop.Token);
+                if (!Ready) await loaded.Task.WaitAsync(stop.Token); if (before != null) await before.WaitAsync(stop.Token);
                 await bring(stop.Token).WaitAsync(stop.Token); return null;
             }
             catch (Exception ex)
             {
                 bool stopped = ex is OperationCanceledException; if (!stopped && ex is not MailException) desk.Record(ex);
-                string why = stopped ? name + " was not attached." : $"Could not attach {name}. {Desk.Explain(ex)}";
+                string why = doing != null ? $"{name} stays as it was. {(stopped ? "" : Desk.Explain(ex))}".Trim() : stopped ? name + " was not attached." : $"Could not attach {name}. {Desk.Explain(ex)}";
                 if (!disposed && !work.Life.IsCancellationRequested) desk.Say(why, problem: !stopped);
-                return why;
+                return doing != null ? null : why;
             }
             finally { incoming.Remove(item); if (arriving.Children.Count > 0) ShowArriving(); }
         }
@@ -645,7 +718,7 @@ public sealed class ComposeView : DockPanel, IDisposable
     void ShowArriving()
     {
         arriving.Children.Clear();
-        foreach (var i in incoming) arriving.Children.Add(ReaderView.Bar("\uE723", $"Attaching {i.Name}…", false, ("Stop", i.Stop.Cancel)));
+        foreach (var i in incoming) arriving.Children.Add(ReaderView.Bar("\uE723", $"{i.Doing ?? "Attaching"} {i.Name}…", false, ("Stop", i.Stop.Cancel)));
         foreach (FrameworkElement bar in arriving.Children) bar.Margin = new(Side, bar == arriving.Children[0] ? Space.X3 : Space.X2, Side, 0);
     }
     /// <summary>Waits for everything that is still being attached and returns what didn't arrive.</summary>
@@ -749,7 +822,7 @@ public sealed class ComposeView : DockPanel, IDisposable
             foreach (var (text, value) in values) g.Items.Add(Option(text, () => { set(value); ShowBars(); Touch(); }, check: now.Equals(value)));
             return g;
         }
-        if (!attach.IsVisible) yield return Option("Attach files…", PickFiles, icon: Symbol(Icons.Attach)).Id("More.Attach");
+        if (!attach.IsVisible) yield return Option("Attach files…", () => _ = OfferFilesAsync(more), icon: Symbol(Icons.Attach)).Id("More.Attach");
         if (!link.IsVisible) yield return Option("Link…", AskLink, "Ctrl+K", icon: Symbol(Icons.Link)).Id("More.Link");
         if (!sign.IsVisible) yield return Option("Signature…", () => _ = SignatureMenuAsync(more), icon: Symbol(Icons.Signature)).Id("More.Signature");
         // Three parts. First everything that is put into the message, each with its icon: the large buttons the band had no room for stand with the others of their kind.
@@ -808,7 +881,6 @@ public sealed class ComposeView : DockPanel, IDisposable
     internal enum Shape { Wide, Slim, Low }
     static readonly (string Colour, string Name)[] inks = [("#1B1B1B", "Black"), ("#595959", "Grey"), ("#C00000", "Dark red"), ("#E8590C", "Orange"), ("#9A6700", "Brown"), ("#107C41", "Green"), ("#0B7285", "Teal"), ("#0B63B6", "Blue"), ("#5F3DC4", "Purple"), ("#A61E4D", "Pink")];
     static readonly (string Colour, string Name)[] markers = [("transparent", "No highlight"), ("#FFF59D", "Yellow"), ("#C8E6C9", "Green"), ("#B3E5FC", "Blue"), ("#F8BBD0", "Pink"), ("#FFE0B2", "Orange"), ("#E1BEE7", "Purple"), ("#D7DBDF", "Grey")];
-    static readonly string[] fontNames = ["Aptos", "Arial", "Calibri", "Cambria", "Georgia", "Segoe UI", "Tahoma", "Times New Roman", "Verdana", "Sakkal Majalla", "Dubai", "Simplified Arabic", "Traditional Arabic"];
     static readonly string[] sizeNames = ["8", "9", "10", "10.5", "11", "12", "14", "16", "18", "20", "24", "28", "36", "48"];
     static readonly Size open = new(double.PositiveInfinity, double.PositiveInfinity);
     readonly Border band = new(), inkBar = PenBar(), markerBar = PenBar();
@@ -838,7 +910,7 @@ public sealed class ComposeView : DockPanel, IDisposable
     internal Shape Standing { get; private set; }
 
     void Exec(EditorCommand command, string? value = null) => _ = desk.Guard(() => editor.ExecAsync(command, value), "Could not apply the formatting.");
-    void SetFont(string name) { Exec(EditorCommand.Font, name); if (editor.Ready) _ = editor.FocusAsync(false); }
+    void SetFont(string name) { Exec(EditorCommand.Font, WritingFonts.With(name)); if (editor.Ready) _ = editor.FocusAsync(false); }
     void SetSize(string points) { Exec(EditorCommand.Size, points); if (editor.Ready) _ = editor.FocusAsync(false); }
     void SetInk(string colour) { ink = colour; inkBar.Background = ColorOf(colour); Exec(EditorCommand.Color, colour); }
     void SetMarker(string colour)
@@ -888,9 +960,9 @@ public sealed class ComposeView : DockPanel, IDisposable
 
         fonts.IsEditable = sizes.IsEditable = true; fonts.Width = FontLeast; sizes.Width = 68; fonts.Padding = sizes.Padding = new(Space.X2, 0, 0, 0); sizes.Margin = new(Space.X1, 0, 0, 0);
         fonts.VerticalAlignment = sizes.VerticalAlignment = VerticalAlignment.Center; fonts.Named("Font").Id("Format.Font"); sizes.Named("Font size").Id("Format.Size");
-        // The theme makes room in these boxes for a row of its own height. Here they are as low as the tools beside them, and a size needs its few digits whole.
-        foreach (var box in new[] { fonts, sizes }) box.Loaded += (_, _) => { if (box.Template.FindName("PART_EditableTextBox", box) is TextBox field) { field.MinHeight = 0; field.MinWidth = 0; field.Margin = new(0); field.Padding = new(Space.X2, 0, 0, 0); field.VerticalAlignment = VerticalAlignment.Stretch; field.VerticalContentAlignment = VerticalAlignment.Center; } };
-        foreach (var f in fontNames) fonts.Items.Add(f);
+        // The theme makes room in these boxes for a row of its own height. Here they are as low as the tools beside them, a size needs its few digits whole, and a long name of a font ends before the arrow.
+        foreach (var box in new[] { fonts, sizes }) box.Loaded += (_, _) => { if (box.Template.FindName("PART_EditableTextBox", box) is TextBox field) { field.MinHeight = 0; field.MinWidth = 0; field.Margin = new(0); field.Padding = new(Space.X2, 0, box == fonts ? 26 : 0, 0); field.VerticalAlignment = VerticalAlignment.Stretch; field.VerticalContentAlignment = VerticalAlignment.Center; } };
+        foreach (var f in WritingFonts.Offered) fonts.Items.Add(f);
         foreach (var s in sizeNames) sizes.Items.Add(s);
         fonts.SelectionChanged += (_, _) => { if (!reflecting && fonts.SelectedItem is string f) SetFont(f); };
         sizes.SelectionChanged += (_, _) => { if (!reflecting && sizes.SelectedItem is string s) SetSize(s); };
@@ -914,7 +986,7 @@ public sealed class ComposeView : DockPanel, IDisposable
         IEnumerable<Control> PasteItems() => [Item("Keep source formatting", EditorCommand.Paste, value: nameof(PasteMode.KeepSource)), Item("Match the message", EditorCommand.Paste, value: nameof(PasteMode.Merge)), Item("Text only", EditorCommand.PasteText, "Ctrl+Shift+V")];
 
         // First row: the look of the letters, then lists and paragraphs, and the way back.
-        Group(0, "Text", true, () => [Folded("Font", fontNames.Select(f => (Control)Option(f, () => SetFont(f), check: editor.State.Font == f))), Folded("Size", sizeNames.Select(s => (Control)Option(s, () => SetSize(s), check: editor.State.Size.ToString("0.#", CultureInfo.InvariantCulture) == s)))], fonts, sizes);
+        Group(0, "Text", true, () => [Folded("Font", WritingFonts.Offered.Select(f => (Control)Option(f, () => SetFont(f), check: editor.State.Font == f))), Folded("Size", sizeNames.Select(s => (Control)Option(s, () => SetSize(s), check: editor.State.Size.ToString("0.#", CultureInfo.InvariantCulture) == s)))], fonts, sizes);
         Group(0, "Text", false, () => [Folded("Change case", CaseItems()), Item("Clear formatting", EditorCommand.ClearFormatting, "Ctrl+Space")],
             Drop("Change case  Shift+F3", Letters("Aa", 14), "ChangeCase", CaseItems), Cmd("Clear formatting  Ctrl+Space", Icons.Eraser, EditorCommand.ClearFormatting));
         Group(0, "Paragraph", false, () => [Item("Bullets", EditorCommand.Bullets, "Ctrl+Shift+L", editor.State.Bullets), Folded("Bullet style", BulletItems()), Item("Numbering", EditorCommand.Numbering, check: editor.State.Numbering), Folded("Number style", NumberItems()), Item("Decrease indent", EditorCommand.Outdent), Item("Increase indent", EditorCommand.Indent)],
@@ -957,7 +1029,7 @@ public sealed class ComposeView : DockPanel, IDisposable
         sign = Put("Signature", Icons.Signature, "Signature", () => _ = SignatureMenuAsync(sign), "Compose.Signature");
         more = Put("More", Icons.More, "More", () => Pop(more, MoreMenu()), "Compose.Options");
         // Attach is wanted most, so it is the large one, at the edge, and has a ground of its own like Send above it.
-        attach = Put("Attach files", Icons.Attach, "Attach", PickFiles, "Compose.Attach"); attach.SetResourceReference(Control.BackgroundProperty, "HoverVeil");
+        attach = Put("Attach files", Icons.Attach, "Attach", () => _ = OfferFilesAsync(attach), "Compose.Attach"); attach.SetResourceReference(Control.BackgroundProperty, "HoverVeil");
 
         var rows = new StackPanel { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center }; foreach (var line in lines) rows.Children.Add(line);
         for (int i = 0; i < 3; i++) side.RowDefinitions.Add(new() { Height = GridLength.Auto }); for (int i = 0; i < 4; i++) side.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -1214,9 +1286,18 @@ public sealed class ComposeView : DockPanel, IDisposable
         if (aligned != was) alignFace.Child = aligned == "justify" ? Drawn(justified) : Symbol(aligned switch { "center" => Icons.AlignCentre, "right" => Icons.AlignRight, _ => Icons.AlignLeft });
         if (s.RightToLeft != rightToLeft) directionFace.Child = DirectionIcon(rightToLeft = s.RightToLeft);
         if (!form.IsKeyboardFocusWithin) wrote = null; Ways(); cut.IsEnabled = copy.IsEnabled = s.HasSelection;
-        if (!fonts.IsKeyboardFocusWithin) fonts.Text = s.Font; if (!sizes.IsKeyboardFocusWithin) sizes.Text = s.Size > 0 ? s.Size.ToString("0.#") : "";
+        if (!fonts.IsKeyboardFocusWithin) fonts.Text = s.Font; SayFont(s.Font); if (!sizes.IsKeyboardFocusWithin) sizes.Text = s.Size > 0 ? s.Size.ToString("0.#") : "";
         reflecting = false;
     }
+
+    string named = "";
+    /// <summary>A text can name a font this PC doesn't have, from somebody else's email or another PC. The name stays in the box and stays with the text, and the box says that something else is on the screen.</summary>
+    void SayFont(string font)
+    {
+        if (font == named) return; named = font; bool here = font.Length == 0 || WritingFonts.Has(font);
+        fonts.ToolTip = here ? null : Missing(font); System.Windows.Automation.AutomationProperties.SetHelpText(fonts, here ? "" : Missing(font)); fonts.SetResourceReference(Control.ForegroundProperty, here ? "Ink" : "Sub");
+    }
+    internal static string Missing(string font) => $"{font} isn’t on this PC, so another font is shown in its place. People who have {font} see it.";
 
     readonly RecipientHistory names = new();
     /// <summary>The address line or the subject that was used last. Null while that is the text.</summary>
@@ -1276,4 +1357,4 @@ public sealed class ComposeView : DockPanel, IDisposable
     {
         if (disposed) return; disposed = true; autosave.Stop(); StopFiles(); editor.Dispose(); desk.Writes(Id, false);
     }
-}
+}

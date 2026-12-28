@@ -185,25 +185,19 @@ public sealed partial class MailEditorView : Grid, IDisposable
 
     /// <summary>What the page says about the place of the caret.</summary>
     sealed record About(bool InTable = false, int Cells = 0, bool Merged = false, string Shade = "", bool Picture = false, string Word = "", string Before = "", string Slip = "", string Put = "", bool Selected = false, bool Bullets = false, int Number = 0, bool ListAbove = false);
-    /// <summary>The application draws the menu, in the look of all its others. Only the browser can put a spelling right, so it waits for the choice.</summary>
+    /// <summary>The application draws the menu, in the look of all its others. The browser says that the word is misspelt, and Windows what it could be.</summary>
     async Task DrawnAsync(CoreWebView2ContextMenuRequestedEventArgs e, Action<EditorMenu> draw)
     {
-        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX; var at = new Point(e.Location.X / scale, e.Location.Y / scale); int chosen = -1;
-        List<(string, Action)> spelling = []; Action? learn = null;
-        foreach (var item in e.MenuItems)
-        {
-            int id = item.CommandId;
-            if (item.Name.StartsWith("spell", StringComparison.OrdinalIgnoreCase) && item is { IsEnabled: true, Kind: CoreWebView2ContextMenuItemKind.Command }) spelling.Add((item.Label.Replace("&", ""), () => chosen = id));
-            else if (item.Name.Contains("dictionary", StringComparison.OrdinalIgnoreCase)) learn = () => chosen = id;
-        }
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX; var at = new Point(e.Location.X / scale, e.Location.Y / scale);
+        bool misspelt = e.MenuItems.Any(i => i.Name.StartsWith("spell", StringComparison.OrdinalIgnoreCase));
         var about = JsonSerializer.Deserialize<About>(await pane.ScriptAsync("correspo.about()"), json) ?? new();
-        var closed = new TaskCompletionSource();
-        draw(new(at, spelling, learn, about.Word, about.Before, about.Slip, about.Put, about.Selected, about.Bullets, about.Number, about.ListAbove, about.InTable, about.Picture) { Closed = () => closed.TrySetResult() });
-        await closed.Task.WaitAsync(pane.Life);
-        if (chosen >= 0) e.SelectedCommandId = chosen;
+        var spelling = misspelt ? await Speller.ForAsync(about.Word) : []; if (pane.Disposed) return;
+        draw(new(at, misspelt && about.Word.Length > 0, spelling, about.Word, about.Before, about.Slip, about.Put, about.Selected, about.Bullets, about.Number, about.ListAbove, about.InTable, about.Picture));
     }
     /// <summary>Puts another word in the place of the one the menu was opened on.</summary>
     public Task SwapWordAsync(string word) { Open(); return pane.ScriptAsync($"correspo.swapWord({Pane.Literal(word)})"); }
+    /// <summary>Adds a word to this person's dictionary in Windows and takes the mark under it away.</summary>
+    public async Task<bool> LearnWordAsync(string word) { Open(); if (!await Speller.LearnAsync(word)) return false; await pane.ScriptAsync("correspo.respell()"); return true; }
     /// <summary>Puts right what was marked where the menu was opened, or leaves it as it is and doesn't mark it again in this draft.</summary>
     public Task SettleSlipAsync(bool take) { Open(); return pane.ScriptAsync($"correspo.settleSlip({(take ? "true" : "false")})"); }
     /// <summary>The colours offered behind cells in menus. The page's own palette has these and more.</summary>

@@ -175,6 +175,12 @@ public sealed class FormatsWritingChecks : IChecks
         s.Equal(0, thrown, "a damaged clipboard never throws");
         s.Equal("<b>x</b>", Samples.Formats.CleanPaste(broken[3], PasteMode.KeepSource), "wrong clipboard offsets fall back to the markup");
         s.Equal("a <b>bold</b> word", Samples.Formats.CleanPaste("a <span style='font-weight:700;font-size:20pt'>bold</span> word", PasteMode.Merge), "styled bold becomes real bold when merged");
+        const string piece = "<div class='correspo-quote' style='text-align:start'>Kindly find</div><ol><li><div class='correspo-quote'>First</div></li></ol>", whole = "<div class='correspo-quote' data-source='a@b.example'><div style='border-top:solid #E1E1E1 1.0pt'><p><b>From:</b> Nora</p></div><p>Hello</p></div>";
+        foreach (var mode in new[] { PasteMode.KeepSource, PasteMode.Merge })
+        {
+            var own = Samples.Formats.CleanPaste(piece, mode); s.Check(!own.Contains("correspo-quote") && own.Contains("Kindly find") && own.Contains("First"), "text copied out of an answer is the writer's own, " + mode, own);
+            s.Check(Samples.Formats.CleanPaste(whole, mode).Contains("correspo-quote"), "a whole quoted email that was copied stays one, " + mode);
+        }
         s.Equal("one &lt;line&gt;", Samples.Formats.CleanPaste("<p style='color:red'>one &lt;line&gt;</p>", PasteMode.TextOnly), "a single line pastes inline");
     }
 

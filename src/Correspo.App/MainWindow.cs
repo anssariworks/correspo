@@ -16,7 +16,7 @@ public sealed partial class MainWindow : FrameWindow
     readonly Thumb sideGrip, listGrip;
     readonly Grid stage = new();
     readonly ReaderView reader;
-    readonly TabStrip tabs = new();
+    readonly TabStrip tabs = new(); readonly TabRest rests = new();
     readonly Image logo = new() { Width = Space.X5, Height = Space.X5, VerticalAlignment = VerticalAlignment.Center };
     readonly TitleRow titleRow;
     readonly Button mailTab, calendarTab;
@@ -80,6 +80,7 @@ public sealed partial class MainWindow : FrameWindow
         // Title band: the mark, Mail, Calendar, every open draft, and the search for all mail. What is left empty moves the window.
         ShowMark(); System.Windows.Media.RenderOptions.SetBitmapScalingMode(logo, BitmapScalingMode.HighQuality);
         mailTab = TabButton("Mail", Icons.Mail, () => { ShowCalendar(false); ReturnToReader(); }).Id("Tab.Mail"); calendarTab = TabButton("Calendar", Icons.Calendar, () => ShowCalendar(true)).Id("Tab.Calendar");
+        rests.On(mailTab, () => { ShowCalendar(false); ReturnToReader(); }); rests.On(calendarTab, () => ShowCalendar(true));
         // Tabs that find no room go out of sight. This button lists every draft and every email in a tab, so none of them is out of reach.
         everyDraft = Live(IconButton("All open tabs", Icons.ChevronDown, () => Pop(everyDraft, DraftMenu()), "Sub", 12)).Id("Tab.All"); everyDraft.Visibility = Visibility.Collapsed;
         Band.DockIn(titleRow = new TitleRow(Line(logo, mailTab, calendarTab), tabs, everyDraft, BuildSearch(), [mailTab, calendarTab], () => ButtonsWidth));
@@ -130,7 +131,7 @@ public sealed partial class MainWindow : FrameWindow
         Drop += async (_, e) => { if (e.Handled) return; e.Handled = true; foreach (var path in Messages(e)) await new AttachedMessage(desk, this).OpenAsync(path); };
         PreviewKeyDown += OnKey;
         PreviewMouseDown += (_, e) => { if (e.ChangedButton == MouseButton.XButton1) { e.Handled = true; _ = TravelAsync(false); } else if (e.ChangedButton == MouseButton.XButton2) { e.Handled = true; _ = TravelAsync(true); } };
-        Activated += (_, _) => { if (TaskbarItemInfo != null) TaskbarItemInfo.Overlay = null; MailNotice.Current(desk)?.Leave(); };
+        Activated += (_, _) => { if (TaskbarItemInfo != null && badge <= 0) TaskbarItemInfo.Overlay = null; MailNotice.Current(desk)?.Leave(); };
         Leisure.Follow(this, TimeSpan.FromMinutes(1));
         Closing += OnClosing;
         Mark();
@@ -148,18 +149,23 @@ public sealed partial class MainWindow : FrameWindow
     async Task BeginAsync(string? mailTo, string? file)
     {
         sync.Text = "Opening the mailbox…";
-        var warm = Desk.Surface.WarmAsync();
+        var warm = Desk.Surface.WarmAsync(); bool newcomer = !Pref.Welcomed;
         if (!Desk.Connected && !Pref.Welcomed)
         {
-            var introduction = WelcomeAsync(); opened.TrySetResult(); if (await introduction is not { } first) return;
-            Pref.Mailbox = first; Pref.Welcomed = true; Desk.SavePreferences();
+            var kept = await Desk.Kept.FoundAsync(); if (kept != null) opened.TrySetResult();
+            if (kept == null || !await Desk.Kept.OfferAsync(this, kept))
+            {
+                var introduction = WelcomeAsync(); opened.TrySetResult(); if (await introduction is not { } first) return;
+                Pref.Mailbox = first; Pref.Welcomed = true; Desk.SavePreferences();
+            }
+            else Pref.Mailbox = Desk.Accounts.All is { Count: 1 } one ? Workspace.KindOf(one[0].Id) : Workspace.Together;
         }
         if (!Desk.Connected && !await Desk.Guard(() => Desk.ConnectAsync(Pref.Mailbox), "The mailbox could not be opened."))
         {
             // A broken Outlook connection must not keep the practice mailbox and its drafts out of reach.
             if (Pref.Mailbox == Workspace.Practice || !await Desk.Guard(() => Desk.ConnectAsync(Workspace.Practice), "The practice mailbox could not be opened.")) return;
         }
-        Told("Reading your subjects"); await Ready; Told($"{Plural(allSubjects.Count, "subject")} ready"); opened.TrySetResult();
+        Told("Reading your subjects"); await Ready; Told($"{Plural(allSubjects.Count, "subject")} ready"); if (newcomer || mailTo == null && file == null) TellNews(newcomer); opened.TrySetResult();
         await warm;
         if (Desk.Surface.Problem is { } problem) Show(new(problem, Problem: true));
         if (mailTo != null) await MailTo.ComposeAsync(this, mailTo);
@@ -221,11 +227,11 @@ public sealed partial class MainWindow : FrameWindow
     IMailbox? previous; IMailProvider? service;
     void OnConnection(Connection c) => Dispatcher.InvokeAsync(() => { if (!closing && Desk.Connected) ShowSync(Desk.Work.Mailbox.Status); });
     /// <summary>A second launch, perhaps with a mailto link or a saved email.</summary>
-    internal void Receive(StartOptions options) => Dispatcher.InvokeAsync(() => { if (closing) { Next = options; Desk.Work?.Online.Hurry(); return; } Restore(); if (options.MailTo is { } link) _ = MailTo.ComposeAsync(this, link); else if (options.File is { } file) _ = new AttachedMessage(Desk, this).OpenAsync(file); });
+    internal void Receive(StartOptions options) => Dispatcher.InvokeAsync(() => { if (closing) { Next = options; Desk.Work?.Online.Hurry(); return; } Restore(); if (options.MailTo is { } link) _ = MailTo.ComposeAsync(this, link); else if (options.File is { } file) _ = new AttachedMessage(Desk, this).OpenAsync(file); else if (options.EmailOf is { } of) _ = FileMenu.ShowEmailAsync(this, of); });
     /// <summary>Correspo was started again while it was still closing, so it opens again right after.</summary>
     internal StartOptions? Next { get; private set; }
     static string[] Messages(DragEventArgs e) => e.Data.GetData(DataFormats.FileDrop) is string[] paths ? [.. paths.Where(AttachedMessage.IsFile).Take(10)] : [];
-    void Restore() { if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this); Activate(); }
+    internal void Restore() { if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this); Activate(); }
 
     async void OnClosing(object? sender, CancelEventArgs e)
     {
@@ -282,7 +288,7 @@ public sealed partial class MainWindow : FrameWindow
         marked = need; logo.Source = marks.OrderBy(f => f.PixelWidth).ThenByDescending(f => f.Format.BitsPerPixel).FirstOrDefault(f => f.PixelWidth >= need - .5) ?? marks.MaxBy(f => f.PixelWidth);
     }
     IReadOnlyList<System.Windows.Media.Imaging.BitmapFrame>? marks; double marked;
-    IEnumerable<Control> DraftMenu() => drafts.Select(d => (Control)Option(d.Title, () => ShowDraft(d.Id, true), check: d == active && !InCalendar)).Concat(mails.Select(m => Option(NameOf(m.Row), () => _ = ShowTabAsync(m), check: m == aside && !InCalendar)));
+    IEnumerable<Control> DraftMenu() => drafts.Select(d => (Control)Option(d.Title, () => ShowDraft(d.Id, true), check: d == active && !InCalendar)).Concat(mails.Select(m => Option(NameOf(m.Row), () => _ = ShowTabAsync(m), check: m == aside && !InCalendar))).Concat(news != null ? [Option("New in Correspo", () => { }, check: true)] : []);
     static bool Short(TextBlock label)
     {
         if (!label.IsVisible) return true;
@@ -577,7 +583,7 @@ public sealed partial class MainWindow : FrameWindow
 
     void ShowCalendar(bool on)
     {
-        if (on && !Desk.Connected) return;
+        if (on && !Desk.Connected) return; if (on) CloseNews();
         if (on && calendar == null) calendarFrame.Child = calendar = Calendar.Create(Desk, this);
         calendarFrame.Show(on); panes.Visibility = on ? Visibility.Hidden : Visibility.Visible; commandBar.Visibility = Visibility.Visible;
         // Browser windows ignore their parent's opacity, so the hidden pane is taken out of the tree's visibility.
@@ -593,6 +599,6 @@ public sealed partial class MainWindow : FrameWindow
         bool cal = calendarFrame.IsVisible || calendarFrame.Visibility == Visibility.Visible;
         Set(mailTab, !cal && !Covered); Set(calendarTab, cal);
         foreach (var d in drafts) Set(d.Tab, !cal && d == active);
-        foreach (var m in mails) Set(m.Tab, !cal && m == aside);
+        foreach (var m in mails) Set(m.Tab, !cal && m == aside); if (newsTab != null) Set(newsTab, true);
     }
 }

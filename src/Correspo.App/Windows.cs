@@ -59,7 +59,7 @@ public sealed class MessageWindow : FrameWindow
     internal bool Press(Key key, ModifierKeys mods)
     {
         if (reader.Row is not { } row) return false;
-        if (key == Key.Escape && mods == 0) { Dispatcher.InvokeAsync(Close); return true; }
+        if (key == Key.Escape && mods == 0 || key == Key.W && mods == ModifierKeys.Control) { Dispatcher.InvokeAsync(Close); return true; }
         if (key == Key.F && mods == ModifierKeys.Control || key == Key.F4 && mods == 0) { Dispatcher.InvokeAsync(reader.OpenFind); return true; }
         if (Shortcuts.For(key, mods, true) is not { } command) return false;
         Dispatcher.InvokeAsync(() => _ = Commands.RunAsync(this, command, [row]));
@@ -122,7 +122,8 @@ public sealed class DraftWindow : FrameWindow
         compose.Finished += () => { closing = true; Close(); };
         compose.CloseRequested += Close;
         Root.DockIn(new Border { Child = compose }.Tint("Paper"));
-        PreviewKeyDown += (_, e) => { if (compose.Press(e.Key == Key.System ? e.SystemKey : e.Key, With(e))) e.Handled = true; };
+        PreviewKeyDown += (_, e) => { if (compose.Press(e.Key == Key.System ? e.SystemKey : e.Key, With(e)) || Leaves(e.Key, With(e))) e.Handled = true; };
+        compose.SurfaceKey += (_, e) => { if (Leaves(e.Key, e.Modifiers)) e.Handled = true; }; bool Leaves(Key key, ModifierKeys held) { if (key != Key.W || held != ModifierKeys.Control) return false; Dispatcher.InvokeAsync(Close); return true; }
         Loaded += (_, _) => _ = compose.OpenAsync(true);
         Closing += OnClosing;
         Closed += (_, _) => { desk.Windows.Remove(this); compose.Dispose(); };
@@ -159,7 +160,7 @@ public sealed class PrintWindow : FrameWindow
         var print = Tool("Print", "\uE749", () => _ = desk.Guard(view.PrintAsync, "Could not print."), "Print");
         var pdf = Tool("Save as PDF", "\uEA90", async () =>
         {
-            if (FilePick.Save(this, "Save as PDF", Files.Titled(row.Header.Subject, ".pdf"), "PDF (*.pdf)|*.pdf") is { } path) await desk.Guard(async () => desk.Say(await view.SavePdfAsync(path) ? "Saved " + Path.GetFileName(path) : "The PDF could not be saved."), "Could not save the PDF.");
+            if (FilePick.Save(this, "Save as PDF", Files.Titled(row.Header.Subject, ".pdf"), "PDF (*.pdf)|*.pdf", Naming.Of(row.Header, desk.Pref)) is { } path) await desk.Guard(async () => desk.Say(await view.SavePdfAsync(path) ? "Saved " + Path.GetFileName(path) : "The PDF could not be saved."), "Could not save the PDF.");
         }, "Save as PDF");
         var strip = Line(print, pdf); strip.Margin = new(Space.X3, Space.X1, Space.X3, Space.X2);
         Root.DockIn(strip, Dock.Top); Root.DockIn(view);

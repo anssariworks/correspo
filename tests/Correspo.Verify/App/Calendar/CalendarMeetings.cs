@@ -83,10 +83,13 @@ sealed class CalendarMeetings : IChecks
 
         // One occurrence moves by an hour, by dragging it.
         await GoAsync(view, second); view.UpdateLayout(); var block = Block(view, title, second); var at = view.Hours.PointOf(block.Item.Start.AddMinutes(20), .3);
-        Dialog.Asked.Clear(); answer(1); await DragAsync(view, block, at, new(at.X, at.Y + view.Hours.RowHeight * 2));
-        suite.Check((await Own(Lon(second)))!.Start == Lon(second) && Mails(w, Nadia, "Updated: " + title) == 0, "saying no to sending leaves the meeting alone and nobody hears of it");
-        suite.Check(Dialog.Asked.Count == 1 && Dialog.Asked[0].Contains("2 people") && Dialog.Asked[0].Contains("Only this occurrence"), "dragging asks before an update goes out, and says it is one occurrence", string.Join("|", Dialog.Asked));
-        answer(0); await GoAsync(view, second); block = Block(view, title, second); await DragAsync(view, block, at, new(at.X, at.Y + view.Hours.RowHeight * 2));
+        Dialog.Asked.Clear(); answer(1); var form = await EditorAsync(w.Desk, () => _ = DragAsync(view, block, at, new(at.X, at.Y + view.Hours.RowHeight * 2)));
+        suite.Check(Dialog.Asked.Count == 0 && form.StartDay.SelectedDate == second.Date && form.StartTime.Value == TimeSpan.FromHours(11) && form.EndTime.Value == TimeSpan.FromHours(11.75), "dragging a meeting of my own opens it with the new time, and asks nothing", $"{form.StartDay.SelectedDate:d} {form.StartTime.Value} {form.EndTime.Value} {string.Join("|", Dialog.Asked)}");
+        suite.Check(World.All<TextBlock>(form.SendButton).Any(t => t.Text == "Send update") && form.Required.People.Count + form.Optional.People.Count == 2 && World.All<TextBlock>(form).Any(t => t.Text == "One occurrence of a series"), "it is ready to be sent to its two people, and says that it is one occurrence"); await World.ShotAsync(form, Shot("dragged-open"));
+        form.Close(); await ClosedAsync(w.Desk, form);
+        suite.Check((await Own(Lon(second)))!.Start == Lon(second) && Mails(w, Nadia, "Updated: " + title) == 0, "closing it without sending leaves the meeting alone and nobody hears of it");
+        suite.Check(Dialog.Asked.Count == 1 && Dialog.Asked[0].Contains("not in the calendar yet"), "closing asks first, because the new time would be lost", string.Join("|", Dialog.Asked));
+        answer(0); await GoAsync(view, second); block = Block(view, title, second); form = await EditorAsync(w.Desk, () => _ = DragAsync(view, block, at, new(at.X, at.Y + view.Hours.RowHeight * 2))); World.Click(form.SendButton); await ClosedAsync(w.Desk, form); await LoadedAsync(view);
         var moved = (await Own(Lon(second)))!; suite.Check(moved.Start == Lon(second, 11) && moved.End == Lon(second, 11.75) && moved.IsException, "the dragged occurrence moves one hour in the organiser's calendar", $"{moved.Start} {moved.IsException}");
         suite.Check((await Hers(Lon(second)))!.Start == Lon(second, 11) && (await Hers(Lon(third)))!.Start == Lon(third) && (await Hers())!.Start == Lon(first), "the attendee's calendar moves that occurrence and no other");
         suite.Check((await Hers(Lon(second)))!.MyResponse == ResponseStatus.NotResponded && (await Hers(Lon(third)))!.MyResponse == ResponseStatus.Accepted, "only the moved occurrence has to be answered again");

@@ -119,6 +119,6 @@ static class Reader
         .Append("<html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src ").Append(RenderedMessage.Origin).Append(" data:; style-src 'unsafe-inline'; script-src 'none'; object-src 'none'; frame-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'\">")
         .Append("<meta name=\"referrer\" content=\"no-referrer\"><meta name=\"color-scheme\" content=\"").Append(dark ? "dark" : "light").Append("\"><title>Message</title><style>")
         .Append("html,body{background:").Append(paper.Css).Append("}body{margin:16px ").Append(RenderedMessage.Side).Append("px;color:").Append(ink.Css)
-        .Append(";font:11pt ").Append(Fonts.Reader).Append(";overflow-wrap:break-word}a{color:").Append(link.Css).Append("}pre{white-space:pre-wrap}</style></head><body>")
+        .Append(";font:").Append(Fonts.Points).Append("pt ").Append(Fonts.Reader).Append(";overflow-wrap:break-word}a{color:").Append(link.Css).Append("}pre{white-space:pre-wrap}</style></head><body>")
         .Append(body).Append("</body></html>").ToString();
 }

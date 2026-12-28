@@ -135,7 +135,7 @@ public static class Tools
         box.SetResourceReference(Control.ForegroundProperty, "Ink"); box.SetResourceReference(TextBoxBase.CaretBrushProperty, "Ink");
         var label = LabelText(hint, "Sub"); label.IsHitTestVisible = false; label.Margin = new(3, 0, 0, 0);
         var icon = Symbol(Icons.Search, "Sub"); icon.Margin = new(Space.X3, 0, Space.X2, 0);
-        var x = IconButton("Clear search  Esc", Icons.Close, clear, "Sub", Type.Caption); x.Cursor = Cursors.Arrow; x.Visibility = Visibility.Hidden;
+        var x = IconButton("Clear search  Esc", Icons.Close, clear, "Sub", Type.Caption); x.Visibility = Visibility.Hidden;
         var input = new Grid(); input.Children.Add(label); input.Children.Add(box);
         var row = new DockPanel(); row.DockIn(icon); row.DockIn(x, Dock.Right); row.DockIn(input);
         // The frame is as tall as the icon button inside it and its own two edges, in either density.

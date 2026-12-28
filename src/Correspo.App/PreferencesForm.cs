@@ -176,10 +176,13 @@ sealed class PreferenceForm : DockPanel, IPreferencePage
     }
     public static ComboBox Combo<T>(string name, T now, Action<T> set, params (string Text, T Value)[] options)
     {
-        var box = new ComboBox { Width = FieldWidth }.Named(name);
-        foreach (var (text, value) in options) { var item = new ComboBoxItem { Content = text, Tag = value }; box.Items.Add(item); if (Equals(value, now)) box.SelectedItem = item; }
+        var box = new ComboBox { Width = FieldWidth }.Named(name); Fill(box, now, options);
         box.SelectionChanged += (_, _) => { if (box.SelectedItem is ComboBoxItem { Tag: var tag }) set((T)tag!); };
         return box;
+    }
+    public static void Fill<T>(ComboBox box, T now, params (string Text, T Value)[] options)
+    {
+        box.Items.Clear(); foreach (var (text, value) in options) { var item = new ComboBoxItem { Content = text, Tag = value }; box.Items.Add(item); if (Equals(value, now)) box.SelectedItem = item; }
     }
 }
 

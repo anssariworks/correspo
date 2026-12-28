@@ -25,7 +25,7 @@ public sealed partial class MainWindow
     internal string ListSummary => summary.Text;
     double Extent => Look().Height + 4;
     /// <summary>Rows a command acts on: the list selection, or the message in the reader when the list has none.</summary>
-    internal IReadOnlyList<MessageRow> Chosen => InCalendar ? [] : aside != null ? [aside.Row] : list.SelectedItems.Count > 0 ? Selection : active == null && reader.Row != null ? [reader.Row] : [];
+    internal IReadOnlyList<MessageRow> Chosen => InCalendar || news != null ? [] : aside != null ? [aside.Row] : list.SelectedItems.Count > 0 ? Selection : active == null && reader.Row != null ? [reader.Row] : [];
     /// <summary>The emails selected in the list, also while a tab covers the one that is open. The list's own menu and keys act on these.</summary>
     IReadOnlyList<MessageRow> Selection => list.SelectedItems.Cast<MessageItem>().OrderBy(i => i.Position).Select(i => i.Row).ToList();
     RowLook Look() => new(Pref.Compact, place.Scope.Kind == ScopeKind.Subject, [.. (place.Scope.Kind == ScopeKind.Search ? Terms(place.Scope.Query ?? "") : []).Union(Terms(narrow))]) { Owners = Owners() };
@@ -48,7 +48,7 @@ public sealed partial class MainWindow
         heading.Children.Add(title); heading.Children.Add(summary.At(1)); heading.Children.Add(filter);
         head.Children.Add(heading); head.Children.Add(BuildListSearch());
         void Fit() { head.Margin = new(RowLook.Edge, Metric.Pane, Metric.PaneWide, Space.X3); filter.Height = Metric.Field; ArrangeHeading(); }
-        Fit(); Desk.Restyled += Fit; Closed += (_, _) => Desk.Restyled -= Fit;
+        Fit(); Desk.Restyled += Fit; Desk.Restyled += Counted; Closed += (_, _) => { Desk.Restyled -= Fit; Desk.Restyled -= Counted; };
         heading.SizeChanged += (_, e) => { if (e.WidthChanged) ArrangeHeading(); };
         list.ItemsSource = rows; list.Speed = () => Pref.ScrollSpeed;
         list.SelectionChanged += OnChoice;
@@ -85,6 +85,8 @@ public sealed partial class MainWindow
             // Several selected emails stay selected until it is clear that this press is a click and not the start of a drag.
             if (held != null && Keyboard.Modifiers == 0 && e.ClickCount == 1 && list.SelectedItems.Count > 1 && list.SelectedItems.Contains(held)) { collapse = held; e.Handled = true; }
         };
+        // The middle button does the same, also as in a browser.
+        list.PreviewMouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle && Row(e) is { } under) { e.Handled = true; _ = Commands.RunAsync(this, MailCommand.OpenTab, [under.Row]); } };
         list.PreviewMouseMove += (_, e) =>
         {
             if (start is not { } from || held == null || e.LeftButton != MouseButtonState.Pressed) return;
@@ -451,7 +453,7 @@ public sealed partial class MainWindow
         if ((change.Aspects & MailboxAspect.Accounts) != 0) { ShowAccounts(); list.SetValue(MessageRowView.LookProperty, Look()); }
         if ((change.Aspects & (MailboxAspect.Subjects | MailboxAspect.Drafts | MailboxAspect.Messages)) != 0) { subjectsDue ??= LaterAsync(async () => { subjectsDue = null; await LoadSubjectsAsync(); }); }
         if ((change.Aspects & (MailboxAspect.Folders | MailboxAspect.Accounts | MailboxAspect.Messages | MailboxAspect.Drafts)) != 0) foldersDue ??= LaterAsync(() => { foldersDue = null; if (!closing) ShowFolders(); return Task.CompletedTask; });
-        if (change.Added.Count is > 0 and <= 20 && Pref.Notifications && Desk.Work.Mailbox.Status.LastSync != null) _ = AnnounceAsync(change.Added);
+        if (change.Added.Count is > 0 and <= 20 && Desk.Work.Mailbox.Status.LastSync != null) _ = AnnounceAsync(change.Added);
     });
     Task? subjectsDue, foldersDue;
     static async Task LaterAsync(Func<Task> run) { await Task.Delay(180); await run(); }
@@ -466,9 +468,19 @@ public sealed partial class MainWindow
         if (fresh.Count == 0 || closing || work != Desk.Work) return;
         Show(new(fresh.Count == 1 ? $"New from {fresh[0].From.Display}: {SubjectText.Display(fresh[0].Subject)}" : $"{fresh.Count} new messages"));
         if (IsActive) return;
-        MailNotice.Show(this, fresh);
-        var dot = new DrawingImage(new GeometryDrawing(ColorOf("#E8872D"), null, new EllipseGeometry(new Point(8, 8), 7, 7))); dot.Freeze();
-        TaskbarItemInfo ??= new(); TaskbarItemInfo.Overlay = dot;
+        if (!Pref.Notifications) return; var now = work.Now; fresh = await Notices.WantedAsync(Desk, fresh); if (fresh.Count == 0 || closing || work != Desk.Work || IsActive) return;
+        if (Notices.Quiet(Pref, now, Pref.QuietMeetings && CalendarBook.For(Desk).Reminders.Meeting(now)) != null) return;
+        if (MailNotice.Show(this, fresh) && Pref.NoticeSound) Notices.Sound();
+        if (!Pref.TaskbarCount) { TaskbarItemInfo ??= new(); TaskbarItemInfo.Overlay = Notices.Dot(); }
+    }
+    int badge = -1; bool? counting;
+    /// <summary>The number was switched on or off.</summary>
+    void Counted() { if (counting is { } was && was != Pref.TaskbarCount && Desk.Connected) _ = Desk.Guard(() => BadgeAsync(null), "The unread emails could not be counted."); }
+    /// <summary>The number on the taskbar button counts the unread mail of all accounts, whichever is on screen.</summary>
+    async Task BadgeAsync(int? known)
+    {
+        var work = Desk.Work; counting = Pref.TaskbarCount; int n = !Pref.TaskbarCount ? 0 : known ?? (await work.Mailbox.ListAsync(new ListScope(ScopeKind.Unread), BoxFilter.All, work.Life)).Rows.Count(m => m.Header.Unread); if (closing || work != Desk.Work || n == badge) return;
+        badge = n; if (n == 0 && TaskbarItemInfo == null) return; TaskbarItemInfo ??= new(); TaskbarItemInfo.Overlay = n > 0 ? Notices.Count(n) : null; TaskbarItemInfo.Description = n > 0 ? $"{n:N0} unread" : "";
     }
 
     // ---- Selection and reading ---------------------------------------------------------------------------------------

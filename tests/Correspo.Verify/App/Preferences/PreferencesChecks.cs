@@ -211,7 +211,7 @@ sealed class PreferencesChecks : IChecks
         PreferenceForm Form() => World.All<PreferenceForm>(p).First(f => f.IsVisible);
         bool Shown(FrameworkElement e) { var view = Form().Scroll; var at = e.TransformToAncestor(view).TransformBounds(new Rect(e.RenderSize)); return at.Top >= -1 && at.Bottom <= view.ViewportHeight + 1; }
 
-        suite.Check(p.Query.IsVisible && p.Hits.Count == 0 && Listed() && p.Pages.SequenceEqual(["Accounts", "Appearance", "Reading", "Writing", "Signatures", "Rules", "Automatic replies", "Keyboard", "Storage", "About"]), "the search field sits above the list of pages, which has Automatic replies", string.Join(", ", p.Pages));
+        suite.Check(p.Query.IsVisible && p.Hits.Count == 0 && Listed() && p.Pages.SequenceEqual(["Accounts", "Appearance", "Reading", "Writing", "Signatures", "Notifications", "Rules", "Automatic replies", "Keyboard", "Storage", "About"]), "the search field sits above the list of pages, which has Automatic replies", string.Join(", ", p.Pages));
         World.Key(World.ById<Button>(p, "Page.Appearance"), Key.F3); await World.SettleAsync(60);
         suite.Check(ReferenceEquals(Focus(), p.Query), "F3 puts the keyboard in the search field", Focus()?.ToString());
         await Ask("out of office");
@@ -307,8 +307,8 @@ sealed class PreferencesChecks : IChecks
             suite.Check(dark.IsChecked == true && AutomationProperties.GetName(dark) == "Show emails with a dark background in a dark theme" && AutomationProperties.GetHelpText(dark).Contains("original", StringComparison.Ordinal), "dark emails are a setting with an explanation, and start on", AutomationProperties.GetName(dark));
             World.ById<TextBox>(p, "Reading.Seconds").Text = "9"; World.ById<Slider>(p, "Reading.Zoom").Value = 1.25;
             suite.Check(World.ById<RadioButton>(p, "Reading.AfterDelay").IsChecked == true, "typing the seconds chooses that option");
-            PreferencesDriver.Pick(p, "Reading.Dark"); PreferencesDriver.Pick(p, "Reading.Notifications"); PreferencesDriver.Pick(p, "Reading.Confirm");
-            await World.ShotAsync(p, Path.Combine(suite.Evidence, "reading-dark.png"));
+            PreferencesDriver.Pick(p, "Reading.Dark"); PreferencesDriver.Pick(p, "Reading.Confirm");
+            await World.ShotAsync(p, Path.Combine(suite.Evidence, "reading-dark.png")); await p.PageAsync(Preferences.Notices); PreferencesDriver.Pick(p, "Notices.Mail");
             await p.PageAsync("Writing");
             PreferencesDriver.Choose(p, "Writing.Font", "Georgia"); PreferencesDriver.Choose(p, "Writing.Size", "14 pt");
             suite.Check(World.ById<RadioButton>(p, "Writing.NextLine").IsChecked == true, "Enter goes to the next line until the user wants it otherwise"); PreferencesDriver.Pick(p, "Writing.ParagraphGap");

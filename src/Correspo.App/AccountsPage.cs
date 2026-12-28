@@ -26,23 +26,49 @@ sealed partial class PreferencesWindow
         open.SetResourceReference(MinHeightProperty, "TextControlThemeMinHeight");
         var row = new DockPanel(); row.DockIn(open, Dock.Right); row.DockIn(path); path.VerticalAlignment = VerticalAlignment.Center; path.Margin = new(-2, 0, 0, 0); form.Add(row);
 
+        BuildKept(form);
         form.Section("Introduction", words: "welcome tour first start help learn");
         form.Help("The three steps you saw when Correspo opened for the first time.");
         var tour = Btn("Show the introduction", "Show the introduction", () => { if (Owner is MainWindow main) { Close(); if (!IsVisible) _ = main.IntroduceAsync(); } }).Tint("Field").Id("Accounts.Tour"); tour.ToolTip = null; tour.HorizontalAlignment = HorizontalAlignment.Left; form.Add(tour, Space.X1);
 
         form.Section("Default mail app", words: "mailto links windows email program");
-        form.Help("Windows decides which app opens email links, under Settings > Apps > Default apps. Correspo never changes that choice." + (Registered() ? "" : " This copy of Correspo isn't registered with Windows, so it doesn't appear in that list."));
+        var app = Wrapped("", "Sub"); void Which() => app.Text = MailApp.Now() is { } now ? now.StartsWith("Correspo", StringComparison.Ordinal) ? "Email links open in Correspo." : $"Email links open in {now} now." : "No app opens email links yet.";
+        var choose = Btn("Choose in Windows", "Choose in Windows…", () => MailApp.Choose(Desk)).Tint("Field").Id("Accounts.Default"); choose.ToolTip = null; Which();
+        form.Setting("Open email links with Correspo", choose, "Windows lets only you decide this. The button puts Correspo on Windows' list and opens the page where you choose it, for email links and for saved emails.", "default mail app mailto eml handler program"); form.Add(app);
         // Outlook may have been opened, or an account added, while this window was in the background.
-        Activated += (_, _) => { if (Page == Preferences.Accounts) ShowList(); };
+        Activated += (_, _) => { if (Page == Preferences.Accounts) { ShowList(); Which(); } };
         return form;
-
-        static bool Registered()
-        {
-            if (Updates.FromStore) return true; // the package itself tells Windows
-            using var user = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\RegisteredApplications"); using var machine = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"Software\RegisteredApplications");
-            return user?.GetValue("Correspo") != null || machine?.GetValue("Correspo") != null;
-        }
     }
+    /// <summary>The file that brings everything back on a new PC.</summary>
+    void BuildKept(PreferenceForm form)
+    {
+        form.Section("Your settings in one file", words: "backup back up export import restore new pc computer move transfer copy");
+        form.Toggle("Keep a file with my settings", draft.KeepSettings, v => draft.KeepSettings = v, "Correspo writes your settings, signatures and accounts into it and keeps it up to date by itself. Passwords and mail are not in it. On a new PC, put it in the folder Correspo in your documents, and Correspo offers to bring everything back.", "backup automatic").Id("Accounts.Keep");
+        var place = Wrapped("", "Sub").Id("Accounts.KeptPlace"); string? file = Desk.Kept.Place; bool there = file != null && File.Exists(file);
+        place.Text = Desk.Kept.Problem is { } wrong ? "The file could not be written the last time. " + wrong : there ? $"{file}\nUp to date since {File.GetLastWriteTime(file!):d MMMM yyyy, HH:mm}." : Desk.Work is { Own: true } ? "The file is written a moment after you save." : "The file is written once you have added an account."; if (Desk.Kept.Problem != null) place.Tint("Problem");
+        var show = Btn("Show the file", "Show file", () => _ = FileManager.ShowAsync(Desk, file!)).Tint("Field").Id("Accounts.KeptShow"); show.ToolTip = null; show.IsEnabled = there; show.Margin = new(0, 0, Space.X2, 0);
+        var bring = Btn("Bring back from a file", "Bring back from a file…", () => _ = BringAsync()).Tint("Field").Id("Accounts.KeptBring"); bring.ToolTip = null; form.Add(place, Space.X1, Space.X3); form.Add(Line(show, bring), 0, Space.X2); form.Finds.Add(new("Your settings in one file", "Bring back from a file", "import restore backup", bring));
+    }
+    async Task BringAsync()
+    {
+        string[] files;
+#if CHECKS
+        files = Brought is { } b ? [b] :
+#else
+        files =
+#endif
+            FilePick.Open(this, "Bring back from a file", "Settings of Correspo (*.json)|*.json", start: Path.GetDirectoryName(Desk.Kept.Place)); if (files.Length == 0) return;
+        KeptSettings.Kept kept; try { kept = await KeptSettings.ReadAsync(files[0]); } catch (Exception ex) when (ex is MailException or IOException or UnauthorizedAccessException) { Say(ex.Message, true); return; }
+        if (Dialog.Ask(this, "Bring these settings back?", "This file has " + KeptSettings.Describe(kept) + " What you have chosen here until now is replaced. Your accounts and signatures here stay.", "Bring back", "Cancel") != 0) return;
+        string? kind = null; if (!await Desk.Guard(async () => kind = await Desk.Kept.BringAsync(kept), "The settings could not be brought back.")) return;
+        var home = main; saved = true; Close(); if (IsVisible) return;
+        // Signatures go into the mailbox that is open, and new accounts open it anew.
+        if (kind != null && Desk.Holds(kind)) await Desk.Guard(() => Desk.Kept.TakeInAsync(Desk.Work), "The signatures could not be brought back."); else if (kind != null && home != null) await home.SwitchAsync(kind);
+        Desk.Say("Your settings are back.");
+    }
+#if CHECKS
+    internal static string? Brought;
+#endif
     static readonly (Capability Need, string Text)[] abilities =
     [
         (Capability.Read, "Read and search mail"), (Capability.ChangeState, "Mark, flag and categorise"), (Capability.Move, "Move and archive"), (Capability.Delete, "Delete"),
@@ -184,7 +210,7 @@ sealed partial class PreferencesWindow
             if (Desk.Work?.OwnerOf(a.Id) == null) await Task.Run(Go);
             else if (!window.Reconsider()) await Desk.SwitchAsync(Desk.Accounts.All.Count > 1 ? Workspace.Together : Workspace.Practice, Go);
             if (Desk.Accounts.Find(a.Id) != null) { Say($"{a.Address} is still open, so it wasn't removed.", true); return; }
-            foreach (var s in new[] { Desk.Pref, start, draft }) s.ForgetAccount(a.Id); Desk.SavePreferences(); Say($"{a.Address} was removed from this PC.");
+            foreach (var s in new[] { Desk.Pref, start, draft }) s.ForgetAccount(a.Id); Desk.SavePreferences(); Desk.Saved.Forget(a.Id); Say($"{a.Address} was removed from this PC.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Desk.Record(ex); Say("The account is signed out, but some of its files are in use and stay in your data folder. Remove them after you restart Correspo.", true); }
         catch (MailException ex) { Say(ex.Message, true); }

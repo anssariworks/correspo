@@ -70,7 +70,7 @@ public sealed class ListSearch
         var mark = new System.Windows.Shapes.Ellipse { Width = 7, Height = 7, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, -1, -3, 0), Visibility = Visibility.Hidden, IsHitTestVisible = false };
         mark.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "AccentFill"); mark.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Search"); mark.StrokeThickness = 1; dot = mark;
         var icon = new Grid(); icon.Children.Add(Symbol(Icons.Filter, "Sub")); icon.Children.Add(mark);
-        filter = IconButton("Filter", icon, () => { }); filter.Cursor = Cursors.Arrow; filter.Click += (_, _) => OpenFilter();
+        filter = IconButton("Filter", icon, () => { }); filter.Click += (_, _) => OpenFilter();
         // The field was built by the shell's helper. The filter joins it at the very end, after the clear button.
         if (Frame.Child is DockPanel row) { DockPanel.SetDock(filter, Dock.Right); row.Children.Insert(1, filter); }
 

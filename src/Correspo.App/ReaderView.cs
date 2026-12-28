@@ -244,7 +244,7 @@ public sealed partial class ReaderView : Grid, IDisposable
         if (disposed) return false;
         int mine = ++version; var watch = System.Diagnostics.Stopwatch.StartNew(); long read = 0;
         loading.Cancel(); loading = new(); var token = loading.Token;
-        var load = desk.Work.Mailbox.ContentAsync(row.Key, token);
+        var load = desk.Work.Mailbox.ContentAsync(row.Key, token); _ = WatchAsync(row, token);
         bool swapped = false;
         void Swap()
         {
@@ -384,7 +384,7 @@ public sealed partial class ReaderView : Grid, IDisposable
     }
     IReadOnlyList<AttachmentItem> ItemsOf(MessageRow row, MessageContent source, bool all = false) => source.Attachments.Where(a => a.Listed || all && a.Leftover).Select(a => new AttachmentItem(a.Name, a.ContentType, a.Size, a.Kind,
         cancel => desk.Work.Mailbox.AttachmentAsync(row.Key, a.Id, cancel), a.Url,
-        Open: AttachedMessage.Readable(a) ? () => new AttachedMessage(desk, window).OpenAsync(row, a) : null)).ToList();
+        Open: AttachedMessage.Readable(a) ? () => new AttachedMessage(desk, window).OpenAsync(row, a) : null) { From = row.Header }).ToList();
     public Task<double> OffsetAsync() => Row != null && body.Shown == Row.Key ? body.ScrollOffsetAsync() : Task.FromResult(0d);
 
     void Fail(MessageRow row, string why)
@@ -602,6 +602,7 @@ public sealed partial class ReaderView : Grid, IDisposable
         bars.Children.Clear();
         var row = Row!; var h = row.Header; var c = Content;
         void Add(string glyph, string text, bool warn, params (string, Action)[] buttons) => bars.Children.Add(Bar(glyph, text, warn, buttons));
+        if (taken is { } someone && takenOf == row.Key) AddWatched(row, someone);
         if (desk.Writable(row)) Add("\uE70F", "This is a draft.", false, ("Continue writing", () => _ = desk.WriteOnAsync(row)));
         if (h.Sensitivity != Sensitivity.Normal) Add("\uE72E", $"Please treat this message as {h.Sensitivity.ToString().ToLowerInvariant()}.", true);
         if (h.Importance == Importance.High) Add("\uE8C9", "This message was sent with high importance.", false);
@@ -628,8 +629,44 @@ public sealed partial class ReaderView : Grid, IDisposable
         }
         if (remote && !plain && pictures?.Missing is > 0 and var missing)
             bars.Children.Add(Aside($"{Plural(missing, "picture")} could not be loaded.", "Try again", () => { pictures = null; _ = RenderAsync(null); }));
+        AddLeave(row, c);
         if (rendered?.Notice != null) Add("\uE946", rendered.Notice, false);
         if (plain) Add("\uE8A4", "Showing plain text.", false, ("Show original", () => { plain = false; _ = RenderAsync(null); }));
+    }
+
+#if CHECKS
+    /// <summary>Shown as if the sender had been taken for somebody, for a picture.</summary>
+    internal Unfamiliar? Taken;
+#endif
+    Unfamiliar? taken; MessageKey? takenOf; Unsubscribe.Way? leave; MessageKey? leaveOf; readonly HashSet<MessageKey> left = [];
+    /// <summary>Asked while the text is being read, so the line is there with it and nothing moves.</summary>
+    async Task WatchAsync(MessageRow row, CancellationToken token)
+    {
+        taken = null; takenOf = null; if (!Pref.WatchSenders || row.Header.Outgoing || row.Header.Draft || Pref.KnownSenders.Contains(row.Header.From.Address, StringComparer.OrdinalIgnoreCase)) return;
+        try
+        {
+            var found = await desk.Work.Mailbox.UnfamiliarAsync(row.Header, token);
+#if CHECKS
+            found ??= Taken;
+#endif
+            if (token.IsCancellationRequested || found == null) return;
+            taken = found; takenOf = row.Key; if (Row?.Key == row.Key && Content != null) ShowBars();
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or MailException or ObjectDisposedException) { }
+    }
+    void AddWatched(MessageRow row, Unfamiliar u)
+    {
+        string address = row.Header.From.Address;
+        bars.Children.Add(Bar("\uE7BA", u.Alike ? $"Look closely: this came from {address}. You know {u.Known.Address}, which is almost the same." : $"You know {u.Known.Name} as {u.Known.Address}. This came from {address}, which is new here.", true,
+            ("I know this address", () => { if (!Pref.KnownSenders.Contains(address, StringComparer.OrdinalIgnoreCase)) Pref.KnownSenders.Add(address); desk.SavePreferences(); taken = null; ShowBars(); })));
+    }
+    /// <summary>Only for a list that names a way out, and never in junk mail.</summary>
+    void AddLeave(MessageRow row, MessageContent c)
+    {
+        if (row.Header.Outgoing || row.Header.Draft || InJunk(row.Header)) return; if (leaveOf != row.Key) { leaveOf = row.Key; leave = Unsubscribe.Of(c.InternetHeaders); } if (leave is not { } way) return;
+        if (left.Contains(row.Key)) bars.Children.Add(Inset(LabelText($"You asked {row.Header.From.Display} to stop.", "Sub", Type.Caption)));
+        else bars.Children.Add(Aside("This is from a mailing list.", "Unsubscribe", async () => { if (await Unsubscribe.RunAsync(window, row, way) == true) { left.Add(row.Key); if (Row?.Key == row.Key && Content != null) ShowBars(); } }));
+        static FrameworkElement Inset(TextBlock t) { t.HorizontalAlignment = HorizontalAlignment.Left; return t; }
     }
 
     MessageRow? answer; MessageKey? answerOf;

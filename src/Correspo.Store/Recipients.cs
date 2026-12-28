@@ -23,6 +23,8 @@ internal sealed class Recipients(TimeProvider clock)
                 people[entry.Person.Address] = entry;
     }
 
+    public IReadOnlyList<MailAddress> Everyone() { lock (people) return [.. people.Values.Select(e => e.Person)]; }
+
     public IReadOnlyList<MailAddress> Find(string text, int limit)
     {
         string wanted = Folding.Fold(text);

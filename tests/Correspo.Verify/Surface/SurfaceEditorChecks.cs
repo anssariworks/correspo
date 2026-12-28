@@ -10,7 +10,7 @@ using Microsoft.Web.WebView2.Core;
 
 namespace Correspo.Verify;
 
-public sealed class SurfaceEditorChecks : IChecks
+public sealed partial class SurfaceEditorChecks : IChecks
 {
     public string Area => "Editor surface";
     public int Minimum => 229 - skipped; // 218, the 8 of the BreakWriting review and 3 for the fix of its colour finding
@@ -76,7 +76,22 @@ public sealed class SurfaceEditorChecks : IChecks
         await stage.Core.ExecuteScriptAsync("editor.focus()"); // focus inside the page only; the window itself never takes it
     }
     Task<string> Html() => view.HtmlAsync();
-    async Task Same(string expected, string id) => suite.Equal(Ordered(expected), Ordered(await Html()), id);
+    async Task Same(string expected, string id) { string now = Ordered(await Html()); suite.Equal(Granted(Ordered(expected), now), now, id); }
+    /// <summary>Text that names no font leaves the editor with one: exactly these words behind the style that was there, in a tag that didn't say it. Any other difference stays one.</summary>
+    internal static string Granted(string expected, string now)
+    {
+        var a = Tokens().Matches(expected); var b = Tokens().Matches(now); if (a.Count != b.Count) return expected;
+        return string.Concat(a.Zip(b, (x, y) => x.Value != y.Value && Added(x.Value).Contains(y.Value) ? y.Value : x.Value));
+        static IEnumerable<string> Added(string tag)
+        {
+            if (tag is not ['<', not '/', ..]) yield break; const string family = "font-family: Aptos, Calibri, &quot;Segoe UI&quot;;", size = "font-size: 12pt;";
+            bool named = tag.Contains("font-family"), sized = tag.Contains("font-size"); var had = StyleOf().Match(tag);
+            foreach (var more in named ? sized ? [] : new[] { size } : sized ? [family] : [family + " " + size, family])
+                yield return had.Success ? tag[..had.Groups[1].Index] + string.Join("; ", new[] { had.Groups[1].Value.TrimEnd(';', ' '), more }.Where(s => s.Length > 0)) + tag[(had.Groups[1].Index + had.Groups[1].Length)..] : tag[..^1] + " style=\"" + more + "\">";
+        }
+    }
+    [System.Text.RegularExpressions.GeneratedRegex("<[^>]*>|[^<]+")] private static partial System.Text.RegularExpressions.Regex Tokens();
+    [System.Text.RegularExpressions.GeneratedRegex(" style=\"([^\"]*)\"")] private static partial System.Text.RegularExpressions.Regex StyleOf();
     /// <summary>The order of two attributes means nothing, and depends on which was set first.</summary>
     static string Ordered(string html) => System.Text.RegularExpressions.Regex.Replace(html, " (dir=\"(?:rtl|ltr)\") (style=\"[^\"]*\")", " $2 $1");
     Task Select(string code) => stage.Core.ExecuteScriptAsync($"(()=>{{const s=getSelection(),$=q=>document.querySelector(q);{code}}})()");
@@ -479,7 +494,7 @@ public sealed class SurfaceEditorChecks : IChecks
     }
     async Task Settled(string expected, string id)
     {
-        for (int i = 0; i < 60 && Ordered(await Html()) != Ordered(expected); i++) await Task.Delay(15);
+        for (int i = 0; i < 60; i++) { string now = Ordered(await Html()); if (now == Granted(Ordered(expected), now)) break; await Task.Delay(15); }
         await Same(expected, id);
     }
 
@@ -717,7 +732,7 @@ public sealed class SurfaceEditorChecks : IChecks
         suite.Equal("rgb(192, 0, 0) rgb(255, 245, 157)", Colours(dark), "and the draft holds the two colours the writer chose, and no third");
         white = await Pasted(false); dark = await Pasted(true);
         suite.Equal(white, dark, "Content pasted onto a dark page lands as it does on a white one");
-        suite.Check(dark.Contains(pasted[pasted.IndexOf("<table", StringComparison.Ordinal)..], StringComparison.Ordinal) && dark.Contains("Quiet words", StringComparison.Ordinal) && Colours(dark) == "#0B63B6 #333333 #FFFFFF" && Foreign(dark) == "",
+        suite.Check(dark.Replace("; " + Font, "").Contains(pasted[pasted.IndexOf("<table", StringComparison.Ordinal)..], StringComparison.Ordinal) && dark.Contains("Quiet words", StringComparison.Ordinal) && Colours(dark) == "#0B63B6 #333333 #FFFFFF" && Foreign(dark) == "",
             "It keeps its own colours, white cells included, and takes none from the screen", $"{Colours(dark)} | {Foreign(dark)} | {dark}");
         white = await Replied(false); dark = await Replied(true);
         suite.Equal(white, dark, "A reply above a coloured original is the same draft in both themes");

@@ -9,12 +9,7 @@ static class WritingTools
     public static void Equip(MailEditorView editor, Desk desk, FrameWindow window, bool help = true)
     {
         if (help) editor.Help = () => new(desk.Pref.Capitals, desk.Pref.FixMistakes, desk.Pref.MarkGrammar, Foreign);
-        editor.DrawMenu = menu =>
-        {
-            var shown = Pop(editor, Items(editor, menu, desk, window), new Rect(menu.At, new Size(0, 0)));
-            // A choice is reported after the menu has gone, and the browser waits for it.
-            shown.Closed += (_, _) => editor.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, menu.Closed);
-        };
+        editor.DrawMenu = menu => Pop(editor, Items(editor, menu, desk, window), new Rect(menu.At, new Size(0, 0)));
     }
 
     /// <summary>A keyboard for another language in Latin letters is set up on this PC. A word that is a slip in English may be right in that one.</summary>
@@ -34,8 +29,12 @@ static class WritingTools
             var put = Option(menu.Put, () => Do(() => editor.SettleSlipAsync(true)), icon: Symbol(Icons.Tick)).Id("Text.Slip"); put.FontWeight = FontWeights.SemiBold; right.Add(put);
             right.Add(Option("Leave it as it is", () => Do(() => editor.SettleSlipAsync(false)), icon: Symbol(Icons.Close)).Id("Text.SlipLeave"));
         }
-        foreach (var (word, take) in menu.Spelling.Take(5)) { var item = Option(word, take).Id("Text.Spelling"); item.Icon = null; item.FontWeight = FontWeights.SemiBold; right.Add(item); }
-        if (menu.Learn is { } learn) right.Add(Option("Add to dictionary", learn, icon: Symbol(Icons.Add)).Id("Text.Learn"));
+        foreach (string word in menu.Spelling.Take(5)) { var item = Option(word, () => Do(() => editor.SwapWordAsync(word))).Id("Text.Spelling"); item.Icon = null; item.FontWeight = FontWeights.SemiBold; right.Add(item); }
+        if (menu.Misspelt)
+        {
+            if (menu.Spelling.Count == 0) right.Add(Option("No suggestions", () => { }, enabled: false).Id("Text.NoSpelling"));
+            right.Add(Option("Add to dictionary", () => Do(async () => { if (!await editor.LearnWordAsync(menu.Word)) desk.Say("Windows could not add this word to its dictionary.", problem: true); }), icon: Symbol(Icons.Add)).Id("Text.Learn"));
+        }
         foreach (var item in right) yield return item;
         if (right.Count > 0) yield return new Separator();
 

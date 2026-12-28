@@ -1,0 +1,47 @@
+# 1.2.0
+## Added
+- Attach a file you just worked on
+- Compress photos, PDFs and Office files before you send them
+- Date and sender in the name of a file you save
+- Find the email a file came from [Experimental]
+- Unsubscribe in one click
+- A warning when a known name writes from a new address
+- A page for notifications, with quiet hours
+- Unread emails counted on the taskbar
+- Correspo as your default mail app
+- Your settings in one file, kept up to date
+- What's new, as an email that deletes itself
+- Ctrl+W closes a tab
+- Middle click opens an email in a tab
+- Hold a file over a tab to open it
+- Every common Microsoft font on your PC
+- An arrow back to the top of a long email
+## Changed
+- Corrections are easier to read
+- Synonyms work with a space selected too
+- Pasted text arrives in your font
+- A meeting you drag opens before it is sent
+# 1.1.0
+## Added
+- Drafts on all your devices
+- Autocorrect and capital letters
+- Grammar hints
+- Synonyms
+- @ mentions
+- More bullet and number styles
+- Restart or continue a numbered list
+- Emails in tabs
+- Search words marked in the email
+- Online meetings in one click
+- Choose who gets a meeting update
+- A plain grey look for the open email
+## Changed
+- Starts in the Inbox
+- Writing tools in two tidy rows
+- Attachments below the line
+- A proper Send button for invitations
+- Addresses no longer need Enter
+- Mail folders in one list
+- Menus with icons, without outlines
+- Softer grey under the pointer
+- Unanswered events are shaded

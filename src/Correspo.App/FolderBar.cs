@@ -14,6 +14,7 @@ internal sealed class FolderBar : Window
 {
     readonly string own, action; readonly bool named; readonly IReadOnlyList<(string Name, string End)> kinds; int kind;
     readonly TextBox name = new(); readonly TextBlock into = LabelText("", "Sub"), place = LabelText("", "Ink", 14, true), way = LabelText("", "Sub", 12); readonly UIElement icon = Symbol(Icons.Folder, "Accent");
+    readonly Naming? naming; Button? date, sender;
     readonly Button accept; readonly TextBlock acceptText, ending = LabelText("", "Sub");
     string? folder, agreed; bool taken; double scale;
     /// <summary>The button was pressed. What the picker shows is read once more before anything is saved, because it may have moved on since the row last heard.</summary>
@@ -34,10 +35,11 @@ internal sealed class FolderBar : Window
 
     /// <param name="suggested">The name the file gets unless another is written. Null when only a folder is asked for.</param>
     /// <param name="kind">The extension a name without it gets, such as .pdf, or nothing.</param>
+    /// <param name="naming">The email it comes with, whose date and sender a button each adds to the name.</param>
     /// <param name="kinds">The kinds of file it can be written as. None for a file that is saved as it is.</param>
-    public FolderBar(string title, string? suggested, IReadOnlyList<(string Name, string End)> kinds, string action)
+    public FolderBar(string title, string? suggested, IReadOnlyList<(string Name, string End)> kinds, string action, Naming? naming = null)
     {
-        this.kinds = kinds; this.action = action; named = suggested != null; own = Path.GetExtension(suggested ?? ""); Title = title;
+        this.naming = naming is { Sender.Length: > 0 } ? naming : null; this.kinds = kinds; this.action = action; named = suggested != null; own = Path.GetExtension(suggested ?? ""); Title = title;
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; ShowActivated = false; Topmost = true; WindowStartupLocation = WindowStartupLocation.Manual; Width = Height = 1;
         UseLayoutRounding = true; FontFamily = Type.Text; this.Tint("Bar"); AutomationProperties.SetName(this, title);
         acceptText = LabelText(action, "OnAccent", 14, true);
@@ -57,6 +59,11 @@ internal sealed class FolderBar : Window
                 type.Height = 27; type.Padding = new(Space.X1, 0, Space.X2, 0); type.Margin = new(Space.X2, 0, -Space.X2, 0); ending.Margin = new(Space.X1, 0, Space.X2, 0); field.DockIn(type, Dock.Right);
             }
             else field.DockIn(ending, Dock.Right);
+            if (this.naming is { } add)
+            {
+                sender = Adds("sender", Icons.Person, () => { name.Text = add.TurnSender(name.Text.Trim()); Written(); }); date = Adds("date", Icons.Calendar, () => { name.Text = add.TurnDate(name.Text.Trim()); Written(); });
+                field.DockIn(sender, Dock.Right); field.DockIn(date, Dock.Right);
+            }
             field.DockIn(name);
             var frame = new Border { Child = field, Height = 35, BorderThickness = new(1), CornerRadius = new(8), Padding = new(Space.X3, 0, Space.X3, 0), MinWidth = 120, Cursor = Cursors.IBeam }.Tint("Paper"); frame.SetResourceReference(Border.BorderBrushProperty, "Line");
             frame.MouseLeftButtonDown += (_, _) => name.Focus();
@@ -66,11 +73,25 @@ internal sealed class FolderBar : Window
         }
         else
         {
+            if (this.naming is { } all)
+            {
+                sender = Adds("sender", Icons.Person, () => { all.Signed = !all.Signed; Say(); }); date = Adds("date", Icons.Calendar, () => { all.Dated = !all.Dated; Say(); });
+                row.DockIn(sender, Dock.Right); row.DockIn(date, Dock.Right);
+            }
             way.TextTrimming = TextTrimming.CharacterEllipsis; way.Margin = new(Space.X3, 1, Space.X2, 0); row.DockIn(where); row.DockIn(way);
         }
         Content = row; PreviewKeyDown += (_, e) => Keys(e); PreviewMouseDown += (_, _) => { Held = (uint)Environment.TickCount; Claim(); };
         SourceInitialized += (_, _) => { nint h = new WindowInteropHelper(this).Handle; _ = SetWindowLongPtr(h, -20, GetWindowLongPtr(h, -20) | 0x80); };
         Say();
+    }
+    Button Adds(string what, string glyph, Action run) { var b = IconButton(what, glyph, run).Id("Folder." + what); b.Width = b.Height = 27; b.MinWidth = b.MinHeight = 0; b.Padding = new(0); b.Margin = new(Space.X1, 0, 0, 0); b.VerticalAlignment = VerticalAlignment.Center; return b; }
+    void Written() { Claim(); name.Focus(); name.Select(name.Text.Length, 0); }
+    /// <summary>Each of the two buttons says what it does next, and is filled while its part is in the name.</summary>
+    void Tell()
+    {
+        if (naming is not { } n || date == null || sender == null) return; string text = name.Text.Trim(), many = named ? "the name" : "every name";
+        Of(date, named ? n.HasDate(text) : n.Dated, named ? "date, " + n.Date : "date of the email"); Of(sender, named ? n.HasSender(text) : n.Signed, named ? "sender, " + n.Sender : "sender");
+        void Of(Button b, bool on, string what) { b.IsEnabled = !named || text.Length > 0; b.Named(on ? $"Take the {what.Split(',')[0]} out of {many}" : $"Add the {what} to {many}"); b.ToolTip = AutomationProperties.GetName(b); if (on) b.SetResourceReference(BackgroundProperty, "Hover"); else b.ClearValue(BackgroundProperty); }
     }
     void Keys(KeyEventArgs e)
     {
@@ -116,7 +137,7 @@ internal sealed class FolderBar : Window
         bool shown = folder != null && wrong == null; icon.Show(shown); place.Show(shown); way.Show(shown);
         if (folder != null) { place.Bidi(Short(folder)); place.ToolTip = folder; way.Text = Short(folder) == folder ? "" : folder; way.ToolTip = folder; }
         ending.Text = kinds.Count > 1 ? kinds[kind].End : Ending; ending.Show(ending.Text.Length > 0);
-        acceptText.Text = taken ? "Replace" : action; accept.Named(acceptText.Text); accept.IsEnabled = ready;
+        Tell(); acceptText.Text = taken ? "Replace" : action; accept.Named(acceptText.Text); accept.IsEnabled = ready;
     }
     /// <summary>Takes the colours the picker shows, so that the row looks like the rest of the window it lies on.</summary>
     public void Dress(PickerTone tone)

@@ -264,7 +264,7 @@ sealed class WebPictures : IDisposable
 
     static readonly string[] Inside = [".example", ".test", ".invalid", ".localhost", ".local", ".internal", ".lan", ".home", ".corp", ".arpa", ".onion"];
     /// <summary>Names that can't be public are never even looked up.</summary>
-    static bool Outside(Uri uri)
+    internal static bool Outside(Uri uri)
     {
         if (uri.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6) return IPAddress.TryParse(uri.DnsSafeHost, out var ip) && Public(ip);
         string host = uri.IdnHost.TrimEnd('.').ToLowerInvariant();

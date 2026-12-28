@@ -31,7 +31,7 @@ The name `CorrespoMail` can't change after the first release: installed copies f
 ## Each release
 
 1. Raise `Version` in `Directory.Build.props`. It has three parts, such as 1.0.1, and has to be higher than the last one.
-2. Leave the last release in `dist\release`. The small updates are made from the difference. Without it everything still works, but every update is a full download of about 80 MB.
+2. Leave the last **published** release in `dist\release`, and move packages of versions that were never published somewhere else. The small updates are made from the difference to the newest one there. Without it everything still works, but every update is a full download of about 80 MB.
 3. Build, with the address of the project:
 
    ```powershell

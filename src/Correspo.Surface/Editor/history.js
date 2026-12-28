@@ -64,6 +64,12 @@ export function step(work) {
   try { return work(); } finally { cut(); }
 }
 
+/** A change that nobody made and nobody sees, so there is nothing to undo or to save. */
+export function quiet(work) {
+  flush();
+  try { return work(); } finally { observer.takeRecords(); }
+}
+
 export function reset() {
   observer.takeRecords();
   undone = []; done = []; open = null; before = selectionPins();

@@ -14,7 +14,6 @@ sealed partial class PreferencesWindow
 #endif
     PreferenceSample? sample; WaitView? waitSample;
 
-    static readonly string[] fonts = ["Aptos", "Arial", "Calibri", "Cambria", "Georgia", "Segoe UI", "Tahoma", "Times New Roman", "Verdana", "Sakkal Majalla", "Dubai", "Simplified Arabic", "Traditional Arabic"];
     static readonly double[] sizes = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24];
 
     // ---- Appearance --------------------------------------------------------------------------------------------------
@@ -179,13 +178,93 @@ sealed partial class PreferencesWindow
         }
         ShowPeople(); asking = [always, people]; foreach (var e in asking) e.Show(!draft.AutoPictures);
 
-        form.Section("New mail", words: "arrives incoming");
-        form.Toggle("Tell me when mail arrives", draft.Notifications, v => draft.Notifications = v, "While you are in another window, a small notice shows who wrote, the subject and how the text begins, and has a flag to press. The taskbar button gets a dot. It stays away during full-screen programs and presentations.",
-            "notification notify alert popup toast banner taskbar").Id("Reading.Notifications");
+        form.Section("Senders", words: "phishing safety security fake spoof fraud");
+        form.Toggle("Point out a known name with a new address", draft.WatchSenders, v => draft.WatchSenders = v,
+            "Anyone can write under any name. A line above the email says when somebody you write to seems to use another address, or when an address looks almost like one you know.", "warn warning impostor lookalike domain").Id("Reading.WatchSenders");
+
+        form.Section("Files you save", words: "saved attachment file explorer foldera right click context menu name date sender");
+        form.Help("While you save a file, two buttons beside its name add the date and the sender of its email. This is how they are written.");
+        var sample = LabelText("", "Ink", Type.Body).Id("Reading.NameSample"); var own = new TextBox { Width = PreferenceForm.FieldWidth, Text = draft.NameDate }.Named("Your own way to write the date").Id("Reading.NameOwn"); FrameworkElement ownRow = null!;
+        var today = Desk.Clock.GetLocalNow().DateTime; bool mine = !dates.Contains(draft.NameDate);
+        void Sample() { var n = new Naming(today, "Nora Haddad", draft) { Dated = true, Signed = true }; sample.Text = n.Apply("Harbour plan.pdf"); }
+        form.Setting("Date", PreferenceForm.Combo("Date in the name of a file", mine ? "" : draft.NameDate, v => { mine = v.Length == 0; ownRow.Show(mine); if (mine) { own.Text = draft.NameDate; own.Focus(); own.SelectAll(); } else draft.NameDate = v; Sample(); }, [.. dates.Select(d => (Naming.Written(today, d), d)), ("Your own…", "")]).Id("Reading.NameDate"), words: "format dashes year month day yyyymmdd");
+        form.Setting("Your own", own, "yyyy or yy for the year, MM for the month, dd for the day, MMM for a short name. Between them a space, a dash, a dot, a comma or an underscore."); ownRow = (FrameworkElement)own.Parent; ownRow.Show(mine);
+        own.TextChanged += (_, _) => { bool fits = Naming.Fits(own.Text.Trim()); if (fits) draft.NameDate = own.Text.Trim(); own.SetResourceReference(Control.ForegroundProperty, fits ? "Ink" : "Problem"); Sample(); };
+        form.Setting("Place of the date", PreferenceForm.Combo("Place of the date", draft.NameDateLast, v => { draft.NameDateLast = v; Sample(); }, ("In front of the name", false), ("After the name", true)).Id("Reading.NamePlace"), words: "beginning end position");
+        form.Setting("Between the parts", PreferenceForm.Combo("Between the parts", draft.NameGap, v => { draft.NameGap = v; Sample(); }, ("Spaces and a dash", NameGap.Mixed), ("Underscores", NameGap.Underscore), ("Dashes", NameGap.Dash), ("Spaces", NameGap.Space)).Id("Reading.NameGap"), words: "separator underscore dash space");
+        form.Setting("Example", sample); Sample();
+
+        if (FileMenu.Possible)
+        {
+            form.Toggle("Find the email a saved file came with", draft.FindEmails, v => draft.FindEmails = v,
+                "[Experimental] Right-click a file in your file manager and choose “Show its email”. For this Correspo keeps a small private list on this PC, and adds one line with a meaningless code to the mark Windows gives every file from the internet. What is in your files is never touched. Switching it off deletes the list and removes the menu entry.",
+                "attachment where from origin source track metadata tag").Id("Reading.FindEmails");
+        }
+
         form.Section("Deleting", words: "delete remove");
         form.Toggle("Ask before deleting permanently", draft.ConfirmPermanentDelete, v => draft.ConfirmPermanentDelete = v, "Applies to Shift+Delete and to deleting from Deleted Items.", "confirm confirmation warn question").Id("Reading.Confirm");
         return form;
     }
+
+    static readonly string[] dates = ["yyyyMMdd", "yyMMdd", "yyyy-MM-dd", "yyyy MM dd", "ddMMyyyy", "dd-MM-yyyy", "dd.MM.yyyy", "d MMM yyyy"];
+
+    // ---- Notifications -----------------------------------------------------------------------------------------------
+
+    PreferenceForm BuildNotices()
+    {
+        var form = new PreferenceForm(); var parts = new List<UIElement>(); void Follow() { foreach (var p in parts) p.IsEnabled = draft.Notifications; }
+        T Of<T>(T field) where T : UIElement { parts.Add(field); return field; }
+        form.Section("New mail", true, "arrives incoming");
+        form.Toggle("Tell me when mail arrives", draft.Notifications, v => { draft.Notifications = v; Follow(); }, "While you are in another window, a small notice shows who wrote and the subject, and has a flag to press. It stays away during full-screen programs and presentations.",
+            "notification notify alert popup toast banner").Id("Notices.Mail");
+        form.Setting("For", Of(PreferenceForm.Combo("New mail that is announced", draft.NoticeFrom, v => draft.NoticeFrom = v, ("All new mail", NoticeFrom.Everyone), ("People I have written to", NoticeFrom.Known), ("Mail sent to me, not as a copy", NoticeFrom.Direct)).Id("Notices.From")), "Junk mail is never announced.", "who sender people cc important");
+        Of(form.Toggle("Show how the text begins", draft.NoticeText, v => draft.NoticeText = v, "Switch this off if others can see your screen.", "preview privacy content").Id("Notices.Text"));
+        Of(form.Toggle("Play a sound", draft.NoticeSound, v => draft.NoticeSound = v, "It is the sound Windows has for new mail, chosen in Windows' sound settings.", "audio beep noise ring").Id("Notices.Sound"));
+        if (Desk.Connected && Desk.Work.Mailbox.Accounts.Where(a => !a.Shared).ToList() is { Count: > 1 } owners)
+        {
+            form.Section("Accounts", words: "mailbox account which");
+            foreach (var o in owners)
+                Of(form.Toggle(Desk.Pref.AccountNames.GetValueOrDefault(o.Id) is { Length: > 0 } name ? $"{name} ({o.Address.Address})" : o.Address.Address, !draft.QuietAccounts.Contains(o.Id), v => { draft.QuietAccounts.Remove(o.Id); if (!v) draft.QuietAccounts.Add(o.Id); }).Id("Notices.Account." + o.Id));
+        }
+
+        form.Section("When to be quiet", words: "do not disturb silent mute focus");
+        form.Help("Mail still arrives and is counted. Only the notice and its sound stay away. Reminders of your own events always come.");
+        var from = Of(Clock("Quiet from", draft.QuietFrom, v => draft.QuietFrom = v).Id("Notices.QuietFrom")); var to = Of(Clock("Quiet until", draft.QuietTo, v => draft.QuietTo = v).Id("Notices.QuietTo")); var between = LabelText("to"); between.Margin = new(Space.X2, 0, Space.X2, 0); var hours = Line(from, between, to);
+        Of(form.Toggle("Quiet hours", draft.QuietHours, v => { draft.QuietHours = v; hours.IsEnabled = v; }, null, "night evening time schedule").Id("Notices.QuietHours")); form.Setting("From and to", hours); hours.IsEnabled = draft.QuietHours;
+        var days = new WrapPanel(); var culture = CultureInfo.CurrentCulture.DateTimeFormat;
+        for (int i = 0; i < 7; i++)
+        {
+            var d = (DayOfWeek)(((int)culture.FirstDayOfWeek + i) % 7); var b = new System.Windows.Controls.Primitives.ToggleButton { Content = culture.GetAbbreviatedDayName(d), Tag = d, Style = (Style)Application.Current.FindResource("Choice"), MinWidth = 52, Height = Metric.Field, Margin = new(0, 0, Space.X1, Space.X1), IsChecked = draft.QuietDays.Contains(d) }.Named(culture.GetDayName(d)).Id("Notices.Day." + d);
+            b.Checked += (_, _) => { if (!draft.QuietDays.Contains(d)) draft.QuietDays.Add(d); }; b.Unchecked += (_, _) => draft.QuietDays.Remove(d); days.Children.Add(b);
+        }
+        form.Setting("Quiet all day on", Of(days), words: "weekend friday saturday sunday days off");
+        Of(form.Toggle("During meetings", draft.QuietMeetings, v => draft.QuietMeetings = v, "While your calendar says that you are busy.", "calendar event call presentation").Id("Notices.Meetings"));
+        var state = LabelText("", "Sub"); state.Margin = new(0, 0, Space.X3, 0); Button pause = null!;
+        void Paused()
+        {
+            var now = Desk.Clock.GetLocalNow(); bool on = draft.PausedUntil is { } u && u > now; state.Text = on ? "Until " + Notices.Until(draft.PausedUntil!.Value, now) : ""; pause.Content = on ? "Resume" : "Pause"; pause.Named(on ? "Resume notices" : "Pause notices");
+        }
+        pause = Btn("Pause notices", "Pause", () =>
+        {
+            var now = Desk.Clock.GetLocalNow(); if (draft.PausedUntil > now) { draft.PausedUntil = null; Paused(); return; }
+            Pop(pause, [Option("For an hour", () => { draft.PausedUntil = now.AddHours(1); Paused(); }), Option("Until tomorrow", () => { draft.PausedUntil = Notices.Morning(draft, now); Paused(); })]);
+        }).Tint("Field").Id("Notices.Pause"); pause.ToolTip = null; form.Setting("Pause for a while", Of(Line(state, pause)), "The bell on a notice does the same.", "snooze hour tomorrow"); Paused();
+
+        form.Section("Taskbar", words: "badge number icon");
+        form.Toggle("Show how many emails are unread", draft.TaskbarCount, v => draft.TaskbarCount = v, "A small number on Correspo's button in the taskbar. When this is off, new mail puts a dot there.", "count badge unread number dot").Id("Notices.Count");
+        if (Desk.Connected && Desk.Work.Can(Capability.Calendar))
+        {
+            var calendar = CalendarBook.For(Desk).State; form.Section("Reminders", words: "calendar event meeting alarm");
+            form.Toggle("Remind me of events", remind ?? calendar.Remind, v => remind = v, "A small window comes up before an event begins, at the time that was chosen for it.", "calendar meeting alert").Id("Notices.Remind");
+        }
+        Follow(); return form;
+        static ComboBox Clock(string name, string now, Action<string> set)
+        {
+            var times = Enumerable.Range(0, 48).Select(i => new TimeOnly(i / 2, i % 2 * 30)).Append(Notices.Time(now, 8)).Distinct().Order(); var box = PreferenceForm.Combo(name, Notices.Time(now, 8).ToString("HH:mm", CultureInfo.InvariantCulture), set, [.. times.Select(t => (t.ToString("t", CultureInfo.CurrentCulture), t.ToString("HH:mm", CultureInfo.InvariantCulture)))]); box.Width = 112; return box;
+        }
+    }
+    /// <summary>Kept with the calendar and not with the preferences, so it waits here for Save.</summary>
+    bool? remind;
 
     // ---- Writing -----------------------------------------------------------------------------------------------------
 
@@ -194,8 +273,18 @@ sealed partial class PreferencesWindow
         var form = new PreferenceForm();
         form.Section("Font for new messages", true, "typeface default text");
         var look = new TextBlock { Text = "The quick brown fox jumps over the lazy dog.  أهلاً وسهلاً", TextWrapping = TextWrapping.Wrap }.Id("Writing.Sample"); look.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
-        void Look() { look.FontFamily = new(draft.Font + ", Calibri, Segoe UI"); look.FontSize = draft.FontSize * 96 / 72; }
-        form.Setting("Font", PreferenceForm.Combo("Font", draft.Font, v => { draft.Font = v; Look(); }, fonts.Append(draft.Font).Distinct().Select(f => (f, f)).ToArray()).Id("Writing.Font"), words: "typeface family");
+        void Look() { look.FontFamily = new(WritingFonts.With(draft.Font)); look.FontSize = draft.FontSize * 96 / 72; }
+        (string, string)[] Fonts() => [.. WritingFonts.Offered.Append(draft.Font).Distinct().Select(f => (WritingFonts.Has(f) ? f : f + " (not on this PC)", f))];
+        var font = PreferenceForm.Combo("Font", draft.Font, v => { draft.Font = v; Look(); }, Fonts()).Id("Writing.Font"); form.Setting("Font", font, words: "typeface family aptos install");
+        // Office keeps Aptos to itself. Who wants to write in it gets it from Microsoft, and finds it in the list on coming back.
+        var get = new Button { Style = (Style)Application.Current.FindResource("Link"), Content = LabelText("Get it free from Microsoft", "Accent", Type.Caption), Margin = new(Space.X1, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }.Named("Get Aptos free from Microsoft").Id("Writing.Aptos");
+        get.Click += (_, _) => Links.Browse(this, new(WritingFonts.AptosPage)); var lacks = new WrapPanel { Visibility = WritingFonts.Has(WritingFonts.Aptos) ? Visibility.Collapsed : Visibility.Visible };
+        lacks.Children.Add(LabelText("Aptos, Outlook’s font, isn’t on this PC.", "Sub", Type.Caption)); lacks.Children.Add(get); form.Add(lacks, 0, Space.X2);
+        Activated += (_, _) =>
+        {
+            if (lacks.Visibility != Visibility.Visible || !WritingFonts.Has(WritingFonts.Aptos)) return;
+            lacks.Visibility = Visibility.Collapsed; PreferenceForm.Fill(font, draft.Font, Fonts()); Look();
+        };
         form.Setting("Size", PreferenceForm.Combo("Font size", draft.FontSize, v => { draft.FontSize = v; Look(); }, sizes.Append(draft.FontSize).Distinct().Order().Select(s => (s.ToString("0.##", CultureInfo.CurrentCulture) + " pt", s)).ToArray()).Id("Writing.Size"), words: "points pt larger smaller");
         Look(); form.Add(look, Space.X2, Space.X1);
 
@@ -305,7 +394,7 @@ sealed partial class PreferencesWindow
 #if CHECKS
         folder = NoticesFolder ?? folder;
 #endif
-        return new AboutPage(Path.Combine(folder, "THIRD-PARTY-NOTICES.txt"), () => Desk.Report(), new UpdateRows(Desk.Updates, draft, () => main));
+        return new AboutPage(Path.Combine(folder, "THIRD-PARTY-NOTICES.txt"), () => Desk.Report(), new UpdateRows(Desk.Updates, draft, () => main), () => { if (main is not { } m || !m.Desk.Connected) return; Close(); if (!IsVisible) m.ShowNews(News.Latest()); });
     }
 
     // ---- Accent ------------------------------------------------------------------------------------------------------
@@ -318,7 +407,7 @@ sealed partial class PreferencesWindow
 sealed class AboutPage : DockPanel, IPreferencePage
 {
     /// <summary>What the search finds here before the page exists.</summary>
-    internal static readonly Find[] Finds = [new("", "Version", "build architecture release number", Id: "About.Version"), new("", "Updates", "check for updates automatically newer version upgrade latest release install restart", Id: "About.Updates"), new("", "Copy details for a problem report", "bug error crash support help feedback log diagnostics", Id: "About.Copy"), new("", "Third-party notices", "licence license licenses open source libraries credits legal", Id: "About.Notices")];
+    internal static readonly Find[] Finds = [new("", "Version", "build architecture release number", Id: "About.Version"), new("", "What's new", "news changes release notes update features", Id: "About.News"), new("", "Updates", "check for updates automatically newer version upgrade latest release install restart", Id: "About.Updates"), new("", "Copy details for a problem report", "bug error crash support help feedback log diagnostics", Id: "About.Copy"), new("", "Third-party notices", "licence license licenses open source libraries credits legal", Id: "About.Notices")];
     readonly TextBox notices = new() { IsReadOnly = true, TextWrapping = TextWrapping.NoWrap, FontFamily = Type.Mono, FontSize = Type.Caption, Padding = new(Space.X3), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalContentAlignment = VerticalAlignment.Top };
     readonly DockPanel body = new();
     readonly StackPanel head = new();
@@ -334,7 +423,7 @@ sealed class AboutPage : DockPanel, IPreferencePage
         static string Name(Architecture a) => a switch { Architecture.Arm64 => "ARM64", Architecture.X64 => "x64", Architecture.X86 => "x86", _ => a.ToString() };
         return program == windows ? $"Running natively on {Name(windows)}" : $"The {Name(program)} version, running through emulation on {Name(windows)}";
     }
-    public AboutPage(string file, Func<string> report, UIElement updates)
+    public AboutPage(string file, Func<string> report, UIElement updates, Action? news = null)
     {
         // The icon holds several sizes. The largest one stays sharp at every scale.
         var sizes = System.Windows.Media.Imaging.BitmapDecoder.Create(new Uri("pack://application:,,,/Correspo;component/correspo.ico"), System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames;
@@ -343,7 +432,7 @@ sealed class AboutPage : DockPanel, IPreferencePage
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(LabelText("Correspo " + Version, "Ink", Type.Title, true).Id("About.Version"));
         text.Children.Add(Wrapped(Build).Id("About.Build")); text.Children.Add(Wrapped(RuntimeInformation.FrameworkDescription));
-        var top = new DockPanel { Margin = new(0, 0, 0, Space.X6) }; top.DockIn(logo); top.DockIn(text);
+        var top = new DockPanel { Margin = new(0, 0, 0, Space.X6) }; top.DockIn(logo); if (news != null) { var fresh = Btn("What's new", "What's new in this version", news).Tint("Field").Id("About.News"); fresh.ToolTip = null; fresh.VerticalAlignment = VerticalAlignment.Center; top.DockIn(fresh, Dock.Right); } top.DockIn(text);
         var copy = Btn("Copy details for a problem report", "Copy details for a problem report", () => { }).Tint("Field").Id("About.Copy"); copy.ToolTip = null; copy.HorizontalAlignment = HorizontalAlignment.Left; copy.Margin = new(0, Space.X6, 0, Space.X2);
         copy.Click += (_, _) => { try { Clipboard.SetText(report()); said.Text = "Copied. Read it before you pass it on."; } catch (ExternalException) { said.Text = "Another program is using the clipboard. Try again."; } };
         said.Text = "Versions, settings and the last errors, without mail, names or addresses. Nothing is sent by itself."; said.Id("About.Said"); AutomationProperties.SetLiveSetting(said, AutomationLiveSetting.Polite);
@@ -462,7 +551,7 @@ static class KeyList
         [
             new("Ctrl+N", "New message", Key.N, Ctrl, MailCommand.New), new("Ctrl+R", "Reply", Key.R, Ctrl, MailCommand.Reply), new("Ctrl+Shift+R", "Reply All", Key.R, Ctrl | Shift, MailCommand.ReplyAll),
             new("Ctrl+Shift+F", "Forward", Key.F, Ctrl | Shift, MailCommand.Forward), new("Ctrl+Alt+F", "Forward as an attachment", Key.F, Ctrl | Alt, MailCommand.ForwardAsAttachment),
-            new("Enter or Ctrl+O", "Open in its own window", Key.O, Ctrl, MailCommand.Open), new("Ctrl+Click", "Open in a new tab"), new("Ctrl+Shift+Click", "Add one email to the selection, or take it out"), new("Ctrl+Q", "Mark as read", Key.Q, Ctrl, MailCommand.MarkRead), new("Ctrl+U", "Mark as unread", Key.U, Ctrl, MailCommand.MarkUnread),
+            new("Enter or Ctrl+O", "Open in its own window", Key.O, Ctrl, MailCommand.Open), new("Ctrl+Click or middle click", "Open in a new tab"), new("Ctrl+Shift+Click", "Add one email to the selection, or take it out"), new("Ctrl+Q", "Mark as read", Key.Q, Ctrl, MailCommand.MarkRead), new("Ctrl+U", "Mark as unread", Key.U, Ctrl, MailCommand.MarkUnread),
             new("Insert", "Flag for today, or mark complete", Key.Insert, 0, MailCommand.ToggleFlag), new("Delete or Ctrl+D", "Delete", Key.Delete, 0, MailCommand.Delete), new("Shift+Delete", "Delete permanently", Key.Delete, Shift, MailCommand.DeletePermanently),
             new("Backspace", "Archive", Key.Back, 0, MailCommand.Archive), new("Ctrl+Shift+V", "Move to a folder", Key.V, Ctrl | Shift, MailCommand.Move), new("Ctrl+Shift+Y", "Copy to a folder", Key.Y, Ctrl | Shift, MailCommand.Copy),
             new("Ctrl+Alt+J", "Junk, or not junk", Key.J, Ctrl | Alt, MailCommand.Junk), new("Ctrl+P", "Print", Key.P, Ctrl, MailCommand.Print), new("F12", "Save as a file", Key.F12, 0, MailCommand.SaveAs), new("Ctrl+Z", "Undo the last mail action", Key.Z, Ctrl, MailCommand.Undo)
@@ -471,7 +560,7 @@ static class KeyList
         [
             new("Ctrl+E or F3", "Search all mail"), new(MainWindow.ListSearchKeys, "Search the list on screen"), new("Esc", "Leave the search"), new("Ctrl+F or F4", "Find in the open email"), new("F6 or Shift+F6", "Next or previous pane"),
             new("Space or Shift+Space", "Page down or up in the open message, then go to the next or previous one"), new("Ctrl+1, Ctrl+2, Ctrl+3", "Mail, calendar, people"), new("Ctrl+Shift+I", "Inbox"), new("Ctrl+Shift+O", "Drafts"), new("Ctrl+Y", "Go to a folder"),
-            new("F9", "Send and receive"), new("Ctrl+,", "Preferences")
+            new("Ctrl+W", "Close the tab on screen. A draft is kept"), new("F9", "Send and receive"), new("Ctrl+,", "Preferences")
         ]),
         ("Writing",
         [

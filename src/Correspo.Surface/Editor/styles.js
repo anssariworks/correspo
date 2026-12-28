@@ -12,10 +12,18 @@ function wordAt() {
   for (const m of node.data.matchAll(/[\p{L}\p{M}\p{N}'’_-]+/gu)) if (m.index <= at && m.index + m[0].length >= at) return { node, from: m.index, to: m.index + m[0].length };
   return null;
 }
+/** The one word that is selected, with or without the space beside it. A double click takes the space after the word along. */
+function chosenWord() {
+  const parts = reach().filter(p => p.node.data.slice(p.from, p.to).trim());
+  if (parts.length !== 1) return null;
+  const { node, from, to } = parts[0], text = node.data.slice(from, to), first = from + text.length - text.trimStart().length, last = to - (text.length - text.trimEnd().length);
+  for (const m of node.data.matchAll(/[\p{L}\p{M}\p{N}'’_-]+/gu)) if (m.index <= first && m.index + m[0].length >= last) return { node, from: m.index, to: m.index + m[0].length };
+  return null;
+}
 /** The word at the caret, or the selection when it is one word. */
 export function oneWord() {
-  const r = range(), word = wordAt();
-  if (!word || !r.collapsed && !(r.endContainer === word.node && r.endOffset <= word.to && r.startOffset >= word.from)) return null;
+  const word = range().collapsed ? wordAt() : chosenWord();
+  if (!word) return null;
   const text = word.node.data.slice(word.from, word.to), at = /^['’_-]*/.exec(text)[0].length, own = text.slice(at).replace(/['’_-]+$/, '');
   return own ? { node: word.node, from: word.from + at, to: word.from + at + own.length, text: own } : null;
 }

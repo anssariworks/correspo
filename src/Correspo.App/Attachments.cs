@@ -4,7 +4,13 @@ using System.Windows.Media.Imaging;
 namespace Correspo.Shell;
 
 /// <summary>One attachment with a way to fetch exactly its bytes.</summary>
-public sealed record AttachmentItem(string Name, string Type, long Size, AttachmentKind Kind, Func<CancellationToken, Task<byte[]>> Bytes, string? Url = null, Action? Remove = null, Func<Task>? Open = null);
+public sealed record AttachmentItem(string Name, string Type, long Size, AttachmentKind Kind, Func<CancellationToken, Task<byte[]>> Bytes, string? Url = null, Action? Remove = null, Func<Task>? Open = null)
+{
+    /// <summary>What can be done with a file before it is sent. Only a draft has this.</summary>
+    public Func<IEnumerable<Control>>? Prepare { get; init; }
+    /// <summary>The email it came with. Null for a file in a draft.</summary>
+    public MessageHeader? From { get; init; }
+}
 
 /// <summary>
 /// Places the files so that every name can be read whole. While all fit on one line each is as wide as its name. Otherwise they stand on common columns,
@@ -197,9 +203,12 @@ public sealed class AttachmentStrip : Border
             if (CanPreview(item.Name)) yield return Option("Preview", () => _ = PreviewAsync(item));
             yield return Option("Open", () => _ = OpenAsync(item), "Enter", enabled: !blocked, why: "This file type can run code, so Correspo doesn't open it.");
             yield return Option("Save as…", () => _ = SaveAsync(item));
+            // Foldera's picker has a row of Correspo's own, with a button for each of the two. Windows' window has no room for that.
+            if (item.From != null && !QuickPick.There) yield return Option("Save with date and sender…", () => _ = SaveAsync(item, true)).Id("Attachment.SaveNamed");
             yield return Option("Copy", () => _ = CopyAsync(item));
             if (items.Count > 1 && item.Remove == null && !alone) yield return Option("Save all attachments…", () => _ = SaveAllAsync());
         }
+        if (item.Prepare?.Invoke().ToList() is { Count: > 0 } before) { yield return new Separator(); foreach (var step in before) yield return step; }
         if (item.Remove != null) { yield return new Separator(); yield return Option("Remove", item.Remove); }
     }
     static bool CanPreview(string name) => Path.GetExtension(name).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp" or ".tif" or ".tiff" or ".txt" or ".csv" or ".log" or ".md";
@@ -247,48 +256,54 @@ public sealed class AttachmentStrip : Border
     internal static Action<string>? Launched;
     internal static Func<string, string?>? SavePath;
 #endif
-    public async Task SaveAsync(AttachmentItem item)
+    /// <param name="named">With the date and the sender of its email in the name that is offered.</param>
+    public async Task SaveAsync(AttachmentItem item, bool named = false)
     {
-        var name = Files.SafeName(item.Name); string? path;
+        var name = Files.SafeName(item.Name); string? path; var naming = Naming.Of(item.From, desk.Pref); if (named && naming != null) { naming.Dated = naming.Signed = true; name = naming.Apply(name); }
 #if CHECKS
         if (SavePath != null) path = SavePath(name); else
 #endif
-            path = FilePick.Save(window, "Save attachment", name);
+            path = FilePick.Save(window, "Save attachment", name, naming: naming);
         if (path == null || await LoadAsync(item) is not { } bytes) return;
-        await desk.Guard(async () => { await WriteAsync(path, bytes); desk.Say("Saved " + Path.GetFileName(path), "Show in folder", () => _ = FileManager.ShowAsync(desk, path)); }, $"Could not save {item.Name}.");
+        await desk.Guard(async () => { await WriteAsync(path, bytes, item.From); desk.Say("Saved " + Path.GetFileName(path), "Show in folder", () => _ = FileManager.ShowAsync(desk, path)); }, $"Could not save {item.Name}.");
     }
     public async Task SaveAllAsync()
     {
-        string? folder;
+        string? folder; var naming = Naming.Of(items.FirstOrDefault()?.From, desk.Pref);
 #if CHECKS
         if (SavePath != null) folder = SavePath(""); else
 #endif
-            folder = FilePick.Folder(window, "Save all attachments");
+            folder = FilePick.Folder(window, "Save all attachments", naming);
         if (folder == null) return;
         int saved = 0; string? last = null; var failed = new List<string>();
         foreach (var item in items.Where(i => i.Kind != AttachmentKind.CloudLink))
         {
             var bytes = await LoadAsync(item);
             // Two attachments may share a name. Both are kept.
-            if (bytes != null && await desk.Guard(async () => await WriteAsync(last = Files.Free(folder, item.Name), bytes), $"Could not save {item.Name}.")) saved++; else failed.Add(item.Name);
+            if (bytes != null && await desk.Guard(async () => await WriteAsync(last = Files.Free(folder, naming?.Apply(item.Name) ?? item.Name), bytes, item.From), $"Could not save {item.Name}.")) saved++; else failed.Add(item.Name);
         }
         if (failed.Count > 0) desk.Say($"Saved {saved} of {saved + failed.Count}. Not saved: {string.Join(", ", failed)}", problem: true);
         else if (last != null) desk.Say($"Saved {Plural(saved, "attachment")}", "Show in folder", () => _ = FileManager.ShowAsync(desk, last));
     }
-    static async Task WriteAsync(string path, byte[] bytes)
+    async Task WriteAsync(string path, byte[] bytes, MessageHeader? from)
     {
         // A failed save must not leave half a file under the final name.
         var part = path + "." + Guid.NewGuid().ToString("N")[..6] + ".part";
         try { await File.WriteAllBytesAsync(part, bytes); File.Move(part, path, true); }
         catch { File.Delete(part); throw; }
-        await Files.MarkFromInternetAsync(path);
+        string? code = from == null ? null : desk.Saved.Code(); await Files.MarkFromInternetAsync(path, code); await desk.Saved.NoteAsync(code, path, bytes, from);
+    }
+    /// <summary>A file on its way to another program or folder. Where it ends up nobody says, but its mark goes along.</summary>
+    async Task<string> PassingAsync(AttachmentItem item, byte[] bytes)
+    {
+        string? code = item.From == null ? null : desk.Saved.Code(); var path = await desk.TemporaryAsync(item.Name, bytes, code); await desk.Saved.NoteAsync(code, null, bytes, item.From); return path;
     }
     async Task CopyAsync(AttachmentItem item)
     {
         if (await LoadAsync(item) is not { } bytes) return;
         await desk.Guard(async () =>
         {
-            var files = new System.Collections.Specialized.StringCollection { await desk.TemporaryAsync(item.Name, bytes) };
+            var files = new System.Collections.Specialized.StringCollection { await PassingAsync(item, bytes) };
             Clipboard.SetFileDropList(files); desk.Say("Copied " + item.Name);
         }, "Could not copy the file.");
     }
@@ -306,7 +321,7 @@ public sealed class AttachmentStrip : Border
         var began = Stopwatch.GetTimestamp(); if (await LoadAsync(item) is not { } bytes) return;
         await desk.Guard(async () =>
         {
-            var data = new DataObject(); data.SetFileDropList([await desk.TemporaryAsync(item.Name, bytes)]);
+            var data = new DataObject(); data.SetFileDropList([await PassingAsync(item, bytes)]);
 #if CHECKS
             if (Dragged != null) { Dragged(data); return; }
 #endif
@@ -387,10 +402,11 @@ public static class Pasteboard
 
 public static class MailTo
 {
-    public static async Task ComposeAsync(FrameWindow owner, string link)
+    /// <param name="account">The account it is sent from, or null for the usual one.</param>
+    public static async Task ComposeAsync(FrameWindow owner, string link, string? account = null)
     {
         var (to, cc, subject, body) = Parse(link);
-        await owner.Desk.ComposeAsync(owner, ComposeMode.New, null, adjust: d => Task.FromResult(d with
+        await owner.Desk.ComposeAsync(owner, ComposeMode.New, null, account, adjust: d => Task.FromResult(d with
         {
             To = to, Cc = cc, Subject = subject.Length > 0 ? subject : d.Subject,
             Html = body.Length > 0 ? string.Concat(body.ReplaceLineEndings("\n").Split('\n').Select(l => $"<p>{(l.Length == 0 ? "<br>" : System.Net.WebUtility.HtmlEncode(l))}</p>")) + d.Html : d.Html

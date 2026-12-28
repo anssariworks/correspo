@@ -59,6 +59,8 @@ sealed class CalendarReminders
         var mail = !book.Work.Can(Capability.ChangeState) ? [] : flagged.Where(m => m.Header.Flag.Reminder is { } at && at <= now && Open(Key(m), at)).Select(m => new Reminder(Key(m), m.Header.Flag.Reminder!.Value, null, m));
         return events.Concat(mail).OrderBy(r => r.Start).ToList();
     }
+    /// <summary>Whether the user is in a meeting: something in one of their own calendars that others see as busy, and that lasts less than a day.</summary>
+    internal bool Meeting(DateTimeOffset now) => upcoming != null && book.Lay(upcoming).Any(i => i.Event is { Cancelled: false, AllDay: false, ShowAs: BusyStatus.Busy or BusyStatus.OutOfOffice } && i.Event.MyResponse != ResponseStatus.Declined && StartOf(i) <= now && EndOf(i) > now);
     internal async Task CheckAsync()
     {
         if (stopped || checking) return;
@@ -71,7 +73,7 @@ sealed class CalendarReminders
                 mailStale = false;
                 flagged = (await book.Work.Mailbox.ListAsync(new ListScope(ScopeKind.Flagged), BoxFilter.All, book.Work.Life)).Rows.Where(m => m.Header.Flag is { State: FlagState.Flagged, Reminder: not null }).ToList();
             }
-            if (book.State.Remind && (stale || (now - loaded).Duration() > TimeSpan.FromMinutes(30)))
+            if ((book.State.Remind || book.Desk.Pref.QuietMeetings) && (stale || (now - loaded).Duration() > TimeSpan.FromMinutes(30)))
             {
                 // Shared calendars belong to a team, so their events don't call for the user's attention.
                 var own = book.Accounts.Where(a => !a.Shared).Select(a => a.Id).ToList(); stale = false;

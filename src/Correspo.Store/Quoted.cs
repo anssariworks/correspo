@@ -46,6 +46,9 @@ static class Quoted
         }
         return found;
     }
+    /// <summary>The email with this Message-ID. A copy in Deleted Items or Junk only where there is no other.</summary>
+    public static MessageHeader? Same(Db db, Headers headers, string account, string id) => Chains.CleanId(id) is { Length: > 0 } mid && db.All("SELECT m.id, m.version FROM message m JOIN account a ON a.id = m.account WHERE m.mid=$1 AND a.name=$2 AND m.gone=0 AND m.draft=0 ORDER BY m.zone, m.files DESC, m.id LIMIT 1",
+        r => (r.GetInt64(0), r.GetInt64(1)), mid, account) is [var (row, version)] ? headers.Get(db, row, version) : null;
     static string Topic(string subject) => SubjectText.Parse(subject).Topic;
 
     internal static bool Agrees(QuotedHead head, MessageHeader email)

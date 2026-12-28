@@ -97,6 +97,38 @@ public sealed class TabShape : FrameworkElement
     }
 }
 
+/// <summary>
+/// Something carried with the mouse brings up the tab it rests on, so it can be dropped into what lies behind that tab. Passing over tabs on the way changes nothing.
+/// What it is and where it comes from doesn't matter here: a file of Foldera, an attachment of an email, an email of the list. The page behind the tab knows what it can take.
+/// </summary>
+sealed class TabRest
+{
+    internal static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(450);
+    /// <summary>Drawn like a tab under the pointer. Windows doesn't tell where the pointer is while something is carried.</summary>
+    public static readonly DependencyProperty HeldProperty = DependencyProperty.RegisterAttached("Held", typeof(bool), typeof(TabRest));
+    public static bool GetHeld(DependencyObject of) => (bool)of.GetValue(HeldProperty);
+    public static void SetHeld(DependencyObject of, bool value) => of.SetValue(HeldProperty, value);
+
+    readonly DispatcherTimer rest = new() { Interval = Pause }; Button? over; Action? bring; bool left;
+    public TabRest() => rest.Tick += (_, _) => { rest.Stop(); if (over != null && !TabShape.GetChosen(over)) bring?.Invoke(); };
+    /// <param name="show">Brings the tab up.</param>
+    /// <param name="takes">Whether what is carried can be let go right on the tab, and then <paramref name="take"/> gets it.</param>
+    public void On(Button tab, Action show, Func<IDataObject, bool>? takes = null, Action<IDataObject>? take = null)
+    {
+        tab.AllowDrop = true;
+        void Over(object _, DragEventArgs e)
+        {
+            e.Handled = true; e.Effects = takes?.Invoke(e.Data) == true ? DragDropEffects.Copy & e.AllowedEffects : DragDropEffects.None; left = false;
+            if (over == tab) return; Leave(); (over, bring) = (tab, show); SetHeld(tab, true); rest.Start();
+        }
+        tab.DragEnter += Over; tab.DragOver += Over;
+        // Going from the icon to the words of the same tab is told as leaving and coming. Only when nothing comes was it left, or let go with Esc.
+        tab.DragLeave += (_, _) => { if (over != tab) return; left = true; tab.Dispatcher.BeginInvoke(() => { if (left && over == tab) Leave(); }); };
+        tab.Drop += (_, e) => { e.Handled = true; Leave(); if (takes?.Invoke(e.Data) == true) take?.Invoke(e.Data); };
+    }
+    void Leave() { rest.Stop(); if (over != null) SetHeld(over, false); over = null; bring = null; left = false; }
+}
+
 /// <summary>The tabs of open drafts. Each keeps its natural width while all fit. Then the widest give way first, down to a least width,
 /// and only then does the strip scroll: with the wheel, or when a tab is brought into view.</summary>
 sealed class TabStrip : Panel
@@ -230,7 +262,7 @@ static class SearchBox
     /// <summary>A button inside the field. Smaller than a button that stands alone, because the field around it is the larger target.</summary>
     public static Button Inside(string hint, string glyph, Action action)
     {
-        var b = IconButton(hint, glyph, action, "Sub", 12); b.Cursor = Cursors.Arrow;
+        var b = IconButton(hint, glyph, action, "Sub", 12);
         return b;
     }
     /// <summary>Sizes that follow the Compact preference.</summary>

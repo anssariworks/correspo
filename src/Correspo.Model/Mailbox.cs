@@ -68,6 +68,12 @@ public interface IMailbox : IAsyncDisposable
     /// The emails of this mailbox that are quoted in this one, one answer for each header in the same order. An email names the one it answers, and that one the one before it.
     /// What a header says has to agree, so there is no answer where it isn't certain.
     /// </summary>
+    /// <summary>The email with the number its sender gave it, wherever in the mailbox it lies now.</summary>
+    Task<MessageHeader?> SameAsync(string account, string internetId, CancellationToken cancel);
+    /// <summary>Whether the user has ever sent mail to this address.</summary>
+    Task<bool> WrittenToAsync(string address, CancellationToken cancel) => Task.FromResult(true);
+    /// <summary>Who a sender may be taken for: somebody the user writes to, when the address is new here. Null for everybody else.</summary>
+    Task<Unfamiliar?> UnfamiliarAsync(MessageHeader message, CancellationToken cancel) => Task.FromResult<Unfamiliar?>(null);
     Task<IReadOnlyList<MessageHeader?>> QuotedAsync(MessageKey key, IReadOnlyList<QuotedHead> heads, CancellationToken cancel);
     /// <summary>What a rule would find in one folder. It is looked up here, by the same meaning the service gives the rule, and nothing is changed.</summary>
     Task<RuleFind> FitsAsync(MailRule rule, string account, string folder, CancellationToken cancel);
@@ -97,6 +103,10 @@ public sealed record DraftAttachment(string Id, string Name, string ContentType,
     string? ContentId = null, string? SourcePath = null, AttachmentKind Kind = AttachmentKind.File, string? Url = null);
 
 /// <summary>Html holds the complete editable document body, with inline images as cid: references.</summary>
+/// <param name="Known">Who the user knows. Without a name it is a domain.</param>
+/// <param name="Alike">The two addresses are nearly the same to the eye.</param>
+public sealed record Unfamiliar(MailAddress Known, bool Alike);
+
 public sealed record Draft
 {
     public required Guid Id { get; init; }

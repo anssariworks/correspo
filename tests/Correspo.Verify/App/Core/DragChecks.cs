@@ -28,11 +28,14 @@ sealed class DragChecks : IChecks
     static bool Real() { nint input = OpenInputDesktop(0, false, 1); try { return NameOf(input) is { Length: > 0 } name && name == NameOf(GetThreadDesktop(GetCurrentThreadId())); } finally { if (input != 0) CloseDesktop(input); } }
 
     /// <summary>Press, move in steps as a hand does, let go. Not on the window's own thread, which is busy with the drag meanwhile.</summary>
-    static Task HandAsync(Point from, Point to, int holding = 0) => Task.Run(() =>
+    /// <param name="then">Where it goes on to after it was held for a while.</param>
+    static Task HandAsync(Point from, Point to, int holding = 0, Point? then = null) => Task.Run(() =>
     {
         SetCursorPos((int)from.X, (int)from.Y); Thread.Sleep(150); mouse_event(2, 0, 0, 0, 0); Thread.Sleep(60);
         for (int i = 1; i <= 30; i++) { SetCursorPos((int)(from.X + (to.X - from.X) * i / 30), (int)(from.Y + (to.Y - from.Y) * i / 30)); mouse_event(1, 0, 0, 0, 0); Thread.Sleep(i < 5 ? 40 : 16); }
-        Thread.Sleep(250 + holding); mouse_event(4, 0, 0, 0, 0); Thread.Sleep(100);
+        Thread.Sleep(250 + holding);
+        if (then is { } on) for (int i = 1; i <= 25; i++) { SetCursorPos((int)(to.X + (on.X - to.X) * i / 25), (int)(to.Y + (on.Y - to.Y) * i / 25)); mouse_event(1, 0, 0, 0, 0); Thread.Sleep(i == 25 ? 300 : 16); }
+        mouse_event(4, 0, 0, 0, 0); Thread.Sleep(100);
     });
 
     public async Task RunAsync(Suite suite)
@@ -65,6 +68,13 @@ sealed class DragChecks : IChecks
             await HandAsync(body.PointToScreen(new(at[0], at[1])), to); await World.SoonAsync(() => got.Count > 0);
             suite.Check(got.Count == 1 && got[0].SequenceEqual(proof) && names[0].Contains("Proof sheet", StringComparison.Ordinal), "a file is dragged out of an email with the mouse", $"{got.Count} dropped, {over} times over the window, {string.Join(",", names)}");
             suite.Check(body.Shown == reader.Row!.Key && Mouse.LeftButton == MouseButtonState.Released, "and the email is as it was before");
+            // Over a tab: the draft behind it comes up while the file is held, and gets it. The way goes from the email to the tab and on into the page of the draft.
+            World.Click(main.CommandButton(MailCommand.New)); var draft = await main.ComposerAsync(); draft.SubjectBox.Text = "For the proofs"; await World.SettleAsync(300); var tab = main.Drafts.Single().Tab; World.Click(World.ById<Button>(main, "Tab.Mail")); await World.SettleAsync(600);
+            var held = World.All<Button>(reader.Files).First(b => b.IsVisible && b.ActualWidth > 60); var way = new List<string>(); void See(string what) { if (way.LastOrDefault() != what) way.Add(what); }
+            tab.PreviewDragEnter += (_, _) => See("over the tab"); draft.PreviewDragEnter += (_, _) => See("over the draft"); draft.PreviewDrop += (_, _) => See("let go on the draft"); draft.Editor.FilesDropped += f => See("let go in the text"); draft.IsVisibleChanged += (_, _) => See(draft.IsVisible ? "the draft is up" : "the draft is gone"); main.PreviewDragOver += (_, e) => { if (!tab.IsMouseOver) See("elsewhere"); };
+            await HandAsync(held.PointToScreen(new(held.ActualWidth / 3, held.ActualHeight / 2)), tab.PointToScreen(new(40, tab.ActualHeight / 2)), 700, main.PointToScreen(new(main.ActualWidth - 420, main.ActualHeight - 160)));
+            await World.SoonAsync(() => World.All<AttachmentStrip>(draft).Any(a => a.Items.Count > 0)); suite.Check(main.Compose == draft && World.All<AttachmentStrip>(draft).Single().Items is [{ Name: "Own notes.pdf" }], "a file carried over a tab opens the draft behind it and is dropped there", string.Join(", ", way.Concat(World.All<AttachmentStrip>(draft).Single().Items.Select(i => i.Name))));
+            await main.CloseDraftAsync(main.Drafts.Single()); await World.SettleAsync(500);
             // A drag that ends where it began changes nothing, and the next press is an ordinary one.
             got.Clear(); names.Clear(); over = 0; var chip = World.All<Button>(reader.Files).First(b => b.IsVisible && b.ActualWidth > 60); await HandAsync(chip.PointToScreen(new(chip.ActualWidth / 3, chip.ActualHeight / 2)), to); await World.SoonAsync(() => got.Count > 0);
             suite.Check(got.Count == 1 && got[0].SequenceEqual(own), "a file of the email itself is dragged in the same way", $"{got.Count} dropped, {over} times over the window, {string.Join(",", names)}");

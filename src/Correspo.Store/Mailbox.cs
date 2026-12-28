@@ -122,6 +122,17 @@ public sealed partial class Mailbox : IMailbox
     public Task<IReadOnlyList<MessageHeader?>> QuotedAsync(MessageKey key, IReadOnlyList<QuotedHead> heads, CancellationToken cancel) =>
         AskAsync((_, db, _, _) => Quoted.Find(db, headers, key, heads), cancel);
 
+    public Task<bool> WrittenToAsync(string address, CancellationToken cancel)
+    {
+        var written = recipients.Everyone(); return AskAsync((_, db, _, _) => Familiar.WrittenTo(db, headers, written, address), cancel);
+    }
+    public Task<Unfamiliar?> UnfamiliarAsync(MessageHeader message, CancellationToken cancel)
+    {
+        var written = recipients.Everyone(); var accounts = Accounts; return AskAsync((_, db, _, _) => Familiar.Look(db, headers, written, accounts, message), cancel);
+    }
+    public Task<MessageHeader?> SameAsync(string account, string internetId, CancellationToken cancel) =>
+        AskAsync((_, db, _, _) => Quoted.Same(db, headers, account, internetId), cancel);
+
     public Task<MessageHeader?> HeaderAsync(MessageKey key, CancellationToken cancel) =>
         AskAsync((reader, db, local, _) => key.IsLocalDraft
             ? local.Items.Where(d => d.Draft.Id == key.DraftId).Select(d => DraftSet.Header(d.Draft, d.Text, "")).FirstOrDefault()

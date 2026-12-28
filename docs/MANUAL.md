@@ -21,7 +21,7 @@ Preferences, Accounts changes the choice at any time and shows the introduction 
 | `mailto:...` | Starts a new message. |
 | `<file>.eml` | Opens a saved message. |
 
-Data lives in `%LOCALAPPDATA%\Correspo`. Closing Correspo and deleting that folder resets everything.
+Data lives in `%LOCALAPPDATA%\Correspo`. Closing Correspo and deleting that folder resets everything. The settings file in your documents stays: see "Settings in one file".
 
 ## Good to know
 
@@ -38,11 +38,14 @@ Data lives in `%LOCALAPPDATA%\Correspo`. Closing Correspo and deleting that fold
 - **Synonyms** are in the menu of a right-clicked word. "More synonyms…" opens that word at Merriam-Webster in your browser.
 - **Lists.** The arrows beside the two list buttons offer other bullets and numbers. A right-click in a numbered list restarts it, goes on from the list before it, or sets the number it begins with.
 - **Mentions.** Type @ and a name, and choose the person. They are added to To.
-- **Tabs.** Ctrl+click opens an email in a tab of its own, and so does "Open in new tab" in its menu. Ctrl+Shift+click picks several emails.
+- **Tabs.** Ctrl+click opens an email in a tab of its own, and so does "Open in new tab" in its menu. Ctrl+Shift+click picks several emails. The middle mouse button opens a tab as well, and on a tab it closes it. Ctrl+W closes the tab in front. Hold a file or an email over a tab and it opens after a moment; on the tab of a draft you can also let go.
+- **Attach** offers the files you used last, opened or saved, also those that Office opens from OneDrive. A program that doesn't tell Windows what it opens isn't in there.
+- **Fonts.** The lists hold the common Microsoft fonts that your PC has. Aptos often isn't among them, because Office keeps it to itself. Preferences, Writing then has a link to Microsoft's free download. A text in a font your PC lacks keeps its name, and the font box says that another one is shown.
+- **Back to the top.** Once you have scrolled down a long email, an arrow at its lower right leads back up.
 - **From a search into the email.** An email that you open from a search shows the words you searched for, with their count and arrows. Up and Down go from one to the next, and Esc closes it.
 - **Suggestions.** Grey words after the caret show how you usually go on. Tab takes them. They are learned on this PC from your sent mail; Preferences, Writing has the switch and "Forget what was learned".
 - **Recall and resend** are in the menu of a sent message. In a Microsoft 365 mailbox Microsoft does the recalling, by its rules: [MICROSOFT-365.md](MICROSOFT-365.md).
-- **Meetings** can carry files, be saved as drafts, and show in the calendar as soon as you send them. Dragging over a time in the calendar opens a menu with "New event", "New all-day event" and "New online meeting"; a double-click starts an event at once. If you only add or remove people, Correspo asks whether everybody gets the update or only they do. Drag the edges of the shaded time in the availability box to make the meeting longer or shorter.
+- **Meetings** can carry files, be saved as drafts, and show in the calendar as soon as you send them. Dragging over a time in the calendar opens a menu with "New event", "New all-day event" and "New online meeting"; a double-click starts an event at once. A meeting that you drag to another time opens with that time filled in, and nobody hears of it before you send. An event of your own moves at once, with Undo. If you only add or remove people, Correspo asks whether everybody gets the update or only they do. Drag the edges of the shaded time in the availability box to make the meeting longer or shorter.
 - **Rules** are a page in Preferences. They belong to the mailbox, so in Microsoft 365 they also work while Correspo is closed. The + beside "Mail folders" makes a folder.
 - **Sending** waits a few seconds, so you can cancel. Closing Correspo while a message is still waiting asks first.
 - **Schedule send** is behind the arrow at the foot of Send. In a Microsoft 365 mailbox Microsoft sends the email at its time, even with this PC switched off. With other accounts Correspo does it, so it has to be open then. The waiting email is in Drafts; right-click it to send it now, change the time, or cancel and edit.
@@ -58,6 +61,12 @@ Data lives in `%LOCALAPPDATA%\Correspo`. Closing Correspo and deleting that fold
 - **Subjects with the same name** but different people stand under one row. Its arrow opens it.
 - **If something goes wrong,** Preferences, About, "Copy details for a problem report" gathers versions and errors, without mail, names or addresses.
 - **Your Outlook signature** is never copied by itself. If you want it as a backup: Preferences, Signatures, "Import…" opens in Outlook's own signature folder.
+- **The Attach menu** lists the files you had open last, then "Choose files…" for any other file.
+- **Compress** is in the arrow menu of a file you have attached. It makes photos, Word, PowerPoint, Excel and PDF files smaller by giving their pictures a sensible size. Your own file stays as it is, and only the copy in the email changes. Signed and protected PDFs are left alone. So is a file that would hardly get smaller. "Rename…" is in the same menu.
+- **Date and sender in file names.** While you save, two buttons beside the name add the date and the sender of the email. Preferences, Reading, "Files you save" sets how the date is written; at first it is 20261228.
+- **From a file to its email** [Experimental]. Switch on "Find the email a saved file came with" in Preferences, Reading. From then on a right-click on a file you saved offers "Show its email". It also works after the file was renamed, moved or edited. Files saved before the switch are not known.
+- **Unsubscribe** stands above an email from a mailing list that offers it. Correspo asks before it does anything.
+- **Known name, new address.** Correspo says so when somebody you know seems to write from an address you have never seen, or from one that nearly looks like a known one. Preferences, Reading has the switch.
 - **Attaching and saving** open Foldera's Quick Picker when Foldera is running and its Quick Picker is switched on (in Foldera's own settings). To attach, choose a file and press "Use file". To save, go to a folder or select one; the bottom row shows the file name and that folder, and Save puts it there. Otherwise Windows' own window opens.
 - **Undo.** Ctrl+Z works in every field, To, Cc and Bcc included.
 - **Subjects** can be sorted by latest mail, by activity (most messages first) or from A to Z. Click the button beside "Subjects", or right-click it to choose.
@@ -65,9 +74,12 @@ Data lives in `%LOCALAPPDATA%\Correspo`. Closing Correspo and deleting that fold
 - **The Alt key does nothing** in Correspo. Alt+F4, Alt+Tab and AltGr letters still work, because those belong to Windows and to the keyboard.
 - **Back and Forward buttons** are off. Preferences, Appearance brings them back; the mouse's own back and forward buttons work either way.
 - **The open email in the list** has an outline or is filled with the accent colour: Preferences, Appearance.
-- **New mail** shows in the corner while you work in another program, with the first words of its text and a flag to press.
+- **New mail** shows in the corner while you work in another program, with the first words of its text and a flag to press. The bell on it keeps Correspo quiet for an hour or until tomorrow. Preferences, Notifications sets whose mail is announced, from which accounts, with or without a sound, and the hours, days and meetings in which it isn't. The number on the taskbar button counts unread emails in the Inbox.
 - **Sender circles** show a picture when the mailbox supplies one, and initials otherwise. The read-only Outlook connection supplies none yet.
 - **Updates.** A copy that was installed with the setup program looks for a newer version at its start and once a day: Preferences, About has the switch. The Microsoft Store updates its own copies, and a portable copy is replaced by hand.
+- **What's new.** After an update an email from Correspo opens once with the changes. It isn't in your mailbox and is gone when you leave it. Preferences, About shows it again.
+- **Default mail app.** Preferences, Accounts puts Correspo on Windows' list of mail apps and opens the page of Windows where you choose it.
+- **Settings in one file.** Once you have added an account, Correspo keeps `Correspo settings (name of the PC).json` in the folder `Correspo` in your documents, and keeps it up to date. It holds settings, signatures and accounts, without passwords and without mail. On a new PC, put it into the same folder before the first start, and Correspo offers to bring everything back. Preferences, Accounts can also read it later, or switch it off.
 - **Automatic replies** are a page in Preferences. Type in "Search settings" (F3) to find any setting.
 
 ## Build
@@ -95,7 +107,7 @@ The scripts use the .NET SDK in `.tools\dotnet`, or an installed .NET 10 SDK whe
 .\SmokeFoldera.ps1               # opening, choosing and saving with the real Foldera, if it is on this PC
 ```
 
-`Verify.ps1` builds once, runs independent areas side by side on disposable profiles and measures speed alone at the end. It fails when a check fails, when an area hangs, when an area doesn't run, and when an area runs fewer checks than it should.
+`Verify.ps1` builds once, runs the areas on disposable profiles and measures speed alone at the end. It leaves you the PC: low priority, half of the processor, and never more than two areas at once. The second only starts while there is memory to spare. `-Lanes 4` makes it faster when nobody is working there. It fails when a check fails, when an area hangs, when an area doesn't run, and when an area runs fewer checks than it should.
 
 The checks open real windows, but on a hidden desktop of their own, so nothing appears on your screen and you can keep working. A handful of checks need the real screen or the Windows clipboard and report "untested" there. Run those for a few seconds with the windows visible:
 

@@ -34,6 +34,7 @@
     <InternalsVisibleTo Include="Correspo.Verify" Condition="'$(Checks)' == 'true'" />
     <Resource Include="correspo.ico" />
     <EmbeddedResource Include="Synonyms.txt" LogicalName="Synonyms.txt" />
+    <EmbeddedResource Include="News.txt" LogicalName="News.txt" />
     <AssemblyMetadata Include="UpdateFeed" Value="$(UpdateFeed)" />
     <AssemblyMetadata Include="GoogleSignIn" Value="$(GoogleSignIn)" />
     <!-- Windows' own API projection. Compiling all of it ahead of time costs 35 MB for the few calls used. -->
@@ -41,6 +42,8 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Velopack" Version="1.2.161" />
+    <!-- 6.2.4 is the last version under the MIT licence. -->
+    <PackageReference Include="PDFsharp" Version="[6.2.4]" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Correspo.Model\Correspo.Model.csproj" />

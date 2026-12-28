@@ -182,14 +182,17 @@ public sealed partial class CalendarBook
             if (choice is not (0 or 1)) return;
             if (choice == 0) scope = SeriesScope.ThisOccurrence;
         }
+        await FormAsync(window, e, scope);
+    }
+    /// <param name="moved">Where it was dragged. The event opens with that time filled in, and nothing happens before its button is pressed.</param>
+    async Task FormAsync(FrameWindow window, CalendarEvent e, SeriesScope scope, CalendarEvent? moved = null) =>
         await Desk.Guard(async () =>
         {
             e = await SettledAsync(e); var occurrence = scope == SeriesScope.WholeSeries && Repeats(e) ? null : e.Occurrence;
             var fresh = Provider == null ? null : await Provider.EventByUidAsync(e.Account, e.Uid, occurrence, Work.Life);
             if (fresh == null) throw new MailException(MailError.NotFound, "It is no longer in the calendar.");
-            MeetingWindow.Open(window, fresh, scope);
+            var form = MeetingWindow.Open(window, fresh, scope); if (moved != null) form.MoveTo(moved);
         }, "Could not open the event.");
-    }
     public MainWindow? Main => Application.Current.Windows.OfType<MainWindow>().FirstOrDefault(m => m.Desk == Desk);
     public void Reveal(CalendarEvent e)
     {
@@ -225,7 +228,10 @@ public sealed partial class CalendarBook
     static SeriesScope ScopeOf(CalendarEvent e) => One(e) ? SeriesScope.ThisOccurrence : SeriesScope.WholeSeries;
     static Waiting Going(CalendarEvent e, DateTimeOffset? occurrence) => new(e.Account, e.Uid, occurrence);
 
-    /// <summary>Moves or resizes what the user sees. Of a series, only this occurrence changes. People are told only after a yes.</summary>
+    /// <summary>
+    /// Moves or resizes what the user sees. Of a series, only this occurrence changes. An event with other people in it opens with its new time instead: there it can be looked over,
+    /// given a line of explanation, and sent.
+    /// </summary>
     public async Task<bool> MoveAsync(FrameWindow window, CalendarItem item, DateTime start, DateTime end)
     {
         var e = item.Event;
@@ -237,17 +243,16 @@ public sealed partial class CalendarBook
             return false;
         }
         var next = Moved(e, item, start, end); var scope = ScopeOf(e);
-        bool notify = e.Attendees.Count > 0; string when = CalendarTime.Range(start, end, e.AllDay, Today);
-        if (notify && Dialog.Ask(window, "Send this change?", $"“{TitleOf(e)}” moves to {when}. An update goes to {People(e)}.{(One(e) ? " Only this occurrence changes." : "")}", "Send update", "Cancel") != 0) return false;
+        if (e.Attendees.Count > 0) { await FormAsync(window, e, scope, next); return false; }
+        string when = CalendarTime.Range(start, end, e.AllDay, Today);
         return await Go();
         Task<bool> Go()
         {
             var ready = SettledAsync(e);
             return ActAsync(window, async calendar =>
             {
-                var there = await ready; await calendar.SaveEventAsync(next with { Id = there.Id, Uid = there.Uid }, scope, notify, Work.Life);
-                if (notify) Desk.Say($"Moved to {when}. The update was sent.");
-                else Desk.Say((One(e) ? "Moved this occurrence to " : "Moved to ") + when, "Undo", () => { e = e with { Id = there.Id, Uid = there.Uid }; _ = Back(); });
+                var there = await ready; await calendar.SaveEventAsync(next with { Id = there.Id, Uid = there.Uid }, scope, false, Work.Life);
+                Desk.Say((One(e) ? "Moved this occurrence to " : "Moved to ") + when, "Undo", () => { e = e with { Id = there.Id, Uid = there.Uid }; _ = Back(); });
             }, "Could not change the event.", new(e.Account, e.Uid, e.Occurrence) { Next = next }, Go);
         }
         Task<bool> Back() => ActAsync(window, async c => { await c.SaveEventAsync(e, scope, false, Work.Life); Desk.Say("Moved back"); }, "Could not move the event back.", new(e.Account, e.Uid, e.Occurrence) { Next = e }, Back);

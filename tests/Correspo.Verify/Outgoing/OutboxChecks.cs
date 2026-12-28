@@ -495,15 +495,18 @@ public sealed class OutboxChecks : IChecks
     static async Task RacesAsync(Suite suite)
     {
         using var world = new World(suite, "races");
-        // Cancellation against submission, over and over with shifting timing.
+        // Cancellation against submission, over and over with shifting timing. In every other round the message is held, and its time comes while it is being cancelled:
+        // the start of the two decides who is likely to win, so both ends are seen on a fast PC and on a slow one.
         int cancelled = 0, sent = 0, wrong = 0;
         for (int i = 0; i < 80; i++)
         {
             var draft = await world.SaveAsync();
             int earlier = world.Provider.Delivered.Length;
-            await world.Outbox.QueueAsync(draft.Id, TimeSpan.Zero, default);
-            if (i % 8 > 0) await Task.Delay(TimeSpan.FromMilliseconds(i % 8 * 2));
-            if (await world.Outbox.CancelAsync(draft.Id, default))
+            bool held = i % 2 == 1; var hold = TimeSpan.FromSeconds(30); await world.Outbox.QueueAsync(draft.Id, held ? hold : TimeSpan.Zero, default);
+            if (!held && i % 8 > 0) await Task.Delay(TimeSpan.FromMilliseconds(i % 8 * 2));
+            var due = held && i % 4 == 3 ? Task.Run(() => world.Clock.Advance(hold)) : Task.CompletedTask;
+            var cancel = world.Outbox.CancelAsync(draft.Id, default); if (held && i % 4 == 1) world.Clock.Advance(hold); await due;
+            if (await cancel)
             {
                 cancelled++;
                 await Task.Delay(5);

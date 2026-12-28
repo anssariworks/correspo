@@ -11,6 +11,8 @@
   <sys:Double x:Key="IconButtonSize" xmlns:sys="clr-namespace:System;assembly=System.Runtime">32</sys:Double>
   <Style TargetType="Button" x:Key="Action">
    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <!-- A button without a pointer of its own takes that of what it stands in, and in a field that is the one for text. -->
+   <Setter Property="Cursor" Value="Arrow"/>
    <Setter Property="Background" Value="Transparent"/>
    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
    <Setter Property="Padding" Value="{DynamicResource ButtonPadding}"/>
@@ -49,6 +51,7 @@
       </Grid>
       <ControlTemplate.Triggers>
        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="veil" Property="Background" Value="{DynamicResource HoverVeil}"/></Trigger>
+       <Trigger Property="local:TabRest.Held" Value="True"><Setter TargetName="veil" Property="Background" Value="{DynamicResource HoverVeil}"/></Trigger>
        <Trigger Property="IsPressed" Value="True"><Setter TargetName="veil" Property="Background" Value="{DynamicResource PickVeil}"/></Trigger>
        <Trigger Property="local:TabShape.Chosen" Value="True"><Setter TargetName="shape" Property="Visibility" Value="Visible"/><Setter TargetName="veil" Property="Background" Value="Transparent"/></Trigger>
        <Trigger Property="local:Ring.Shown" Value="True"><Setter TargetName="veil" Property="BorderBrush" Value="{DynamicResource AccentMark}"/></Trigger>
@@ -123,6 +126,7 @@
   </Style>
   <!-- The icon button: a square target around one glyph. No outline. The ring shows for the keyboard only. Made by UI.IconButton. -->
   <Style TargetType="ButtonBase" x:Key="Icon">
+   <Setter Property="Cursor" Value="Arrow"/>
    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
    <Setter Property="Background" Value="Transparent"/>
    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
@@ -212,6 +216,7 @@
   </Style>
   <!-- A choice that is on or off among its like, as the days of a week. One box in both states: only its fill and the colour of its border change. -->
   <Style TargetType="ToggleButton" x:Key="Choice">
+   <Setter Property="Cursor" Value="Arrow"/>
    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
    <Setter Property="Background" Value="{DynamicResource Field}"/>
@@ -235,6 +240,7 @@
    </Setter>
   </Style>
   <Style TargetType="RadioButton" x:Key="Segment">
+   <Setter Property="Cursor" Value="Arrow"/>
    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
    <Setter Property="Foreground" Value="{DynamicResource Sub}"/>
    <Setter Property="FontSize" Value="{x:Static local:Type.Secondary}"/>

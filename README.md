@@ -181,7 +181,7 @@ The rest are in Preferences, Keyboard.
 <details>
 <summary><strong>Where your mail lives</strong></summary>
 
-On your PC, in `%LOCALAPPDATA%\Correspo`, and with your mail provider, where it already was. Passwords and sign-ins are encrypted by Windows. The mail itself isn't, so switch on device encryption if your laptop leaves the house.
+On your PC, in `%LOCALAPPDATA%\Correspo`, and with your mail provider, where it already was. Passwords and sign-ins are encrypted by Windows. The mail itself isn't, so switch on device encryption if your laptop leaves the house. Your settings, signatures and list of accounts are also in one file in your documents, without passwords, for the day your laptop doesn't come back.
 
 Correspo talks to your mail provider. It loads the pictures in emails from whoever sent them, except in Junk, and that tells the sender you looked. If you installed it with the setup, it asks GitHub once a day whether there's a newer version. You can switch that off. [The whole policy](docs/PRIVACY.md)
 

@@ -40,7 +40,8 @@ function Read-Pe([string]$File){ $b=New-Object byte[] 4096; $s=[IO.File]::Open($
 
 try {
     # ---- The files ----
-    $want=if($Package -match 'arm64'){0xAA64}else{0x8664}
+    # A copy to try out has no processor type in its name. It is made for this PC.
+    $want=if($Package -match 'arm64' -or ($Package -notmatch 'x64' -and $cpu -eq 'arm64')){0xAA64}else{0x8664}
     $files=Get-ChildItem -LiteralPath $Package -Recurse -File
     Test-Fact 'the program is a native build for this processor type' ((Read-Pe "$Package\Correspo.exe") -eq $want) ('0x{0:X4}' -f (Read-Pe "$Package\Correspo.exe"))
     $foreign=$files | Where-Object { $_.Extension -in '.dll','.exe' } | Where-Object { $m=Read-Pe $_.FullName; $m -notin $want,0x14c } | ForEach-Object Name
@@ -98,13 +99,14 @@ try {
 
     # ---- Upgrade and rollback on the same profile ----
     if($Next){
-        $app=Start-Correspo $Next $profile1; $w=$app.Window; $kept=[bool](Wait-For { Get-ByName $w $mark2 } 'the draft in the newer version'); [void](Stop-Correspo $app)
+        $app=Start-Correspo $Next $profile1; $w=$app.Window; $news=$app.News; $kept=[bool](Wait-For { Get-ByName $w $mark2 } 'the draft in the newer version'); [void](Stop-Correspo $app)
         Test-Fact 'a newer version opens the same profile with its drafts' $kept (Get-Item "$Next\Correspo.exe").VersionInfo.ProductVersion
+        if([version]((Get-Item "$Next\Correspo.exe").VersionInfo.ProductVersion -split '\+')[0] -ge [version]'1.2.0'){ $app=Start-Correspo $Next $profile1; [void](Stop-Correspo $app); Test-Fact 'its news comes once, and not at the next start' ($news -and !$app.News) }
         $app=Start-Correspo $Package $profile1; $w=$app.Window; $kept=[bool](Wait-For { Get-ByName $w $mark2 } 'the draft after going back'); Invoke-Element (Get-ByName $w 'Sent'); $sent=[bool](Wait-For { (Get-Rows $w) -match [regex]::Escape($mark) } 'the sent message' 20); [void](Stop-Correspo $app)
         Test-Fact 'going back to this version keeps drafts and mail' ($kept -and $sent)
     }
     # ---- A damaged settings file ----
-    $settings=Get-ChildItem $profile1 -Filter *.json -File | Select-Object -First 1; if($settings){ [IO.File]::WriteAllText($settings.FullName,'{ "Theme": '); $app=Start-Correspo $Package $profile1; Test-Fact 'a damaged settings file does not stop it' $true $settings.Name; [void](Stop-Correspo $app) }
+    $settings=Get-ChildItem $profile1 -Filter *.json -File | Select-Object -First 1; if($settings){ [IO.File]::WriteAllText($settings.FullName,'{ "Theme": '); $app=Start-Correspo $Package $profile1; Test-Fact 'a damaged settings file does not stop it, and counts as no update' (!$app.News) $settings.Name; [void](Stop-Correspo $app) }
 }
 catch { Test-Fact 'the run finished' $false $_.Exception.Message }
 finally { foreach($p in $script:started){ if(!$p.HasExited){ $p.Kill() } } }

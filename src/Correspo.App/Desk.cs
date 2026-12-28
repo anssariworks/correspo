@@ -22,6 +22,7 @@ public sealed partial class Desk
     public AccountBook Accounts { get; }
     public Registrations Registrations { get; }
     public Updates Updates { get; internal set; }
+    internal SavedFiles Saved { get; }
     public Workspace Work { get; private set; } = null!;
     public bool Connected => Work != null;
     readonly string file;
@@ -44,8 +45,22 @@ public sealed partial class Desk
         Pref = Settings.Load(file);
         Palette.Apply(Pref);
         Surface = new SurfaceHost(Path.Combine(profile, "browser"));
-        Company = new(profile, clock); Accounts = new(profile); Registrations = new(profile); Updates = new(clock, () => Pref.AutoUpdates, Record);
+        Company = new(profile, clock); Accounts = new(profile); Registrations = new(profile); Updates = new(clock, () => Pref.AutoUpdates, Record); Saved = new(profile, clock, () => Pref.FindEmails && FileMenu.Possible, Record);
+        // Correspo may lie in another folder than the last time.
+        _ = Task.Run(() => { if (Pref.FindEmails) FileMenu.Put(Record); MailApp.Follow(Record); });
+        Kept = new(this); Accounts.Changed += Kept.Soon; Company.Changed += Kept.Soon;
         CleanOpened();
+    }
+    internal KeptSettings Kept { get; }
+    /// <summary>Takes over settings that came from a file, also before any mailbox is open.</summary>
+    internal void Adopt(Settings next)
+    {
+        next.Mailbox = Pref.Mailbox; (next.W, next.H, next.Maximized, next.Places, next.OpenDrafts) = (Pref.W, Pref.H, Pref.Maximized, Pref.Places, Pref.OpenDrafts); next.PracticeSigned = Pref.PracticeSigned; next.Told = Pref.Told;
+        // The practice mailbox keeps its own, which the file knows nothing of.
+        foreach (var (key, sign) in Pref.Signatures.Where(s => s.Key.StartsWith(Workspace.Practice + "|", StringComparison.Ordinal))) next.Signatures.TryAdd(key, sign);
+        if (!Connected) { Pref = next; SavePreferences(); Restyle(); if (Pref.FindEmails) FileMenu.Put(Record); return; }
+        (Pref.AccountNames, Pref.Favourites, Pref.Welcomed, Pref.SubjectOrder, Pref.SidebarWidth, Pref.ListWidth, Pref.Collapse, Pref.AccountsHidden, Pref.FoldersOpen) = (next.AccountNames, next.Favourites, next.Welcomed, next.SubjectOrder, next.SidebarWidth, next.ListWidth, next.Collapse, next.AccountsHidden, next.FoldersOpen);
+        ApplyPreferences(next);
     }
 
     // ---- Preferences -------------------------------------------------------------------------------------------------
@@ -56,14 +71,16 @@ public sealed partial class Desk
         next.Places = Pref.Places; next.OpenDrafts = Pref.OpenDrafts; next.W = Pref.W; next.H = Pref.H; next.Maximized = Pref.Maximized;
         next.SidebarWidth = Pref.SidebarWidth; next.ListWidth = Pref.ListWidth; next.Collapse = Pref.Collapse; next.AccountsHidden = Pref.AccountsHidden; next.AccountNames = Pref.AccountNames; next.FoldersOpen = Pref.FoldersOpen;
         next.Mailbox = Pref.Mailbox; next.Welcomed = Pref.Welcomed; next.SubjectOrder = Pref.SubjectOrder; next.Favourites = Pref.Favourites;
-        bool words = next.SuggestWords != Pref.SuggestWords, online = next.DraftsOnline && !Pref.DraftsOnline;
-        Pref = next; SavePreferences(); Restyle(); Work.Copies.Limit(Pref.CopiesRoom, Pref.CopiesDays); if (words) _ = SuggestedWords.ChangedAsync(this); if (online) _ = Guard(Work.Online.ReviewAsync, "Not every draft could be put into the mailbox.");
+        bool words = next.SuggestWords != Pref.SuggestWords, online = next.DraftsOnline && !Pref.DraftsOnline, find = next.FindEmails != Pref.FindEmails;
+        Pref = next; SavePreferences(); Restyle(); Work.Copies.Limit(Pref.CopiesRoom, Pref.CopiesDays); if (find) { if (Pref.FindEmails) FileMenu.Put(Record); else { FileMenu.Remove(Record); Saved.Clear(); } } if (words) _ = SuggestedWords.ChangedAsync(this); if (online) _ = Guard(Work.Online.ReviewAsync, "Not every draft could be put into the mailbox.");
     }
     public void Restyle() { Palette.Apply(Pref); Restyled?.Invoke(); }
     internal void SystemThemeChanged() { if (Pref.Theme == "System") Restyle(); }
+    /// <summary>Saves without a word to the settings file, which this is about.</summary>
+    internal void Remember() { try { Pref.Save(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Record(ex); } }
     public void SavePreferences()
     {
-        try { Pref.Save(file); }
+        try { Pref.Save(file); Kept?.Soon(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Record(ex); Say("Your preferences could not be saved. " + ex.Message, problem: true); }
     }
 
@@ -144,7 +161,7 @@ public sealed partial class Desk
     public async Task ConnectAsync(string kind)
     {
         kind = Meant(kind); var next = await Task.Run(() => Workspace.OpenAsync(Profile, kind, Clock));
-        await SettleSignaturesAsync(next); Attach(next);
+        await Kept.TakeInAsync(next); await SettleSignaturesAsync(next); Attach(next); Kept.Soon();
     }
     /// <summary>Gives this mailbox its own default signatures, from the single choice earlier versions kept for all of them.</summary>
     internal async Task SettleSignaturesAsync(Workspace work)
@@ -235,7 +252,7 @@ public sealed partial class Desk
         foreach (string k in ((string[])[kind, old.Kind, Workspace.Practice]).Distinct())
             try { next = await OpenAsync(k == old.Kind && Workspace.AccountIn(k) is { } id && Accounts.Find(id) != null ? k : Meant(k)); break; } catch (Exception ex) { trouble ??= ex; }
         if (next == null) throw trouble!;
-        await SettleSignaturesAsync(next); Attach(next); SavePreferences();
+        await Kept.TakeInAsync(next); await SettleSignaturesAsync(next); Attach(next); SavePreferences();
         if (trouble != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(trouble);
     }
     void OnProgress(SendProgress progress) => ui.InvokeAsync(() =>
@@ -574,13 +591,13 @@ public sealed partial class Desk
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Debug.WriteLine(ex.GetType()); }
     }
     /// <summary>Writes a private read-only copy marked as coming from the internet, so Office opens it in Protected View.</summary>
-    public async Task<string> TemporaryAsync(string name, byte[] bytes)
+    public async Task<string> TemporaryAsync(string name, byte[] bytes, string? code = null)
     {
         var folder = Path.Combine(Opened, Guid.NewGuid().ToString("N")[..12]);
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, Files.SafeName(name));
         await File.WriteAllBytesAsync(path, bytes);
-        await Files.MarkFromInternetAsync(path);
+        await Files.MarkFromInternetAsync(path, code);
         File.SetAttributes(path, FileAttributes.ReadOnly);
         return path;
     }
@@ -643,9 +660,10 @@ public static class Files
         for (int i = 2; File.Exists(path) || Directory.Exists(path); i++) path = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(name)} ({i}){Path.GetExtension(name)}");
         return path;
     }
-    public static async Task MarkFromInternetAsync(string path)
+    /// <param name="code">A line of its own in the same mark, by which Correspo knows the file again. Programs that read the mark pass over lines they don't know.</param>
+    public static async Task MarkFromInternetAsync(string path, string? code = null)
     {
-        try { await File.WriteAllTextAsync(path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n"); }
+        try { await File.WriteAllTextAsync(path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n" + (code == null ? "" : SavedFiles.Line + code + "\r\n")); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException) { Debug.WriteLine(ex.GetType()); }
     }
     internal static readonly HashSet<string> blocked = new(StringComparer.OrdinalIgnoreCase)

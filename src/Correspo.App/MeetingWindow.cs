@@ -76,7 +76,7 @@ public sealed partial class MeetingWindow : FrameWindow
             foreach (var b in MeetingBar.Answers(before.MyResponse, before.RequestResponses, why, (r, mode) => _ = AnswerAsync(r, mode))) Placed(b);
             if (before.AllowProposals) Tip("Propose new time", Icons.Clock, () => _ = ProposeAsync(), "Propose");
         }
-        if (mine && book.Of(before.Account)?.LargestFile > 0) Tip("Attach files", Icons.Attach, PickFiles, "Attach");
+        if (mine && book.Of(before.Account)?.LargestFile > 0) Tip("Attach files", Icons.Attach, OfferFiles, "Attach");
         if (mine && OptionsMenu().Any()) { Tip("Options", Icons.Settings, () => Pop(ToolOf("Options"), OptionsMenu()), "Options"); }
         if (fresh) { Tip("Save draft", Icons.Edit, () => _ = SaveDraftAsync(), "SaveDraft"); ToolOf("SaveDraft").ToolTip = "Save a draft. Nobody is invited."; }
         if (!fresh && book.Forwards(before)) { var b = Tool("Forward", MailIcons.Forward(Metric.Glyph), () => _ = ForwardAsync(), "Forward").Id("Event.Forward"); b.IsEnabled = why == null; b.ToolTip = why ?? "Forward the invitation"; ToolTipService.SetShowOnDisabled(b, true); Placed(b); }
@@ -223,7 +223,7 @@ public sealed partial class MeetingWindow : FrameWindow
         if (editor != null)
         {
             var (back, text) = Sheet; var clean = Desk.Work.Formats.Sanitise(html); bool rtl = clean.Length > 0 ? clean[..Math.Min(400, clean.Length)].Contains("dir=\"rtl\"", StringComparison.OrdinalIgnoreCase) : false;
-            await editor.LoadAsync(new EditorDocument(clean, rtl, Pref.Font + ", Calibri, Segoe UI", Pref.FontSize, back, text), (cid, _) => Task.FromResult<(byte[], string)?>(pictures.TryGetValue(cid, out var p) ? p : null));
+            await editor.LoadAsync(new EditorDocument(clean, rtl, WritingFonts.With(Pref.Font), Pref.FontSize, back, text), (cid, _) => Task.FromResult<(byte[], string)?>(pictures.TryGetValue(cid, out var p) ? p : null));
         }
         else if (reader != null)
         {
@@ -311,6 +311,11 @@ public sealed partial class MeetingWindow : FrameWindow
     void Set(DateTime a, DateTime b)
     {
         filling = true; from.SelectedDate = a.Date; start.Value = a.TimeOfDay; until.SelectedDate = b.Date; end.Value = b.TimeOfDay; length = b - a; filling = false; Follow(); Reflect(); Ask(); ShowResponses();
+    }
+    /// <summary>Takes the time from an event that was dragged in the calendar. It is a change like one that was typed.</summary>
+    internal void MoveTo(CalendarEvent moved)
+    {
+        var (a, b) = CalendarTime.Wall(moved, zone); bool all = allDay.IsChecked == true; Set(a, all ? b.AddDays(-1) : b); if (all) length = b - a; Touch();
     }
     /// <summary>Moving the start takes the end along. Moving the end changes the length.</summary>
     void Moved(object source)

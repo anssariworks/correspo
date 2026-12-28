@@ -40,12 +40,14 @@ function Get-Installed{ @(Get-Process Correspo -ErrorAction SilentlyContinue | W
 function Get-Release{ ([xml](Get-Content -LiteralPath "$place\current\sq.version" -Raw)).package.metadata.version }
 function Get-Windows([int]$Process){ $A::RootElement.FindAll([Windows.Automation.TreeScope]::Children,(New-Object Windows.Automation.PropertyCondition($A::ProcessIdProperty,$Process))) }
 # With a mail link the draft stands where the open email would be.
-function Get-Main([int]$Process){ foreach($w in Get-Windows $Process){ if((Get-ById $w 'Reader.ReplyAll') -or (Get-ById $w 'Compose.Send') -or (Get-ById $w 'Welcome.Skip')){ return $w } } }
+function Get-Main([int]$Process){ foreach($w in Get-Windows $Process){ if((Get-ById $w 'Reader.ReplyAll') -or (Get-ById $w 'Compose.Send') -or (Get-ById $w 'News.Delete') -or (Get-ById $w 'Welcome.Skip')){ return $w } } }
 # The program that runs from the installed folder, with its mailbox open. Started here, or by the updater.
 function Open-Correspo([switch]$Already,[string[]]$With=@()){
     if(!$Already){ Start-Process -FilePath "$place\current\Correspo.exe" -ArgumentList (@('--profile',"`"$mail`"")+$With) | Out-Null }
     $w=Wait-For { $p=Get-Installed; if($p.Count -eq 1){ Get-Main $p[0].Id } } 'Correspo to open' 60
     if(Get-ById $w 'Welcome.Skip'){ Push-Button $w 'Welcome.Skip'; Push-Button $w 'SignIn.Practice' }
+    # After an update the news lies over the mailbox. It is read and deleted.
+    if(Get-ById $w 'News.Delete'){ Push-Button $w 'News.Delete' }
     [void](Wait-For { $s=Get-ById $w 'Reader.ReplyAll'; if(!$s){ $s=Get-ById $w 'Compose.Send' }; $s -and !$s.Current.IsOffscreen } 'the mailbox' 40); $w
 }
 function Close-Correspo($Window){ $p=Get-Installed; $Window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close(); foreach($one in $p){ [void]$one.WaitForExit(20000) } }

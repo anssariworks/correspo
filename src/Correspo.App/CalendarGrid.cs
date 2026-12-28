@@ -284,13 +284,14 @@ public sealed class CalendarGrid : CalendarPane
                 var by = TimeSpan.FromDays((DayAt(at.X) - DayAt(d.From.X)).Days); d.Start = item!.Start + by; d.End = item.End + by; text = item.Event.Title; break;
             default:
                 double minutes = Math.Round((at.Y - d.From.Y) / Minute / 15) * 15;
-                var shift = TimeSpan.FromMinutes(minutes) + (DayAt(at.X) - DayAt(d.From.X));
                 (d.Start, d.End) = (item!.Start, item.End);
-                if (d.Kind == Grab.Move) { d.Start += shift; d.End += shift; }
-                else if (d.Kind == Grab.Top) d.Start = Min(item.Start.AddMinutes(minutes), item.End.AddMinutes(-15)); else d.End = Max(item.End.AddMinutes(minutes), item.Start.AddMinutes(15));
+                if (d.Kind == Grab.Move) { var shift = Quarter(item.Start, minutes) - item.Start + (DayAt(at.X) - DayAt(d.From.X)); d.Start += shift; d.End += shift; }
+                else if (d.Kind == Grab.Top) d.Start = Min(Quarter(item.Start, minutes), item.End.AddMinutes(-15)); else d.End = Max(Quarter(item.End, minutes), item.Start.AddMinutes(15));
                 text = CalendarBook.TitleOf(item.Event); break;
         }
         Ghost(d, text);
+        // An event at 2:32 goes to 2:45 and 3:00, the lines of the calendar. One that is only taken to another day keeps its time.
+        static DateTime Quarter(DateTime t, double by) => by == 0 ? t : t.Date.AddMinutes(Math.Round((t.TimeOfDay.TotalMinutes + by) / 15) * 15);
         static DateTime Min(DateTime a, DateTime b) => a < b ? a : b;
         static DateTime Max(DateTime a, DateTime b) => a > b ? a : b;
     }

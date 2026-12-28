@@ -1,6 +1,6 @@
 # Correspo privacy policy
 
-27 December 2026
+28 December 2026
 
 Correspo is a mail program for Windows, published by Hassan Al Anssari. The Microsoft Store shows the publisher as Anssari. In this policy, "we" means the publisher and "you" means the person who uses Correspo.
 
@@ -40,6 +40,20 @@ A copy from the Microsoft Store keeps what it writes in a folder of its own, whi
 
 The copy of your mail is protected by your Windows account, but Correspo doesn't encrypt it. If the PC is lost, Windows' own device encryption protects it, provided that it is switched on.
 
+Two features use what Windows keeps. The Attach menu reads the lists that Windows keeps of the files you opened last, also in Office, and Correspo doesn't store them. If you choose Correspo as your default mail app, it enters itself in Windows' list of mail apps. Uninstalling takes it off again.
+
+## Your settings in one file
+
+Once you have added an account, Correspo keeps one more file, in the folder `Correspo` in your documents. If the PC is replaced or set up again, that file brings back what you had. In it are your settings, your signatures with their pictures, your choices for the calendar with the colleagues you added to it, and your accounts with their addresses and servers. Your passwords, your keys and your mail are not in it.
+
+The file isn't encrypted, because you may need to open it on another PC. If OneDrive or another program copies your documents to the internet, it copies this file as well. Preferences, Accounts has a switch. When it is off, Correspo no longer writes the file, and the one that is there stays until you delete it.
+
+## Finding the email of a saved file
+
+This is off until you switch it on in Preferences, Reading. From then on Correspo keeps a list on your PC of the files you save from emails: the file's place, its size, a fingerprint of its contents, and the email it came with. It also puts "Show its email" into the menu you get when you right-click a file.
+
+Windows marks every file from the internet as such. Into that mark Correspo writes one more line, a random code without any meaning. The contents of the file stay exactly as they were. Switching it off deletes the list and takes the entry out of the menu.
+
 ## Signing in
 
 **Microsoft 365 and Outlook.com:** you sign in on Microsoft's own page, in your own browser. Correspo never sees that password. It receives a key for your mailbox, which Windows encrypts for your Windows account.
@@ -67,6 +81,8 @@ What you write is saved on your PC, and a moment later also in the Drafts folder
 
 **Synonyms.** The words in the menu come from a list inside Correspo, and nothing is asked online. If you choose "More synonyms…", your browser opens that one word at [Merriam-Webster](https://www.merriam-webster.com/thesaurus). Its own rules apply there.
 
+**Unsubscribe.** The button appears only on mailing lists that offer it, and Correspo does nothing before you confirm. Then it tells the address the list has named that you want no more of these emails. That server sees your internet address and which subscription it is about. Some lists take it on their own page or by email instead. Then your browser opens that page, or an email is prepared that you send yourself.
+
 **Updates.** A copy that was installed with the setup program asks GitHub at its start and once a day whether there is a newer version. GitHub sees your internet address, as every website does, and nothing about you or your mail. You can switch this off in Preferences, About. GitHub's rules are in its [privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). A copy from the Microsoft Store never asks GitHub. The Store updates it.
 
 **Windows.** Emails are drawn by Microsoft Edge WebView2, a part of Windows. What Windows and its parts report to Microsoft is up to your Windows settings and Microsoft's [privacy statement](https://www.microsoft.com/en-us/privacy/privacystatement).
@@ -82,7 +98,7 @@ Preferences, Writing has a switch, and a button that deletes everything learned.
 ## Deleting everything
 
 1. **One mailbox:** Preferences, Accounts, "Remove from this PC". This deletes its key, the copy of its mail, its drafts and the words learned from it on this PC. The mailbox itself stays as it is, with the drafts that are in it.
-2. **Everything:** close Correspo and delete the folder `%LOCALAPPDATA%\Correspo`. Uninstalling Correspo doesn't delete this folder, so that your drafts aren't lost by accident. With a copy from the Microsoft Store it is different: Windows deletes what that copy wrote when you uninstall it, with unsent mail and any drafts that exist only on this PC.
+2. **Everything:** close Correspo and delete the folder `%LOCALAPPDATA%\Correspo`, and the folder `Correspo` in your documents. Uninstalling Correspo doesn't delete them, so that your drafts aren't lost by accident. With a copy from the Microsoft Store it is different: Windows deletes what that copy wrote when you uninstall it, with unsent mail and any drafts that exist only on this PC.
 3. **The permission:** you can also withdraw it at the mail service. An app password is deleted where you made it. For Google that is [App passwords](https://myaccount.google.com/apppasswords). For Outlook.com, take Correspo off the list of apps in your Microsoft account. For Microsoft 365 at work, ask your administrator.
 
 We hold nothing about you, so there is nothing we could delete. If you write to us, we use your message only to answer you, and delete it if you ask.

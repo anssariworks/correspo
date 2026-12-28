@@ -203,17 +203,19 @@ public static class Commands
     {
         var desk = window.Desk;
         string Name(MessageRow r) => Files.Titled(r.Header.Subject, ".eml");
-        string? target;
+        string? target; var naming = Naming.Of(rows[0].Header, desk.Pref)!;
 #if CHECKS
         if (AttachmentStrip.SavePath != null) target = AttachmentStrip.SavePath(rows.Count == 1 ? Name(rows[0]) : ""); else
 #endif
-            target = rows.Count == 1 ? FilePick.Save(window, "Save message", Name(rows[0]), "Email message (*.eml)|*.eml|PDF (*.pdf)|*.pdf|Text only (*.txt)|*.txt") : FilePick.Folder(window, "Save messages");
+            target = rows.Count == 1 ? FilePick.Save(window, "Save message", Name(rows[0]), "Email message (*.eml)|*.eml|PDF (*.pdf)|*.pdf|Text only (*.txt)|*.txt", naming) : FilePick.Folder(window, "Save messages", naming);
+        string Named(MessageRow r) { var n = Naming.Of(r.Header, desk.Pref)!; (n.Dated, n.Signed) = (naming.Dated, naming.Signed); return n.Apply(Name(r)); }
         if (target == null) return;
         await desk.Guard(async () =>
         {
             if (rows.Count == 1 && target.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) await PrintWindow.PdfAsync(window, rows[0], target);
             else if (rows.Count == 1 && target.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) await File.WriteAllTextAsync(target, await PrintWindow.TextAsync(desk, rows[0]), new System.Text.UTF8Encoding(true), desk.Work.Life);
-            else foreach (var r in rows) await File.WriteAllBytesAsync(rows.Count == 1 ? target : Files.Free(target, Name(r)), await desk.ExportAsync(r, desk.Work.Life));
+            else foreach (var r in rows) { string to = rows.Count == 1 ? target : Files.Free(target, Named(r)); await File.WriteAllBytesAsync(to, await desk.ExportAsync(r, desk.Work.Life)); if (rows.Count > 1) await desk.Saved.NoteAsync(desk.Saved.Code(), to, null, r.Header); }
+            if (rows.Count == 1) await desk.Saved.NoteAsync(desk.Saved.Code(), target, null, rows[0].Header);
             if (rows.Count == 1) desk.Say("Saved " + Path.GetFileName(target), "Show in folder", () => _ = FileManager.ShowAsync(desk, target)); else desk.Say("Saved " + Plural(rows.Count, "message"));
         }, "Could not save the message.");
     }

@@ -26,12 +26,14 @@ sealed class MailNotice : FrameWindow
     internal static MailNotice? Current(Desk desk) => desk.Windows.OfType<MailNotice>().FirstOrDefault(n => !n.leaving);
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e) { leaving = true; base.OnClosing(e); }
     internal void Leave() { if (!leaving) Close(); }
-    public static void Show(MainWindow main, IReadOnlyList<MessageHeader> fresh)
+    /// <returns>Whether it was shown.</returns>
+    public static bool Show(MainWindow main, IReadOnlyList<MessageHeader> fresh)
     {
-        if (!Welcome) return;
+        if (!Welcome) return false;
         var notice = Current(main.Desk); bool isNew = notice == null; notice ??= new(main);
         notice.Add(fresh);
         if (isNew) notice.Show();
+        return true;
     }
 
     MailNotice(MainWindow main) : base(main.Desk, "New mail", 380, 120, 300, 60, false)
@@ -39,6 +41,8 @@ sealed class MailNotice : FrameWindow
         this.main = main; Desk.Windows.Add(this);
         ShowActivated = false; ShowInTaskbar = false; Topmost = true; Focusable = false; SizeToContent = SizeToContent.Height; WindowStartupLocation = WindowStartupLocation.Manual;
         Band.Tint("Paper"); Root.Tint("Paper"); this.Tint("Paper");
+        Button quiet = null!; quiet = IconButton("Quiet for a while", "\uE7ED", () => { leave.Stop(); Pop(quiet, (Control[])[Option("Quiet for an hour", () => Rest(Desk.Work.Now.AddHours(1))), Option("Quiet until tomorrow", () => Rest(Notices.Morning(Desk.Pref, Desk.Work.Now))), new Separator(), Option("Notification settings…", () => { Leave(); main.Restore(); Preferences.Open(main, Preferences.Notices); })]).Closed += (_, _) => { if (!leaving) leave.Start(); }; }).Id("Notice.Quiet"); Band.DockIn(quiet, Dock.Right);
+        void Rest(DateTimeOffset until) { Leave(); Notices.Pause(Desk, until); }
         caption = Caption("New mail"); Root.DockIn(lines);
         // Without this style a click on the Close button would pull Correspo in front of the program the user is working in.
         SourceInitialized += (_, _) => { var handle = new WindowInteropHelper(this).Handle; _ = SetWindowLongPtr(handle, -20, GetWindowLongPtr(handle, -20) | 0x08000000 | 0x80); };
@@ -69,7 +73,7 @@ sealed class MailNotice : FrameWindow
         string subject = SubjectText.Display(h.Subject) is { Length: > 0 } s ? s : "(No subject)";
         var who = LabelText("", "Ink", Type.Body, true); who.Bidi(h.From.Display); var what = LabelText("", "Ink", Type.Secondary); what.Bidi(subject); what.Margin = new(0, 2, 0, 0);
         var text = new StackPanel(); text.Children.Add(who); text.Children.Add(what); string first = string.Join(' ', h.Preview.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        if (first.Length > 0)
+        if (first.Length > 0 && Desk.Pref.NoticeText)
         {
             var body = LabelText("", "Sub", Type.Secondary).Id("Notice.Text"); body.Bidi(first); body.Margin = new(0, 2, 0, 0); body.TextTrimming = TextTrimming.CharacterEllipsis;
             if (words > 1) { body.TextWrapping = TextWrapping.Wrap; body.LineHeight = 18; body.LineStackingStrategy = LineStackingStrategy.BlockLineHeight; body.MaxHeight = 18 * words; }

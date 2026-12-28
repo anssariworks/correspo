@@ -78,13 +78,8 @@ public sealed record Mentioned(string Name, string Address);
 /// <summary>What the menu of the right mouse button is about.</summary>
 /// <param name="At">Where it was asked for, from the top left corner of the editor.</param>
 /// <param name="Spelling">The browser's proposals for a misspelt word.</param>
-/// <param name="Learn">Adds that word to the dictionary of the PC, or null.</param>
 /// <param name="Word">The word under the pointer, and <paramref name="Before"/> the one before it. <paramref name="Slip"/> is what is marked there as a slip of grammar, and <paramref name="Put"/> what it probably should be.</param>
-public sealed record EditorMenu(Point At, IReadOnlyList<(string Word, Action Take)> Spelling, Action? Learn, string Word, string Before, string Slip, string Put, bool Selected, bool Bullets, int Number, bool ListAbove, bool InTable, bool Picture)
-{
-    /// <summary>To be called when the menu has closed, whatever was chosen.</summary>
-    public required Action Closed { get; init; }
-}
+public sealed record EditorMenu(Point At, bool Misspelt, IReadOnlyList<string> Spelling, string Word, string Before, string Slip, string Put, bool Selected, bool Bullets, int Number, bool ListAbove, bool InTable, bool Picture);
 
 /// <summary>A key chord the browser received that the application may want, such as Ctrl+Enter or Escape.</summary>
 public sealed class SurfaceKeyEventArgs(Key key, ModifierKeys modifiers) : EventArgs

@@ -18,7 +18,8 @@ static class Quotation
         if (header.Cc.Count > 0) lines.Add(Line("Cc", People(header.Cc)));
         lines.Add(Line("Subject", Isolate(header.Subject)));
         var source = header.InternetMessageId.Trim().Trim('<', '>');
-        return $"<div class=\"{Marker}\" data-source=\"{Encode(source)}\">"
+        // Text in it that names no font is shown in the reader's own. Said here, it looks the same while an answer is written and when that answer is read.
+        return $"<div class=\"{Marker}\" data-source=\"{Encode(source)}\" style=\"font-family:{Fonts.Reader};font-size:{Fonts.Points}pt\">"
             + "<div dir=\"ltr\" style=\"border:none;border-top:solid #E1E1E1 1.0pt;padding:3.0pt 0cm 0cm 0cm\">"
             + "<p style=\"margin:0cm;font-size:11.0pt;font-family:Calibri,sans-serif;text-align:left\">" + string.Join("<br>", lines) + "</p></div>"
             + "<p style=\"margin:0cm\">&nbsp;</p>" + body + "</div>";

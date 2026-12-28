@@ -34,9 +34,12 @@ public sealed class CompanySignatures(string profile, TimeProvider clock)
     public static bool Owns(string? id) => id?.StartsWith(CompanySignature.Prefix, StringComparison.Ordinal) == true;
 
     /// <summary>Takes a signature in from its file, or a newer version of one that is here already.</summary>
-    public CompanySignature Add(string path)
+    public CompanySignature Add(string path) => AddText(File.ReadAllText(path));
+    /// <summary>The files as they are, for the settings file.</summary>
+    internal IReadOnlyList<string> Texts { get { var texts = new List<string>(); foreach (var s in All) try { texts.Add(File.ReadAllText(FileOf(s.Id))); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } return texts; } }
+    internal CompanySignature AddText(string text)
     {
-        string text = File.ReadAllText(path); var made = CompanySignature.Read(text);
+        var made = CompanySignature.Read(text);
         Directory.CreateDirectory(folder);
         string file = FileOf(made.Id), part = file + ".new"; File.WriteAllText(part, text); File.Move(part, file, true);
         all = null; Changed?.Invoke(); return made;

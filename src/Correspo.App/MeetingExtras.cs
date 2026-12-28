@@ -42,6 +42,14 @@ public sealed partial class MeetingWindow
         if (f.Open == null) return await book.Provider!.EventFileAsync(before, f, cancel);
         await using var from = f.Open(); using var all = new MemoryStream(); await from.CopyToAsync(all, cancel); return all.ToArray();
     }
+    /// <summary>The files opened last, then a file from anywhere, as in a message.</summary>
+    void OfferFiles()
+    {
+#if CHECKS
+        if (ComposeView.Picked != null) { PickFiles(); return; }
+#endif
+        _ = AttachMenu.ShowAsync(tools.Children.OfType<Button>().First(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "Event.Attach"), [], PickFiles, path => _ = AttachAsync([path]));
+    }
     void PickFiles()
     {
 #if CHECKS

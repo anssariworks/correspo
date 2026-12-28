@@ -7,6 +7,7 @@ import * as handles from './handles.js';
 import * as mention from './mention.js'; // before the next one, whose keys it takes while its list is open
 import * as ghost from './ghost.js';
 import * as fix from './fix.js';
+import * as fonts from './fonts.js';
 import { atStart, caretLeaf, caretStart, cellOf, editor, fill, firstStrong, isBlank, isBlock, itemOf, keepSelection, make, paragraphOf,
   range, rtl, selectedLeaves, selectedParagraphs, textBefore } from './dom.js';
 import { imageAddress, imagesFrom, insert, mailHtml, parse, removeSelection, textFragment } from './insert.js';
@@ -297,13 +298,9 @@ function paragraph() {
 /** The recipient has no idea what this editor's defaults are, so text typed into an unstyled paragraph states its font. */
 function dress(p) {
   if (/^(H\d|PRE)$/.test(p.tagName)) return;
-  let font = false, size = false, dir = false;
-  for (let n = caretLeaf(); n && n !== editor; n = n.parentNode) {
-    if (n.nodeType !== 1) continue;
-    font ||= !!n.style.fontFamily || n.hasAttribute('face');
-    size ||= !!n.style.fontSize || (n.tagName === 'FONT' && n.hasAttribute('size'));
-    dir ||= !!n.dir;
-  }
+  const { font, size } = fonts.said(caretLeaf());
+  let dir = false;
+  for (let n = caretLeaf(); n && n !== editor; n = n.parentNode) dir ||= !!n.dir;
   if (!font) p.style.fontFamily = settings.fontFamily;
   if (!size) p.style.fontSize = settings.fontSize + 'pt';
   if (!dir && settings.rightToLeft) lists.direct(p, 'rtl');
@@ -481,9 +478,16 @@ function returnTo(id) {
   getSelection().addRange(where);
   return () => { getSelection().removeAllRanges(); getSelection().addRange(live); };
 }
+/** Font and size at the caret, also when they were only just chosen for the next letter. After a heading comes ordinary text. */
+function here() {
+  const node = caretLeaf(), p = paragraphOf(node), usual = { font: settings.fontFamily, size: settings.fontSize };
+  if (p && styles.isHeading(p)) return usual;
+  const style = getComputedStyle(node.nodeType === 1 ? node : node.parentElement);
+  return { font: (range().collapsed && document.queryCommandValue('fontName')) || style.fontFamily || usual.font, size: pending?.points ?? (Math.round(parseFloat(style.fontSize) * 7.5) / 10 || usual.size) };
+}
 function insertHtml(html, id = 0) {
   editor.focus({ preventScroll: true });
-  change(() => { const back = returnTo(id); insert(parse(html)); back(); });
+  change(() => { const back = returnTo(id), look = here(); fonts.state(insert(parse(html)), look); back(); });
   reveal();
   settle();
   tell();
@@ -651,6 +655,8 @@ function swapWord(text) {
   tell();
   return true;
 }
+/** Has the browser look at every word again, after one was added to the dictionary. */
+function respell() { editor.spellcheck = false; editor.offsetWidth; editor.spellcheck = true; return true; }
 function settleSlip(take) { if (slip) { fix.settle(slip, take); slip = null; tell(); } return true; }
 
 let telling = 0, saving = 0, told = '';
@@ -716,6 +722,9 @@ function load(next) {
   editor.contentEditable = next.readOnly ? 'false' : 'true';
   const content = parse(next.html);
   editor.replaceChildren(content);
+  fonts.unmark();
+  // Loose text gets a paragraph, which can say its font. A draft from a phone is often nothing but lines.
+  for (const n of [...editor.childNodes]) { if (n.nodeType === 1 && n.matches(quoteMarks)) break; if (n.nodeType === 3 && n.data.trim() && n.parentNode === editor) paragraphOf(n, true); }
   editor.querySelectorAll('[data-signature]').forEach(seal);
   if (![...editor.childNodes].some(n => n.nodeType === 1 || (n.nodeType === 3 && n.data.trim()))) editor.replaceChildren(paragraph());
   caretStart(editor);
@@ -733,9 +742,9 @@ fix.start({ step, quote: quoteMarks });
 mention.start({ post, change, opened: () => { ghost.hide(); tell(); } });
 window.correspo = {
   suggest: ghost.show, people: mention.show, help: next => { fix.wants(next); return true; },
-  about: offers, swapWord, settleSlip, cropped: (ticket, id) => handles.cropped(ticket, id ? imageAddress(id) : null),
+  about: offers, swapWord, respell, settleSlip, cropped: (ticket, id) => handles.cropped(ticket, id ? imageAddress(id) : null),
   load, exec, insertHtml, insertText, insertImage, replaceSignature, paper,
-  html: () => { if (!loaded) throw new Error('No document'); return mailHtml(editor.innerHTML.replace(/(<div\b[^<>]*\bdata-signature="company:[^<>]*?) contenteditable="false"/g, '$1')); },
+  html: () => { if (!loaded) throw new Error('No document'); if (!settings.readOnly && !composing) history.quiet(() => { fonts.unmark(); fonts.stateAll({ font: settings.fontFamily, size: settings.fontSize }, quoteMarks); }); return mailHtml(editor.innerHTML.replace(/(<div\b[^<>]*\bdata-signature="company:[^<>]*?) contenteditable="false"/g, '$1')); },
   hold: () => { held.set(++ticket, range().cloneRange()); return ticket; },
   focus: start => { editor.focus({ preventScroll: true }); if (start) { caretStart(editor); scrollTo(0, 0); } else range(); return true; },
 };

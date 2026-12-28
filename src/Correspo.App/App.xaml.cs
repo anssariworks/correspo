@@ -11,7 +11,7 @@ static class Program
     {
         // A copy from a folder has no installer, and so no need for its log and its name for the taskbar.
         // Left to itself, a waiting update begins here and ends every running copy. A click on a mail link would then close the window somebody is writing in, so OnStartup decides.
-        if (Updates.Packed) VelopackApp.Build().SetAutoApplyOnStartup(false).OnRestarted(_ => Updates.Returned = true).Run();
+        if (Updates.Packed) VelopackApp.Build().SetAutoApplyOnStartup(false).OnRestarted(_ => Updates.Returned = true).OnBeforeUninstallFastCallback(_ => { FileMenu.Remove(static _ => { }); MailApp.Remove(static _ => { }); }).Run();
         var app = new App(); app.InitializeComponent(); app.Run();
     }
 }
@@ -87,7 +87,7 @@ public partial class App : Application
             try { desk.Company.Add(signature); }
             catch (Exception ex) when (ex is MailException or IOException or UnauthorizedAccessException) { desk.Record(ex); desk.Say("The company signature could not be added. " + ex.Message, problem: true); }
         if (ended != null) _ = main.Opened.ContinueWith(_ => desk.Say("Correspo closed by itself last time. What led to it is written down.", "Copy details", () => Pasteboard.Set(desk, desk.Report())), TaskScheduler.Default);
-        await main.StartAsync(options.MailTo, options.File);
+        await main.StartAsync(options.MailTo, options.File); if (options.EmailOf is { } of) await FileMenu.ShowEmailAsync(main, of);
     }
     /// <summary>Milliseconds since Windows began this program.</summary>
     static long Since() { using var self = System.Diagnostics.Process.GetCurrentProcess(); return (long)(DateTime.Now - self.StartTime).TotalMilliseconds; }

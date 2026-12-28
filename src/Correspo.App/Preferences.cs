@@ -12,7 +12,9 @@ public static class Preferences
     public const string Accounts = "Accounts";
     /// <summary>The page that holds the mailbox's rules.</summary>
     public const string Rules = "Rules";
-    /// <summary>Opens preferences, optionally at a page: Accounts, Appearance, Reading, Writing, Signatures, Rules, Automatic replies, Keyboard, About.</summary>
+    /// <summary>The page for new mail, quiet hours and reminders.</summary>
+    public const string Notices = "Notifications";
+    /// <summary>Opens preferences, optionally at a page: Accounts, Appearance, Reading, Writing, Signatures, Notifications, Rules, Automatic replies, Keyboard, About.</summary>
     public static void Open(FrameWindow window, string? page = null)
     {
         if (Current(window.Desk) is { } open)
@@ -114,6 +116,7 @@ sealed partial class PreferencesWindow : FrameWindow
         Add("Reading", Icons.Read, BuildReading, "messages emails read open");
         Add("Writing", Icons.Edit, BuildWriting, "compose new message type");
         Add("Signatures", "\uEDC6", () => new SignaturePage(this), "signature sign-off sign off footer closing", SignaturePage.Finds);
+        Add(Preferences.Notices, Icons.Bell, BuildNotices, "notification notify alert popup toast banner new mail arrives quiet do not disturb silent sound");
         Add(Preferences.Rules, RulesPage.Glyph, () => new RulesPage(this), "rule filter sort file automatically move folder forward organise organize inbox", RulesPage.Finds);
         Add(Preferences.Replies, AutoReplyPage.Glyph, () => new AutoReplyPage(this), "out of office ooo away holiday vacation leave absence absent auto reply autoreply", AutoReplyPage.Finds);
         Add("Keyboard", "\uE765", BuildKeyboard, "shortcuts keys hotkeys");
@@ -134,6 +137,8 @@ sealed partial class PreferencesWindow : FrameWindow
             Desk.Noticed -= OnNotice; Desk.WorkspaceChanged -= OnWorkspace; if (main != null) main.Closing -= OnMainClosing;
             mark?.Remove(); Signatures?.Dispose(); Replies?.Dispose(); Rules?.Dispose();
             if (!saved) KeepPlaces(() => Palette.Apply(Desk.Pref));
+            // Signatures are kept as they are written, without Save.
+            Desk.Kept.Soon();
         };
         Loaded += (_, _) => { if (ShowActivated) pages[Page].Link.Focus(); };
     }
@@ -370,7 +375,7 @@ sealed partial class PreferencesWindow : FrameWindow
         }
         finally { saving = false; }
         saved = leaving = true;
-        KeepPlaces(() => Desk.ApplyPreferences(Merged()));
+        KeepPlaces(() => Desk.ApplyPreferences(Merged())); if (remind is { } r && Desk.Connected) { var book = CalendarBook.For(Desk); if (book.State.Remind != r) { book.State.Remind = r; book.Keep(); } }
         Close();
     }
     /// <summary>What changed here, on top of the current preferences. The main window may have changed others meanwhile, such as the zoom.</summary>

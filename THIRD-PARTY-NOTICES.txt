@@ -100,6 +100,15 @@ Velopack
 https://github.com/velopack/velopack
 Copyright (c) Velopack Ltd. All rights reserved.
 
+PDFsharp (PdfSharp, PdfSharp.Cryptography, PdfSharp.Shared, PdfSharp.System)
+https://github.com/empira/PDFsharp
+Copyright (c) 2001-2026 empira Software GmbH, Troisdorf (Cologne Area), Germany
+
+Microsoft.Extensions.Logging.Abstractions,
+Microsoft.Extensions.DependencyInjection.Abstractions
+https://github.com/dotnet/runtime
+Copyright (c) .NET Foundation and Contributors
+
 The following licence applies to each component in this section:
 
 The MIT License (MIT)

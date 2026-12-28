@@ -9,7 +9,7 @@ namespace Correspo.Formats;
 /// </summary>
 static partial class Fonts
 {
-    public const string Reader = "Aptos,Calibri,'Segoe UI',sans-serif";
+    public const string Reader = "Aptos,Calibri,'Segoe UI',sans-serif", Points = "11";
     static readonly HashSet<string> Generic = new(StringComparer.OrdinalIgnoreCase) { "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded", "math", "emoji", "inherit", "initial", "unset", "revert" };
     [GeneratedRegex(@"times|roman|garamond|palatino|baskerville|bodoni|didot|minion|book antiqua|bookman|century schoolbook|new york|(?<!sans[ -]?)\bserif\b", RegexOptions.IgnoreCase)] private static partial Regex Serifs();
     [GeneratedRegex(@"courier|consolas|menlo|monaco|\bmono\b|lucida console", RegexOptions.IgnoreCase)] private static partial Regex Even();

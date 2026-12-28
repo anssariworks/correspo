@@ -36,6 +36,8 @@ static partial class Paste
         foreach (var attribute in body.Attributes.ToArray()) if (attribute.Name != "dir") body.RemoveAttribute(attribute.Name);
         document.DocumentElement.RemoveAttribute("style");
         MailHtml.Clean(document, null);
+        // Text copied out of an answer is no quoted email any more, unless the whole of one was copied. With that mark it would count as somebody else's words.
+        foreach (var quoted in body.QuerySelectorAll("." + Quotation.Marker).ToArray()) if (!quoted.TextContent.TrimStart().StartsWith("From:", StringComparison.Ordinal)) { quoted.RemoveAttribute("class"); quoted.RemoveAttribute("data-source"); }
         if (mode == PasteMode.Merge) Merge(document, body);
         Tidy(body);
         return body.InnerHtml.Trim('\r', '\n', ' ');

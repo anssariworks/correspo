@@ -126,6 +126,7 @@ sealed class FakeMailbox : IMailbox
     public Task<MessageList> ListAsync(ListScope scope, BoxFilter filter, CancellationToken cancel) => throw new NotSupportedException();
     public Task<MessageHeader?> HeaderAsync(MessageKey key, CancellationToken cancel) => throw new NotSupportedException();
     public Task<string?> SubjectOfAsync(MessageKey key, CancellationToken cancel) => throw new NotSupportedException();
+    public Task<MessageHeader?> SameAsync(string account, string internetId, CancellationToken cancel) => throw new NotSupportedException();
     public Task<IReadOnlyList<MessageHeader?>> QuotedAsync(MessageKey key, IReadOnlyList<QuotedHead> heads, CancellationToken cancel) => throw new NotSupportedException();
     public Task<RuleFind> FitsAsync(MailRule rule, string account, string folder, CancellationToken cancel) => throw new NotSupportedException();
     public Task<SubjectFolder?> SubjectAsync(string id, CancellationToken cancel) => throw new NotSupportedException();

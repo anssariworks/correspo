@@ -3,20 +3,22 @@ The whole regression suite in one command. Builds once, runs independent areas s
 runs speed measurements alone at the end, and fails if a check fails, an area hangs, or an area doesn't run.
   .\Verify.ps1                      everything
   .\Verify.ps1 -Area "Core loop"    selected areas (-Build Name uses a build folder of its own, for runs side by side)
+The person at this PC goes first: the run stays below the priority of ordinary programs, on half of the processor, and a second area starts beside the first only while enough memory is free.
 Windows of the checks open on a desktop of their own (Quiet.ps1), so nothing appears on screen and the keyboard stays with the person.
 The few checks that read real screen pixels or the clipboard report "untested" there. Run those on screen, briefly:
   .\Verify.ps1 -Visible -Area "Reader on screen","Editor surface"
 #>
 [CmdletBinding()]
-param([string[]]$Area, [int]$Lanes=4, [int]$LimitMinutes=12, [string]$Build='Verify', [switch]$Quiet, [switch]$Visible, [switch]$Keep)
+param([string[]]$Area, [int]$Lanes=2, [int]$LimitMinutes=12, [string]$Build='Verify', [switch]$Quiet, [switch]$Visible, [switch]$Keep)
 
 $ErrorActionPreference='Stop'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
 $dotnet=Join-Path $PSScriptRoot '.tools\dotnet\dotnet.exe'
 if(!(Test-Path -LiteralPath $dotnet)){ $dotnet=(Get-Command dotnet.exe).Source }
 $env:DOTNET_ROOT=Split-Path $dotnet
+(Get-Process -Id $PID).PriorityClass='BelowNormal' # the build inherits it
 $artifacts="$PSScriptRoot\.artifacts\$Build"
-& $dotnet build "$PSScriptRoot\tests\Correspo.Verify\Correspo.Verify.csproj" --artifacts-path $artifacts -v quiet -nologo -clp:"ErrorsOnly;NoSummary"
+& $dotnet build "$PSScriptRoot\tests\Correspo.Verify\Correspo.Verify.csproj" --artifacts-path $artifacts -v quiet -nologo -m:3 -clp:"ErrorsOnly;NoSummary"
 if($LASTEXITCODE -ne 0){ throw 'The build failed, so nothing was checked.' }
 $exe=(Get-ChildItem "$artifacts\bin\Correspo.Verify" -Recurse -Filter Correspo.Verify.exe | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
 # Some names have a character that an ordinary PowerShell window would read wrongly.
@@ -26,7 +28,9 @@ if($Area){ $missing=$Area | Where-Object { $_ -notin $known.Area }; if($missing)
 
 # Off-screen is the rule: the owner works on this PC while checks run. -Quiet is accepted and means the same.
 $offScreen=!$Visible
-if($offScreen){ . "$PSScriptRoot\Quiet.ps1" }
+. "$PSScriptRoot\Quiet.ps1"
+# One area needs up to about a gigabyte with its browser part. Without that room Windows moves the person's own programs to the disk, and everything stalls.
+$room=2.5; $least=[Correspo.QuietDesktop]::Free()
 $stamp=Get-Date -Format 'yyyyMMdd-HHmmss'
 $work="$PSScriptRoot\TestData\$($Build.ToLowerInvariant())-$stamp"; $evidence="$PSScriptRoot\evidence"; $parts="$work\results"
 New-Item -ItemType Directory -Force $parts,$evidence | Out-Null
@@ -37,15 +41,16 @@ $alone=[Collections.Generic.List[object]]@($known | Where-Object Alone)
 $running=[Collections.Generic.List[object]]::new(); $done=@(); $clock=[Diagnostics.Stopwatch]::StartNew()
 function Start-Area($item){
     $slug=$item.Area -replace '[^\w]+','-'
-    if($offScreen){ $p=Start-Quiet -CommandLine "`"$exe`" --area `"$($item.Area)`" --workspace `"$work\$slug`" --evidence `"$parts\$slug`"" -Output "$parts\$slug.log" -ErrorFile "$parts\$slug.err" -Directory $PSScriptRoot }
-    else { $p=Start-Process -FilePath $exe -ArgumentList '--area',"`"$($item.Area)`"",'--workspace',"`"$work\$slug`"",'--evidence',"`"$parts\$slug`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$parts\$slug.log" -RedirectStandardError "$parts\$slug.err" }
+    if($offScreen){ $p=Start-Quiet -CommandLine "`"$exe`" --area `"$($item.Area)`" --workspace `"$work\$slug`" --evidence `"$parts\$slug`"" -Output "$parts\$slug.log" -ErrorFile "$parts\$slug.err" -Directory $PSScriptRoot -WholeProcessor:$item.Alone }
+    else { $p=Start-Process -FilePath $exe -ArgumentList '--area',"`"$($item.Area)`"",'--workspace',"`"$work\$slug`"",'--evidence',"`"$parts\$slug`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$parts\$slug.log" -RedirectStandardError "$parts\$slug.err"; [Correspo.QuietDesktop]::Hold($p.Handle,$item.Alone) }
     $null=$p.Handle
     [pscustomobject]@{Item=$item;Slug=$slug;Process=$p;Since=[DateTime]::UtcNow;Hung=$false}
 }
 while($queue.Count -or $alone.Count -or $running.Count){
-    while($queue.Count -and $running.Count -lt $Lanes){ $running.Add((Start-Area $queue[0])); $queue.RemoveAt(0) }
+    # A new area takes its memory only after some seconds, so the next one waits until that shows.
+    while($queue.Count -and $running.Count -lt $Lanes -and (!$running.Count -or ([Correspo.QuietDesktop]::Free() -gt $room -and ([DateTime]::UtcNow-$running[-1].Since).TotalSeconds -gt 8))){ $running.Add((Start-Area $queue[0])); $queue.RemoveAt(0) }
     if(!$queue.Count -and !$running.Count -and $alone.Count){ $running.Add((Start-Area $alone[0])); $alone.RemoveAt(0) }
-    Start-Sleep -Milliseconds 200
+    Start-Sleep -Milliseconds 200; $least=[Math]::Min($least,[Correspo.QuietDesktop]::Free())
     foreach($run in @($running)){
         if(!$run.Process.HasExited -and ([DateTime]::UtcNow-$run.Since).TotalMinutes -gt $LimitMinutes){ $run.Hung=$true; & taskkill.exe /PID $run.Process.Id /T /F | Out-Null; $run.Process.WaitForExit(5000) | Out-Null }
         if($run.Process.HasExited){ [void]$running.Remove($run); $done+=$run; $file="$parts\$($run.Slug)\results.json"
@@ -81,7 +86,7 @@ if(!$Area){
 }
 ''
 $bad | Select-Object -First 40
-"$passed passed, $failed failed, $untested untested in $([Math]::Round($clock.Elapsed.TotalSeconds)) s"
+"$passed passed, $failed failed, $untested untested in $([Math]::Round($clock.Elapsed.TotalSeconds)) s, never less than $([Math]::Round($least,1)) GB of memory free"
 # Profiles of a clean run are of no further use. After a failure, and with -Keep, they stay for inspection.
 if(!$failed -and !$Keep){ try { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction Stop } catch { "Some test profiles were still in use and stayed in $work" } }
 exit $(if($failed -or !$passed){1}else{0})
