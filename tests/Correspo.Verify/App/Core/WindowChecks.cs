@@ -77,7 +77,9 @@ sealed class LayoutChecks : IChecks
             foreach (var theme in new[] { "Dark", "Light" })
             {
                 w.Desk.Pref.Theme = theme; w.Desk.Restyle(); await World.SettleAsync(350);
-                suite.Check(main.Reader.Body.Shown == read.Key && Math.Abs(await main.Reader.OffsetAsync() - at) < 2, theme + " theme keeps the email and the line being read");
+                // The page is drawn anew in the other colours, which takes longer on a busy PC. What counts is where it ends up.
+                double now = -1; var patience = System.Diagnostics.Stopwatch.StartNew(); while (Math.Abs((now = await main.Reader.OffsetAsync()) - at) >= 2 && patience.ElapsedMilliseconds < 5000) await World.SettleAsync(100);
+                suite.Check(main.Reader.Body.Shown == read.Key && Math.Abs(now - at) < 2, theme + " theme keeps the email and the line being read", $"at {now:0} instead of {at:0} after {patience.ElapsedMilliseconds} ms, shows the same email {main.Reader.Body.Shown == read.Key}");
                 foreach (var (name, fore, back) in new[] { ("text", "Ink", "Paper"), ("quiet text", "Sub", "Paper"), ("links", "Accent", "Paper"), ("selected text", "Ink", "Pick") }) suite.Check(Contrast(fore, back) >= 4.5, $"{theme}: {name} has enough contrast", Contrast(fore, back).ToString("0.0"));
                 await World.ShotAsync(main, Path.Combine(suite.Evidence, $"mail-{theme.ToLowerInvariant()}.png"));
             }
@@ -225,7 +227,9 @@ sealed class LoadChecks : IChecks
             var rest = Stopwatch.StartNew(); Leisure.Give(); Note(suite, "load.restMs", rest.Elapsed.TotalMilliseconds); me.Refresh(); double app = me.PrivateMemorySize64 / 1048576d, managed = GC.GetTotalMemory(true) / 1048576d;
             double browser = main.Reader.Body.CoreWebView2!.Environment.GetProcessInfos().Sum(p => { try { using var q = Process.GetProcessById(p.ProcessId); return q.PrivateMemorySize64 / 1048576d; } catch (ArgumentException) { return 0; } });
             Note(suite, "load.appMB", app); Note(suite, "load.managedMB", managed); Note(suite, "load.browserMB", browser); Note(suite, "load.indexMB", SQLitePCL.raw.sqlite3_memory_used() / 1048576d); Note(suite, "load.heapCommittedMB", GC.GetGCMemoryInfo(GCKind.Any).TotalCommittedBytes / 1048576d);
-            suite.Check(app < 700 && managed < 350, "memory stays bounded with everything loaded", $"app {app:0} MB, of which managed {managed:0} MB; browser {browser:0} MB");
+            // Most of it is Windows' own drawing on the graphics chip. Each of the two has a limit, so that neither hides the other.
+            double? drawing = GraphicsMemory.Of(Environment.ProcessId); double own = app - (drawing ?? 0); Note(suite, "load.graphicsMB", drawing ?? 0); Note(suite, "load.ownMB", own);
+            suite.Check(own < (drawing == null ? 700 : 350) && managed < 120 && drawing is not > 650, "memory stays bounded with everything loaded", $"Correspo itself {own:0} MB, of which managed {managed:0} MB; drawing {(drawing is { } d ? $"{d:0} MB" : "unknown")}; browser {browser:0} MB");
             await LeisureAsync(suite); suite.Equal(0, World.Unhandled.Count, "no unhandled errors");
         }
     }

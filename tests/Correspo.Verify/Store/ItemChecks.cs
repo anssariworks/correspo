@@ -94,13 +94,16 @@ public sealed class StoreContentChecks : IChecks
             int asked = w.Provider.Fetched.Count;
             suite.Check(asked <= 6, "a row of refusals ends the reading, not a question for each message", asked + " asked");
             suite.Equal("The mail program said no.", w.Box.Status.Problem, "the status says why");
-            w.Clock.Advance(TimeSpan.FromHours(1)); w.Mail("One more", Nora, body: "late"); w.Provider.Announcement("a");
+            w.Clock.Advance(TimeSpan.FromSeconds(15)); w.Mail("One more", Nora, body: "late"); w.Provider.Announcement("a");
             await suite.Until(() => w.Box.Status.Total == 61 && !w.Box.Status.Busy, "new mail");
             await Task.Delay(300);
-            suite.Equal(asked, w.Provider.Fetched.Count, "neither time nor new mail asks again");
-            w.Provider.BeforeContent = null; await w.Box.SyncAsync(None);
-            await suite.Until(() => w.Box.Status is { Problem: null, Done: >= 55 }, "the bodies");
-            suite.Check(w.Provider.Fetched.Count > asked + 50, "checking for mail by hand tries again");
+            suite.Equal(asked, w.Provider.Fetched.Count, "new mail right after a refusal doesn't ask again at once");
+            await suite.Until(() => w.Clock.Waiting > 0, "another attempt to be scheduled"); w.Clock.Advance(TimeSpan.FromMinutes(6));
+            await suite.Until(() => w.Provider.Fetched.Count > asked, "the second attempt"); await Task.Delay(300); int more = w.Provider.Fetched.Count - asked;
+            suite.Check(more is > 0 and <= 6 && w.Box.Status.Problem == "The mail program said no.", "after a while it asks again by itself, for a few messages only, and still says why", $"{more} asked again, {w.Box.Status.Problem}");
+            // A refusal can pass: a rule of the organisation, a licence. Nobody has to press a key for it.
+            w.Provider.BeforeContent = null; await suite.Until(() => { w.Clock.Advance(TimeSpan.FromMinutes(1)); return w.Box.Status is { Problem: null, Done: 61 }; }, "the bodies");
+            suite.Equal("m61", await w.Find("late"), "once the refusal is over everything is read, without F9");
         }
         await using (var w = new StoreWorld(suite, "one refused"))
         {

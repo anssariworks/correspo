@@ -8,7 +8,7 @@ public sealed class StorePerformanceChecks : IChecks
 {
     const int Messages = 12_000, Subjects = 600, Chain = 150;
     public string Area => "Store performance";
-    public int Minimum => 8;
+    public int Minimum => 11;
     public TimeSpan Limit => TimeSpan.FromMinutes(5);
 
     public async Task RunAsync(Suite suite)
@@ -37,6 +37,8 @@ public sealed class StorePerformanceChecks : IChecks
         string chain = (await w.Subjects()).Single(f => f.Count == Chain).Id;
         await Measure(suite, "150-message subject", 20, async () => (await w.Box.ListAsync(ListScope.Subject(chain), BoxFilter.All, None)).Rows.Count == Chain);
         await Measure(suite, "two-word search", 100, async () => (await w.Box.ListAsync(ListScope.Search("divider approval"), BoxFilter.All, None)) is { Complete: true, Rows.Count: > 50 });
+        // Arabic words are looked for in every form that occurs, and the smallest words of all stand in every email.
+        await Measure(suite, "two Arabic words", 100, async () => (await w.Box.ListAsync(ListScope.Search("تقرير سنوي"), BoxFilter.All, None)).Rows.Count > 0);
         await Measure(suite, "one-letter search", 200, async () => (await w.Box.ListAsync(ListScope.Search("d"), BoxFilter.All, None)).Rows.Count > 1000);
         var key = new MessageKey("a", "p0");
         bool unread = false;
@@ -59,6 +61,25 @@ public sealed class StorePerformanceChecks : IChecks
         await Task.WhenAll(dropped.Select(t => t.ContinueWith(_ => { }, TaskScheduler.Default)));
         suite.Metric("eight keystrokes to the last result", Show(typed));
         suite.Check(found > 50 && typed < 900, "abandoned searches don't hold up the last one", Show(typed));
+        await OlderAsync(suite);
+    }
+
+    /// <summary>Long chains in an index of an earlier version: what telling own words from quoted ones costs, once, and what a search among them costs afterwards.</summary>
+    static async Task OlderAsync(Suite suite)
+    {
+        await using var w = new StoreWorld(suite, "chains"); const int count = 1_000; var random = new Random(7);
+        string[] words = "the year in review of our pages and what to print for a chapter that is ready with its cover table margin proof".Split(' ');
+        string Text(int length) => string.Join(' ', Enumerable.Range(0, length).Select(_ => words[random.Next(words.Length)]));
+        for (int i = 0; i < count; i++)
+            w.Mail($"RE: Client {i % 50} | AR26", Nora, body: Text(40) + string.Concat(Enumerable.Range(1, 8).Select(n => $"\n\nFrom: Omar Nasser <omar@meridian.example>\nSent: Tuesday, {n} March 2026 10:12\nTo: Sara Mansour\nSubject: Pages\n\n{Text(150)}{(n == 5 && i % 2 == 0 ? " The year in review." : "")}")));
+        await w.OpenAsync(suite); double Size() => new FileInfo(Path.Combine(w.Directory, "index.db")).Length / 1048576.0;
+        await Measure(suite, "words in long chains", 100, async () => await w.Box.ListAsync(ListScope.Search("the year in review"), BoxFilter.All, None) is { Rows.Count: >= count / 2 } all && all.Own < all.Rows.Count);
+        await w.Box.DisposeAsync(); using (var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(w.Directory, "index.db")};Pooling=False")) { c.Open(); using var command = c.CreateCommand(); command.CommandText = Undivided + " VACUUM;"; command.ExecuteNonQuery(); }
+        double before = Size(); await w.OpenAsync(suite); w.Clock.Advance(TimeSpan.FromSeconds(31)); var clock = Stopwatch.StartNew();
+        while (w.Stored("SELECT count(*) FROM message WHERE quoted < 0") > 0 && clock.Elapsed.TotalSeconds < 60) { w.Clock.Advance(TimeSpan.FromMilliseconds(150)); await Task.Delay(1); }
+        double each = clock.Elapsed.TotalMilliseconds / (count / 20); await w.Box.DisposeAsync();
+        suite.Metric("own words of 20 older emails with long chains", $"{Show(each)}, and a pause of 150 ms after them. {Size() - before:N1} MB more for {count:N0} emails, on {before:N0} MB");
+        suite.Check(each < 400, "older emails are looked at in small pieces", Show(each));
     }
 
     static async Task Measure(Suite suite, string name, double target, Func<Task<bool>> action)

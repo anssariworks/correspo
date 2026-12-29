@@ -12,6 +12,10 @@ public sealed record KeptFile(string Name, string Type, long Size, string Stored
 public sealed record UnsavedEvent(CalendarEvent Before, CalendarEvent Now, SeriesScope Scope, string Required, string Optional, DateTimeOffset At)
 {
     const string Draft = ".draft.json";
+    /// <summary>The event is in the calendar, and this is what was changed in it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool Known => Before.Uid.Length > 0;
+    /// <summary>The same changes, made to the event as it is now. Where the same was changed elsewhere too, they stay as they are, and sending them asks.</summary>
+    public UnsavedEvent On(CalendarEvent now) => EventChanges.Clash(Before, Now, now) != EventPart.None ? this : this with { Before = now with { Files = Before.Files }, Now = EventChanges.Onto(Before, Now, now) };
     public string Rooms { get; init; } = "";
     public IReadOnlyList<KeptFile> Added { get; init; } = [];
 

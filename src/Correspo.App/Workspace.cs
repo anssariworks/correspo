@@ -68,6 +68,19 @@ public sealed class Workspace : IAsyncDisposable
     public bool Can(Capability c, string account) => Provider.InfoOf(account).Can(c);
     public Account? AccountOf(string id) => Mailbox.Accounts.FirstOrDefault(a => a.Id == id);
     public Account? Primary => Mailbox.Accounts.FirstOrDefault(a => !a.Shared) ?? Mailbox.Accounts.FirstOrDefault();
+    /// <summary>A mailbox is only open once it knows its accounts: writing, rules, automatic replies and the calendar all begin with one.
+    /// It takes a moment the very first time. Later the index knows them. A service that doesn't answer doesn't keep the window waiting.</summary>
+    async Task KnownAsync(CancellationToken cancel)
+    {
+        long limit = Environment.TickCount64 + 3000;
+        while (Primary == null && Mailbox.Status.Problem == null && Environment.TickCount64 < limit) await Task.Delay(15, cancel);
+    }
+    /// <summary>The account to write from. When a mailbox is opened for the very first time, the mail service names its accounts only after a moment.</summary>
+    public async Task<Account> OwnAsync()
+    {
+        for (int i = 0; Primary == null && i < 200; i++) await Task.Delay(100, Life);
+        return Primary ?? throw new MailException(MailError.Offline, "No account is available yet.");
+    }
     public DateTimeOffset Now => Clock.GetLocalNow();
     public MailAddress Named(MailAddress from) => Company?.Named(from) ?? from;
     public MailFolder? Folder(string account, FolderKind kind) => Mailbox.Folders.FirstOrDefault(f => f.Account == account && f.Kind == kind);
@@ -120,6 +133,7 @@ public sealed class Workspace : IAsyncDisposable
             Phrases = new PhraseBook(mailbox, formats, drafts, SuggestedWords.FolderIn(root), clock)
         };
         workspace.Copies = new(mailbox, kept);
+        outbox.Objection = workspace.Online.ObjectionAsync;
         if (kind != Practice && service == null) workspace.Pictures = kept.GetAsync;
         else workspace.Pictures = (uri, cancel) =>
         {
@@ -131,6 +145,7 @@ public sealed class Workspace : IAsyncDisposable
             await mailbox.StartAsync(cancel);
             await outbox.StartAsync(cancel);
             workspace.Online.Start();
+            await workspace.KnownAsync(cancel);
             return workspace;
         }
         catch { await workspace.DisposeAsync(); throw; }

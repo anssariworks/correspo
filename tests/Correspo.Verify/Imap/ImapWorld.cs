@@ -85,13 +85,13 @@ sealed class ImapWorld : IAsyncDisposable
     /// <summary>Messages the server still had when a page made them disappear, by subject.</summary>
     public List<string> Flickered { get; } = [];
 
-    public ImapWorld(Suite s, string name, Traits traits, TimeProvider? clock = null, StandIn? server = null, Advice? advice = null)
+    public ImapWorld(Suite s, string name, Traits traits, TimeProvider? clock = null, StandIn? server = null, Advice? advice = null, bool files = false)
     {
         Server = server ?? new StandIn(traits);
         Keys = new(traits.Gmail || traits.TokensOnly ? new("mira@cove.example", "fresh", true) : new("mira@cove.example", "correct horse", false));
         Directory = s.Folder("imap-" + name);
         this.clock = clock ?? TimeProvider.System;
-        settings = new(new("127.0.0.1", Server.ImapPort, Encryption.None), new("127.0.0.1", Server.SmtpPort, Encryption.None), traits.Gmail) { Advice = advice };
+        settings = new(new("127.0.0.1", Server.ImapPort, Encryption.None), new("127.0.0.1", Server.SmtpPort, Encryption.None), traits.Gmail) { Advice = advice, FilesSent = files };
         Provider = Open();
     }
     public ImapSettings Settings => settings;

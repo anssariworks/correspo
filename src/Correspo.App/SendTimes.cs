@@ -20,19 +20,19 @@ public static class SendTimes
         all.Add(new(next.ToString("dddd", CultureInfo.CurrentCulture) + " morning", next.AddHours(8)));
         return all;
     }
-    static string Clock(DateTimeOffset at) => at.ToString("t", CultureInfo.CurrentCulture);
     static int Days(DateTimeOffset at, DateTimeOffset now) => (at.ToLocalTime().Date - now.ToLocalTime().Date).Days;
     /// <summary>For a sentence that begins with "Goes out": "tomorrow at 8:00 AM", "on Monday at 8:00 AM".</summary>
-    public static string Words(DateTimeOffset at, DateTimeOffset now)
+    /// <param name="clock">Another clock than that of Windows, for a sentence beside a field for the time.</param>
+    public static string Words(DateTimeOffset at, DateTimeOffset now, Func<DateTime, string>? clock = null)
     {
         at = at.ToLocalTime();
-        return Days(at, now) switch { 0 => "today", 1 => "tomorrow", > 1 and < 7 => at.ToString("'on' dddd", CultureInfo.CurrentCulture), _ => at.ToString(at.Year == now.ToLocalTime().Year ? "'on' ddd d MMM" : "'on' ddd d MMM yyyy", CultureInfo.CurrentCulture) } + " at " + Clock(at);
+        return Days(at, now) switch { 0 => "today", 1 => "tomorrow", > 1 and < 7 => at.ToString("'on' dddd", CultureInfo.CurrentCulture), _ => at.ToString(at.Year == now.ToLocalTime().Year ? "'on' ddd d MMM" : "'on' ddd d MMM yyyy", CultureInfo.CurrentCulture) } + " at " + (clock ?? CalendarTime.Clock)(at.DateTime);
     }
     /// <summary>The same where there is little room.</summary>
     public static string Short(DateTimeOffset at, DateTimeOffset now)
     {
         at = at.ToLocalTime();
-        return Days(at, now) switch { 0 => "today ", 1 => "tomorrow ", > 1 and < 7 => at.ToString("ddd ", CultureInfo.CurrentCulture), _ => at.ToString("d MMM ", CultureInfo.CurrentCulture) } + Clock(at);
+        return Days(at, now) switch { 0 => "today ", 1 => "tomorrow ", > 1 and < 7 => at.ToString("ddd ", CultureInfo.CurrentCulture), _ => at.ToString("d MMM ", CultureInfo.CurrentCulture) } + CalendarTime.Clock(at.DateTime);
     }
     /// <summary>Who sends it at its time, because that decides whether the PC may be off.</summary>
     public static string Who(Workspace work, string account) => work.Outbox.HoldsHere(account)
@@ -95,8 +95,8 @@ sealed class SendTimeDialog : ToolDialog
         Day = MeetingForms.Date("Day", from.Date).Id("SendTime.Day"); Day.DisplayDateStart = now.Date; Time.Value = from.TimeOfDay; Day.Margin = new(0, 0, Space.X2, 0);
         Put(Line(Day, Time)); var says = Put(Wrapped("", "Ink", Type.Body), Space.X4); Put(Wrapped(SendTimes.Who(work, account), "Sub", Type.Secondary), Space.X1);
         bool Good() => Day.SelectedDate != null && Time.Valid && At > work.Now;
-        void Say() { says.Text = Good() ? $"Goes out {SendTimes.Words(At, work.Now)}." : !Time.Valid ? "Enter a time such as 9:30 or 14:00." : "That time has passed. Choose a later one."; says.SetResourceReference(TextBlock.ForegroundProperty, Good() ? "Ink" : "Problem"); }
-        Day.SelectedDateChanged += (_, _) => Say(); Time.Changed += Say; Say();
+        void Say() { says.Text = Good() ? $"Goes out {SendTimes.Words(At, work.Now, CalendarTime.Clock24)}." : !Time.Valid ? "Enter a time such as 9:30 or 14:00." : "That time has passed. Choose a later one."; says.SetResourceReference(TextBlock.ForegroundProperty, Good() ? "Ink" : "Problem"); }
+        Day.SelectedDateChanged += (_, _) => Say(); Time.Changed += Say; Time.Righted += Say; Say();
         base.Add("Schedule", 0, () => { Time.Take(); Say(); return Good(); }, true); base.Add("Cancel", -1);
         Loaded += (_, _) => Time.Focus();
     }

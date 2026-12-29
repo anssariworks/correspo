@@ -12,16 +12,16 @@ internal sealed class MailboxDrafts(bool gmail, Line line, Folders folders, Read
 {
     static readonly TimeSpan Least = TimeSpan.FromMinutes(2);
 
-    public Task<(OnlineDraft? Draft, bool Kept)> FindAsync(string? id, string mark, CancellationToken cancel) => line.RunAsync((client, token) => FindAsync(client, id, mark, token), cancel);
-    async Task<(OnlineDraft? Draft, bool Kept)> FindAsync(ImapClient client, string? id, string mark, CancellationToken cancel)
+    public Task<(OnlineDraft? Draft, DraftFate Fate)> FindAsync(string? id, string mark, CancellationToken cancel) => line.RunAsync((client, token) => FindAsync(client, id, mark, token), cancel);
+    async Task<(OnlineDraft? Draft, DraftFate Fate)> FindAsync(ImapClient client, string? id, string mark, CancellationToken cancel)
     {
         if (folders.Last.Count == 0) await folders.ListAsync(client, cancel).ConfigureAwait(false);
         if (id != null && await SeenAsync(client, id, cancel).ConfigureAwait(false) is { Header: var known } seen)
-            return known.Draft && folders.Last.FirstOrDefault(s => s.Id == known.FolderId)?.Kind is not (FolderKind.Deleted or FolderKind.Junk or FolderKind.Sent) ? (seen, false) : (null, true);
+            return folders.Last.FirstOrDefault(s => s.Id == known.FolderId)?.Kind switch { FolderKind.Deleted or FolderKind.Junk => (null, DraftFate.Deleted), FolderKind.Sent => (null, DraftFate.Sent), _ => known.Draft ? (seen, DraftFate.Here) : (null, DraftFate.Sent) };
         if (mark.Length == 0) return default;
-        if (folders.Of(FolderKind.Drafts) is { } drafts && await WithMarkAsync(drafts).ConfigureAwait(false) is { } found) return (found, false);
+        if (folders.Of(FolderKind.Drafts) is { } drafts && await WithMarkAsync(drafts).ConfigureAwait(false) is { } found) return (found, DraftFate.Here);
         // Its number was only good in the folder it left, but it carries its message id wherever it goes.
-        foreach (var kind in id == null ? [] : new[] { FolderKind.Deleted, FolderKind.Sent }) if (folders.Of(kind) is { } other && await WithMarkAsync(other).ConfigureAwait(false) != null) return (null, true);
+        foreach (var kind in id == null ? [] : new[] { FolderKind.Sent, FolderKind.Deleted }) if (folders.Of(kind) is { } other && await WithMarkAsync(other).ConfigureAwait(false) != null) return (null, kind == FolderKind.Sent ? DraftFate.Sent : DraftFate.Deleted);
         return default;
 
         async Task<OnlineDraft?> WithMarkAsync(Shelf shelf)

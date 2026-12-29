@@ -27,7 +27,10 @@ internal sealed class GmailChanges(Line line, Folders folders, Mapping mapping, 
 
     protected override Task ApplyAsync(MailChange change, string shelf, uint validity, Item[] items, Dictionary<MessageKey, ItemResult> results, CancellationToken cancel) => change switch
     {
-        MailChange.SetCategories c => WithAsync(shelf, validity, items, false, results, (folder, found, t) => SortAsync(folder, shelf, found, c.Categories, t), cancel),
+        MailChange.SetCategories c => WithAsync(shelf, validity, items, false, results, async (folder, found, t) =>
+        {
+            foreach (var (wanted, some) in Sorted(c, found, m => Mapping.Marked(m).Concat(labels.Others(labels.Place(shelf, Number(m), Mapping.Names(m), Mapping.IsDraft(m)), Mapping.Names(m))))) await SortAsync(folder, shelf, some, wanted, t).ConfigureAwait(false);
+        }, cancel),
         MailChange.Move c => FileAsync(items, Folders.Find(c.FolderId), results, cancel),
         MailChange.Copy c when labels.Of(c.FolderId) is { } label && shelf == Folders.All => WithAsync(shelf, validity, items, false, results, (folder, found, t) => AddAsync(folder, found, [label], [], t), cancel),
         MailChange.Copy => throw new MailException(MailError.NotSupported, "Gmail keeps one copy of each message. It can be copied to a label, or moved."),
@@ -143,7 +146,7 @@ internal sealed class GmailChanges(Line line, Folders folders, Mapping mapping, 
         labels.Note([.. gone.Select(n => (n, (Labels.Filed?)null))]);
     }
 
-    /// <summary>Only messages that stand in this folder go to Trash. One that also carries the label but stands elsewhere just loses it.</summary>
+    /// <summary>Only messages that have no other place go to Trash. One that stands elsewhere, was sent from here or carries a second label just loses this one.</summary>
     protected override async Task<bool> EmptyAsync(string account, Shelf shelf, CancellationToken cancel)
     {
         var numbers = await Line.RunAsync(async (client, token) =>
@@ -154,7 +157,7 @@ internal sealed class GmailChanges(Line line, Folders folders, Mapping mapping, 
             foreach (var part in (await folder.SearchAsync(SearchQuery.All, token).ConfigureAwait(false)).Chunk(500))
                 foreach (var m in await Line.FetchAsync(folder, [.. part.Select(u => u.Id)], Mapping.Light(), token).ConfigureAwait(false))
                     // Gmail leaves out the label of the folder that is open.
-                    if (labels.Place(Folders.All, Number(m), [.. Mapping.Names(m).Append(shelf.Path).Distinct()], Mapping.IsDraft(m)) == shelf.Id) standing.Add(Number(m));
+                    if (labels.Place(Folders.All, [.. Mapping.Names(m).Where(l => l != shelf.Path)], Mapping.IsDraft(m), null) == Folders.All && labels.Place(Folders.All, Number(m), [.. Mapping.Names(m).Append(shelf.Path).Distinct()], Mapping.IsDraft(m)) == shelf.Id) standing.Add(Number(m));
             return standing;
         }, cancel).ConfigureAwait(false);
         foreach (var part in numbers.Chunk(500))

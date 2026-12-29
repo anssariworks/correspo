@@ -1,6 +1,7 @@
 ﻿<#
 The whole regression suite in one command. Builds once, runs independent areas side by side on disposable profiles,
 runs speed measurements alone at the end, and fails if a check fails, an area hangs, or an area doesn't run.
+It also fails if an area runs fewer checks than it did in the last complete run that passed (tests\counts.txt). Whoever takes a check away on purpose lowers the number there.
   .\Verify.ps1                      everything
   .\Verify.ps1 -Area "Core loop"    selected areas (-Build Name uses a build folder of its own, for runs side by side)
 The person at this PC goes first: the run stays below the priority of ordinary programs, on half of the processor, and a second area starts beside the first only while enough memory is free.
@@ -29,6 +30,10 @@ if($Area){ $missing=$Area | Where-Object { $_ -notin $known.Area }; if($missing)
 # Off-screen is the rule: the owner works on this PC while checks run. -Quiet is accepted and means the same.
 $offScreen=!$Visible
 . "$PSScriptRoot\Quiet.ps1"
+. "$PSScriptRoot\Source.ps1"
+$source=if(!$Area){ Get-SourceMark $PSScriptRoot }
+$counts=[Collections.Generic.SortedDictionary[string,int]]::new([StringComparer]::Ordinal)
+if(Test-Path "$PSScriptRoot\tests\counts.txt"){ Get-Content "$PSScriptRoot\tests\counts.txt" -Encoding UTF8 | Where-Object { $_ -match '\|' } | ForEach-Object { $p=$_ -split '\|'; $counts[$p[0]]=[int]$p[1] } }
 # One area needs up to about a gigabyte with its browser part. Without that room Windows moves the person's own programs to the disk, and everything stalls.
 $room=2.5; $least=[Correspo.QuietDesktop]::Free()
 $stamp=Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -69,11 +74,19 @@ foreach($run in $done | Sort-Object { $_.Item.Area }){
     $run.Result.outcomes | Where-Object State -eq 'FAIL' | ForEach-Object { $bad+="$($_.Area): $($_.Id)  $($_.Detail)" }
     if($run.Process.ExitCode -ne 0 -and !$run.Result.failed){ $failed++; $bad+="$($run.Item.Area): ended with code $($run.Process.ExitCode)" }
     $run.Result.metrics.PSObject.Properties | ForEach-Object { $metrics[$_.Name]=$_.Value }
+    $ran=$run.Result.passed+$run.Result.failed+$run.Result.untested; $had=0; [void]$counts.TryGetValue($run.Item.Area,[ref]$had)
+    if($ran -lt $had){ $failed++; $bad+="$($run.Item.Area): only $ran checks ran, and there were $had in the last complete run" } else { $counts[$run.Item.Area]=$ran }
 }
 $first=($done | Where-Object Result | Select-Object -First 1).Result
 $summary=[ordered]@{finished=(Get-Date).ToString('o');version=$first.version;architecture=$first.architecture;os=$first.os;runtime=$first.runtime;seconds=[Math]::Round($clock.Elapsed.TotalSeconds,1);passed=$passed;failed=$failed;untested=$untested;areas=$areas;metrics=$metrics;failures=$bad
     untestedChecks=@($done | Where-Object Result | ForEach-Object { $_.Result.outcomes } | Where-Object State -eq 'UNTESTED' | ForEach-Object { "$($_.Area): $($_.Id)  $($_.Detail)" })}
 if(!$Area){
+    if(!$failed -and $passed){
+        $here=$known.Area; $lines=$counts.GetEnumerator() | Where-Object { $_.Key -in $here } | ForEach-Object { "$($_.Key)|$($_.Value)" }
+        [IO.File]::WriteAllLines("$PSScriptRoot\tests\counts.txt",[string[]]$lines,[Text.UTF8Encoding]::new($false))
+        # The numbers themselves are not part of what was checked, so the mark is taken without waiting for them.
+        [ordered]@{source=$source;finished=(Get-Date).ToString('o');version=$first.version;passed=$passed;untested=$untested} | ConvertTo-Json | Out-File "$evidence\complete.json" -Encoding utf8
+    }
     $summary | ConvertTo-Json -Depth 6 | Out-File "$evidence\suite.json" -Encoding utf8
     $times | ConvertTo-Json | Out-File "$evidence\durations.json" -Encoding utf8
     ($done | Where-Object Result | ForEach-Object { $_.Result.outcomes } | ForEach-Object { "$($_.State)  $($_.Area) - $($_.Id)$(if($_.State -ne 'PASS'){"  $($_.Detail)"})" }) | Out-File "$evidence\suite.txt" -Encoding utf8

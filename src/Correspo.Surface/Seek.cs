@@ -2,12 +2,12 @@ namespace Correspo.Surface;
 
 /// <summary>
 /// Marks the words somebody searched all mail for in the email they opened, and goes from one to the next. The browser's own search finds one piece of text
-/// as it is written. This one takes several words, finds them as the mail search does (from their beginning, without regard to capitals, accents and the forms of
-/// Arabic letters) and starts where they stand closest together. It draws over the text and changes nothing in it.
+/// as it is written. This one takes what the mail search looked for, as patterns over folded text (without regard to capitals, accents and the forms of Arabic letters),
+/// so words side by side are one mark, over the end of a line and a change of style too. Of several it starts where they stand closest together. It draws over the text and changes nothing in it.
 /// </summary>
 static class Seek
 {
-    /// <summary>A function of the words and of what to do: 0 begins, 1 looks again because more of the email has arrived, 2 goes on, 3 goes back, 4 ends. It says the number of the match it is at and how many there are.</summary>
+    /// <summary>A function of the patterns and of what to do: 0 begins, 1 looks again because more of the email has arrived, 2 goes on, 3 goes back, 4 ends. It says the number of the match it is at and how many there are.</summary>
     internal const string Script = """
         ((words, what, jump) => {
           const Word = '\\p{L}\\p{N}\\p{Co}', key = 'correspoSeek', old = globalThis[key], page = document.scrollingElement;
@@ -17,7 +17,7 @@ static class Seek
           if (what === 1 && !old) return [0, 0];
           const known = new Map(), fold = c => { let f = known.get(c); if (f === undefined) { f = /[\p{Cf}\p{Mn}\u0640]/u.test(c) ? '' : c.normalize('NFKD').replace(/\p{Mn}/gu, '').toLowerCase()
             .replace(/[\u0660-\u0669]/g, d => d.charCodeAt(0) - 0x660).replace(/[\u06F0-\u06F9]/g, d => d.charCodeAt(0) - 0x6F0).replace(/\u0629/g, '\u0647').replace(/[\u0649\u06CC]/g, '\u064A').replace(/\u06A9/g, '\u0643').replace(/\u0671/g, '\u0627'); known.set(c, f); } return f; };
-          if (what === 0) { end(); words = words.map(w => ({ whole: w.whole, parts: [...w.text].map(fold).join('').match(new RegExp(`[${Word}]+`, 'gu')) })).filter(w => w.parts); } else words = old.words;
+          if (what === 0) { end(); words = words.filter(w => w); } else words = old.words;
           if (!words.length) return [0, 0];
           // The text as one line, with a break wherever the page has one, and the place each letter came from.
           let text = ''; const nodes = [], starts = [], from = [], blocks = new Map(), seen = new Map();
@@ -31,7 +31,7 @@ static class Seek
             nodes.push(n); starts.push(text.length); let i = 0;
             for (const c of n.data) { const f = c < '\x80' ? c.toLowerCase() : fold(c); text += f; for (let k = 0; k < f.length; k++) from.push(i); i += c.length; }
           }
-          const any = words.map((w, i) => `(?<w${i}>${w.parts.join(`[^${Word}]+`)}${w.whole ? `(?![${Word}])` : ''})`), found = [];
+          const any = words.map((w, i) => `(?<w${i}>${w})`), found = [];
           // Longer words first: of "cover" and "covers" the longer one is the one meant where both fit.
           any.sort((a, b) => b.length - a.length);
           for (const m of text.matchAll(new RegExp(`(?<![${Word}])(?:${any.join('|')})`, 'gu'))) { found.push({ at: m.index, to: m.index + m[0].length, word: Object.keys(m.groups).find(g => m.groups[g] !== undefined) }); if (found.length === 5000) break; }

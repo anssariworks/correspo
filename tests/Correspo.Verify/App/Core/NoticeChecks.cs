@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 using Correspo.Shell;
 using Microsoft.Win32;
 
@@ -10,7 +11,7 @@ namespace Correspo.Verify;
 sealed class NoticeChecks : IChecks
 {
     public string Area => "Notifications and mail app";
-    public int Minimum => 45;
+    public int Minimum => 48;
     public int Order => 47;
 
     public async Task RunAsync(Suite suite)
@@ -18,7 +19,7 @@ sealed class NoticeChecks : IChecks
         World.Prepare(); Rules(suite); Listed(suite); MailNotice.State = () => 5; var sounds = 0; Notices.Sounded = () => sounds++;
         try
         {
-            await using (var w = await World.OpenAsync(suite, "notices", prefs: p => { p.Theme = "Light"; p.Notifications = true; })) { await w.IndexedAsync(); await CountAsync(suite, w); await ComesAsync(suite, w, () => sounds); }
+            await using (var w = await World.OpenAsync(suite, "notices", prefs: p => { p.Theme = "Light"; p.Notifications = true; })) { await w.IndexedAsync(); await CountAsync(suite, w); await ComesAsync(suite, w, () => sounds); await SleptAsync(suite, w); }
             await PageAsync(suite);
         }
         finally { MailNotice.State = null; Notices.Sounded = null; MailApp.Root = null; MailApp.Opened = null; }
@@ -37,7 +38,8 @@ sealed class NoticeChecks : IChecks
         suite.Check(Notices.Quiet(new() { QuietMeetings = true }, At(12), true) == "meeting" && Notices.Quiet(new() { QuietMeetings = true }, At(12), false) == null && Notices.Quiet(new(), At(12), true) == null, "A meeting makes it quiet only for whoever asked for that");
         var pause = new Settings { PausedUntil = At(12, 30) }; suite.Check(Notices.Quiet(pause, At(12, 29), false) == "paused" && Notices.Quiet(pause, At(12, 30), false) == null, "A pause ends by itself");
         suite.Equal($"{At(8, 0, 11)} {At(6, 30, 11)}", $"{Notices.Morning(new(), At(16))} {Notices.Morning(new() { QuietHours = true, QuietTo = "06:30" }, At(16))}", "Until tomorrow means eight, or the end of the quiet hours");
-        foreach (int n in new[] { 1, 9, 10, 99, 100, 54321 }) { var b = Notices.Count(n); suite.Check(b is { Width: > 15.9 and < 16.1, Height: > 15.9 and < 16.1, IsFrozen: true }, $"The number {n} fits the small picture on the taskbar button", $"{b.Width} x {b.Height}"); }
+        static DrawingImage Drawn(bool unread) => (DrawingImage)Notices.Dot(unread); static Color Of(bool unread) => ((SolidColorBrush)((GeometryDrawing)Drawn(unread).Drawing).Brush).Color;
+        suite.Check(new[] { true, false }.All(u => Drawn(u) is { IsFrozen: true, Drawing: GeometryDrawing { Geometry: EllipseGeometry } }), "The circle on the taskbar button is a circle and nothing else"); suite.Check(Of(true) is { R: > 180, G: < 80, B: < 80 } && Of(false) != Of(true), "It is red while there is unread mail, and new mail alone has another colour");
     }
 
     static void Listed(Suite suite)
@@ -74,9 +76,9 @@ sealed class NoticeChecks : IChecks
         var main = w.Main; string Says() => main.TaskbarItemInfo?.Description ?? ""; int n = await UnreadAsync(w); await World.UntilAsync(() => Says() == $"{n:N0} unread", "the number on the taskbar"); suite.Check(n > 0 && main.TaskbarItemInfo!.Overlay != null, "The taskbar button shows how many emails are unread", Says());
         await w.DeliverAsync(Mail.Dana, Mail.Sam, "One more to count", "<p>x</p>"); await World.UntilAsync(() => Says() == $"{n + 1:N0} unread", "one more"); suite.Check(true, "New mail is counted"); MailNotice.Current(w.Desk)?.Close();
         var row = (await w.Desk.Work.Mailbox.ListAsync(new ListScope(ScopeKind.Unread), BoxFilter.All, default)).Rows.First(r => r.Header.Subject == "One more to count"); await w.Desk.SetUnreadAsync([row], false); await World.UntilAsync(() => Says() == $"{n:N0} unread", "one less"); suite.Check(true, "and so is mail that was read");
-        var off = w.Desk.Pref.Clone(); off.TaskbarCount = false; w.Desk.ApplyPreferences(off); await World.UntilAsync(() => main.TaskbarItemInfo!.Overlay == null, "no number"); suite.Check(Says() == "", "Switched off, the number goes at once");
+        var off = w.Desk.Pref.Clone(); off.UnreadDot = false; w.Desk.ApplyPreferences(off); await World.UntilAsync(() => main.TaskbarItemInfo!.Overlay == null, "no number"); suite.Check(Says() == "", "Switched off, the number goes at once");
         await w.DeliverAsync(Mail.Dana, Mail.Sam, "Only a dot", "<p>x</p>"); await World.UntilAsync(() => main.TaskbarItemInfo!.Overlay != null, "the dot"); suite.Check(Says() == "", "and new mail puts a dot there instead"); MailNotice.Current(w.Desk)?.Close();
-        var on = w.Desk.Pref.Clone(); on.TaskbarCount = true; w.Desk.ApplyPreferences(on); int now = await UnreadAsync(w); await World.UntilAsync(() => Says() == $"{now:N0} unread", "the number again"); suite.Check(true, "Switched on, it comes back at once");
+        var on = w.Desk.Pref.Clone(); on.UnreadDot = true; w.Desk.ApplyPreferences(on); int now = await UnreadAsync(w); await World.UntilAsync(() => Says() == $"{now:N0} unread", "the number again"); suite.Check(true, "Switched on, it comes back at once");
     }
 
     static async Task ComesAsync(Suite suite, World w, Func<int> sounds)
@@ -102,6 +104,39 @@ sealed class NoticeChecks : IChecks
         foreach (var e in await book.Provider!.EventsAsync(Mail.Sam, utc.AddMinutes(-1), utc.AddMinutes(1), default)) await book.Provider.CancelEventAsync(Mail.Sam, e.Id, null, SeriesScope.WholeSeries, false, null, default);
         await book.Provider.SaveEventAsync(Plan(BusyStatus.Free), SeriesScope.WholeSeries, false, default); await World.SettleAsync(500); await book.Reminders.CheckAsync(); suite.Check(!book.Reminders.Meeting(utc) && await Shown(), "An event during which I am free changes nothing");
         await book.Provider.SaveEventAsync(Plan(BusyStatus.Busy), SeriesScope.WholeSeries, false, default); await World.SettleAsync(500); await book.Reminders.CheckAsync(); suite.Check(book.Reminders.Meeting(utc) && !await Shown(), "During a meeting it is quiet"); suite.Check(!book.Reminders.Meeting(utc.AddMinutes(20)), "until the meeting ends"); w.Desk.Pref.QuietMeetings = false; Now()?.Close();
+    }
+
+    /// <summary>"The laptop sleeps for an hour, wakes and fetches six emails." Nobody heard of them, and of more than twenty at once neither.</summary>
+    static async Task SleptAsync(Suite suite, World w)
+    {
+        var main = w.Main; var pref = w.Desk.Pref; pref.QuietMeetings = false; pref.QuietAccounts = []; pref.NoticeFrom = NoticeFrom.Everyone; pref.NoticeText = true; var work = w.Desk.Work;
+        MailNotice? Now() => MailNotice.Current(w.Desk); string Said() => Now() is { } n ? string.Join("|", World.All<TextBlock>(n).Where(t => t.IsVisible).Select(t => t.Text)) : ""; int round = 0;
+        async Task Written(int many)
+        {
+            await using var sender = w.Service.Connect(Mail.Dana); round++;
+            for (int i = 1; i <= many; i++)
+            {
+                var id = Guid.NewGuid().ToString("N") + "@checks.example"; var person = new MailAddress("Dana", Mail.Dana); var message = new OutgoingMessage { From = person, To = [new("", Mail.Sam)], Subject = $"While away {round}.{i}", Html = "<p>x</p>", InternetMessageId = id, Date = w.Clock.GetUtcNow() };
+                await sender.SubmitAsync(new(Mail.Dana, id, person, message.To, [], [], work.Formats.Encode(message), id), default);
+            }
+        }
+        async Task Asleep(int many, TimeSpan then) { Now()?.Close(); await World.SettleAsync(200); w.Service.Faults.DenyMailbox(Mail.Sam); await Written(many); w.Clock.Advance(then); w.Service.Faults.AllowMailbox(Mail.Sam); await work.Mailbox.SyncAsync(default); await World.UntilAsync(() => w.Received(Mail.Sam, $"While away {round}.{many}").Any(), "the mail", 20); await World.SettleAsync(1200); }
+        await Asleep(6, TimeSpan.FromHours(1.5)); suite.Check(Said().Contains("6 new messages", StringComparison.Ordinal), "Mail that came while the PC slept is announced when it wakes up", Said());
+        await Asleep(27, TimeSpan.FromHours(9)); suite.Check(Said().Contains("27 new messages", StringComparison.Ordinal) && Said().Contains("And 24 more", StringComparison.Ordinal), "however many there are: in one notice, with the last three", Said()); await World.ShotAsync(Now()!, Path.Combine(suite.Evidence, "notice-after-the-night.png"));
+
+        // Locked: a notice now would be gone before anybody sees it.
+        Now()?.Close(); MailNotice.State = () => 1; await Written(3); await work.Mailbox.SyncAsync(default); await World.UntilAsync(() => w.Received(Mail.Sam, $"While away {round}.3").Any(), "the mail"); await World.SettleAsync(900); suite.Check(Now() == null, "While the PC is locked no notice comes up");
+        var one = (await work.Mailbox.ListAsync(new ListScope(ScopeKind.Unread), BoxFilter.All, default)).Rows.First(r => r.Header.Subject == $"While away {round}.1"); await w.Desk.SetUnreadAsync([one], false); await World.SettleAsync(300);
+        MailNotice.State = () => 5; await main.BackAsync(); await World.SettleAsync(300); suite.Check(Said().Contains("2 new messages", StringComparison.Ordinal) && !Said().Contains($"{round}.1", StringComparison.Ordinal), "It comes when somebody is back, with what is still unread", Said()); Now()?.Close(); await main.BackAsync(); await World.SettleAsync(200); suite.Check(Now() == null, "and only once");
+
+        // A screen saver ends without telling anybody. Correspo looks by itself.
+        MainWindow.LookAgain = TimeSpan.FromSeconds(1); MailNotice.State = () => 1; await Written(1); await work.Mailbox.SyncAsync(default); await World.UntilAsync(() => w.Received(Mail.Sam, $"While away {round}.1").Any(), "the mail"); await World.SettleAsync(1600); bool still = Now() == null;
+        MailNotice.State = () => 5; suite.Check(still && await World.SoonAsync(() => Said().Contains($"While away {round}.1", StringComparison.Ordinal), 6), "It also comes when nothing says that somebody is back, as after a screen saver", $"quiet before {still}, says “{Said()}”"); Now()?.Close();
+
+        // An old email that is moved has a new key, and is no news.
+        var old = (await work.Mailbox.ListAsync(ListScope.Latest, BoxFilter.Inbox, default)).Rows.Last(r => r.Header is { Unread: true, Outgoing: false } h && !h.Subject.StartsWith("While", StringComparison.Ordinal)); var archive = work.Folder(old.Key.Account, FolderKind.Archive)!; var inbox = work.Folder(old.Key.Account, FolderKind.Inbox)!;
+        await w.Desk.MoveAsync([old], archive); await World.SettleAsync(900); await w.Desk.UndoAsync(); await World.SettleAsync(900); suite.Check(Now() == null, "An old email that is moved about isn't announced", Said());
+        foreach (var h in new[] { "Saved a file" }) { w.Desk.Say(h, "Open", () => { }); await Written(1); await work.Mailbox.SyncAsync(default); await World.UntilAsync(() => w.Received(Mail.Sam, $"While away {round}.1").Any(), "the mail"); await World.SettleAsync(900); suite.Check(main.StatusText == h && Now() != null, "News of mail doesn't take away what can still be answered in the line below", main.StatusText); Now()?.Close(); }
     }
 
     static async Task PageAsync(Suite suite)

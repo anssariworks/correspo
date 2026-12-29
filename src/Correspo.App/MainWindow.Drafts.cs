@@ -48,7 +48,7 @@ public sealed partial class MainWindow
             view.TitleChanged += t => { d.Title = t; ((TextBlock)((StackPanel)d.Tab.Content).Children[1]).Bidi(t); d.Tab.Named(t); };
             view.Finished += () => Remove(d, true);
             view.CloseRequested += () => _ = CloseDraftAsync(d);
-            view.PopOutRequested += () => _ = PopOutAsync(d);
+            view.PopOutRequested += () => _ = Desk.Guard(() => PopOutAsync(d), "Could not open the draft in its own window.");
             view.SurfaceKey += (_, e) => { if (Press(e.Key, e.Modifiers, PressFrom.Editor)) e.Handled = true; };
         }
         foreach (var other in drafts) other.View?.Show(other == d);
@@ -154,6 +154,8 @@ public sealed partial class MainWindow
             foreach (var v in Writing()) await v.KeepAsync();
             if (!await OutboxClearAsync(close)) return false;
         } while (Writing().Any(v => v.Busy));
+        // A delete or a move that was made a moment ago is still on its way.
+        await Task.WhenAny(Desk.Unanswered, Task.Delay(5000));
         var all = Writing(); bool safe = true;
         foreach (var v in all) v.Seal(true);
         foreach (var v in all)
@@ -172,11 +174,13 @@ public sealed partial class MainWindow
         if (!safe) foreach (var v in all) v.Seal(false);
         return safe;
     }
+    /// <summary>Saves whatever is being written, in this window and in others.</summary>
+    async Task<bool?> KeepOpenAsync() { var all = Writing(); if (all.Length == 0) return null; bool safe = true; foreach (var v in all) safe &= await v.SaveAsync(); return safe; }
     /// <summary>Mail leaves only while its mailbox is open, so a message still on its way is never left behind in silence.</summary>
     async Task<bool> OutboxClearAsync(bool close)
     {
         var work = Desk.Work;
-        while (OnItsWay(work).Where(p => !p.Scheduled).ToList() is { Count: > 0 } left)
+        while (OnItsWay(work).Where(p => p is { Scheduled: false, Open: false }).ToList() is { Count: > 0 } left)
         {
             bool unsure = left.Any(p => p.State == DraftState.Checking), one = left.Count == 1;
             bool soon = work.Provider.Connection == Connection.Online && left.All(p => p.Due is not { } due || due - work.Now < TimeSpan.FromMinutes(2));
@@ -205,26 +209,31 @@ public sealed partial class MainWindow
 
     internal static IEnumerable<SendProgress> OnItsWay(Workspace work) => work.Outbox.Pending.Where(p => p.State is DraftState.Queued or DraftState.Sending or DraftState.Checking);
     readonly StackPanel waitingPane = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new(24), Visibility = Visibility.Collapsed };
-    readonly TextBlock waitingTitle = Wrapped("", "Ink", 20), waitingWhat = Wrapped("", "Ink", 14), waitingText = Wrapped("", "Sub", 14), waitingSign = Symbol(Icons.Clock, "AccentMark", 28); Button waitingEdit = null!, waitingTime = null!, waitingNow = null!; Guid? waitingFor;
+    readonly TextBlock waitingTitle = Wrapped("", "Ink", 20), waitingWhat = Wrapped("", "Ink", 14), waitingText = Wrapped("", "Sub", 14), waitingSign = Symbol(Icons.Clock, "AccentMark", 28); Button waitingEdit = null!, waitingTime = null!, waitingNow = null!, waitingWent = null!, waitingBack = null!; Guid? waitingFor;
     FrameworkElement BuildWaiting()
     {
         waitingTitle.FontWeight = FontWeights.SemiBold; waitingTitle.TextAlignment = waitingWhat.TextAlignment = waitingText.TextAlignment = TextAlignment.Center; waitingWhat.Margin = new(0, Space.X4, 0, 0); waitingText.Margin = new(0, Space.X2, 0, 0); waitingTitle.Id("Waiting.Title"); waitingSign.HorizontalAlignment = HorizontalAlignment.Center; waitingSign.Margin = new(0, 0, 0, Space.X4);
         Button Make(string name, string id, Action<Guid> run) { var b = Btn(name, LabelText(name), () => { if (waitingFor is { } draft) run(draft); }).Id(id); b.Tint("Field"); b.Padding = new(14, 7, 14, 7); b.Margin = new(Space.X1, Space.X1, Space.X1, Space.X1); b.ToolTip = null; return b; }
         waitingTime = Make("Change time…", "Waiting.Time", id => _ = SendTimes.AskAsync(this, id)); waitingNow = Make("Send now", "Waiting.Now", id => _ = SendTimes.MoveAsync(Desk, id, null)); waitingEdit = Make("Cancel and edit", "Waiting.Edit", id => _ = Desk.OpenDraftAsync(id));
-        var choices = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, Space.X4, 0, 0) }; foreach (var b in new[] { waitingTime, waitingNow, waitingEdit }) choices.Children.Add(b);
+        var choices = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, Space.X4, 0, 0) }; waitingWent = Make("It arrived", "Waiting.Went", id => Decide(id, true)); waitingBack = Make("Make it a draft again", "Waiting.Back", id => Decide(id, false));
+        foreach (var b in new[] { waitingTime, waitingNow, waitingEdit, waitingWent, waitingBack }) choices.Children.Add(b);
         foreach (var part in new UIElement[] { waitingSign, waitingTitle, waitingWhat, waitingText, choices }) waitingPane.Children.Add(part);
         return waitingPane;
     }
+    void Decide(Guid id, bool went) => _ = Desk.Guard(async () =>
+    {
+        if (!await Desk.Work.Outbox.DecideAsync(id, went, Desk.Work.Life)) Show(new("This has been settled meanwhile.")); else if (!went) { Show(new("The message is a draft again. Nobody gets it until you send it.")); await Desk.OpenDraftAsync(id); }
+    }, "Could not change that.");
     void HideWaiting() { waitingFor = null; waitingPane.Visibility = Visibility.Collapsed; }
     /// <summary>Selecting a message that is on its way only shows where it stands. Taking it back needs a clear request.</summary>
     void ShowWaiting(SendProgress p)
     {
         if (waitingFor != p.Draft) { LeaveMessage(null); ShowReader(); }
         waitingFor = p.Draft; waitingPane.Visibility = Visibility.Visible; reader.Visibility = Visibility.Hidden;
-        waitingTitle.Text = p is { Scheduled: true, Due: { } goes } ? $"Goes out {SendTimes.Words(goes, Desk.Work.Now)}" : p.State switch { DraftState.Queued => "This message is waiting to be sent", DraftState.Sending => "This message is being sent", _ => "Correspo is checking whether this was sent" };
-        var h = p.Scheduled ? rows.FirstOrDefault(r => r.Key.IsLocalDraft && r.Key.DraftId == p.Draft)?.Header : null; waitingWhat.Text = h == null ? "" : $"{(h.Subject.Length > 0 ? h.Subject : "(No subject)")}\nTo {string.Join(", ", h.To.Concat(h.Cc).Select(a => a.Display))}"; waitingWhat.Show(h != null);
-        waitingText.Text = p.Scheduled ? p.Here ? "Correspo sends it itself, so it has to be open then. If it isn't, the email goes out when you open Correspo again." : (h == null ? Desk.Work.Provider.Info.Name : Desk.Work.Provider.InfoOf(h.Key.Account).Name) + " sends it, even when this PC is off." : p.State == DraftState.Queued && Desk.Work.Provider.Connection != Connection.Online ? p.Message + "." : ""; waitingText.Show(waitingText.Text.Length > 0);
-        waitingEdit.Show(p.CanCancel); waitingTime.Show(p.Scheduled); waitingNow.Show(p.Scheduled); waitingSign.Show(p.Scheduled);
+        waitingTitle.Text = p is { Scheduled: true, Due: { } goes } ? $"Goes out {SendTimes.Words(goes, Desk.Work.Now)}" : p.State switch { DraftState.Queued => "This message is waiting to be sent", DraftState.Sending => "This message is being sent", _ => p.Open ? "Nobody can tell whether this was sent" : "Correspo is checking whether this was sent" };
+        var h = p.Scheduled || p.Open ? rows.FirstOrDefault(r => r.Key.IsLocalDraft && r.Key.DraftId == p.Draft)?.Header : null; waitingWhat.Text = h == null ? "" : $"{(h.Subject.Length > 0 ? h.Subject : "(No subject)")}\nTo {string.Join(", ", h.To.Concat(h.Cc).Select(a => a.Display))}"; waitingWhat.Show(h != null);
+        waitingText.Text = p.Open ? "The connection was lost at the very last moment, and your mail service doesn't show what became of it. Correspo doesn't send it again by itself, because people could get it twice. Ask somebody it went to." : p.Scheduled ? p.Here ? "Correspo sends it itself, so it has to be open then. If it isn't, the email goes out when you open Correspo again." : (h == null ? Desk.Work.Provider.Info.Name : Desk.Work.Provider.InfoOf(h.Key.Account).Name) + " sends it, even when this PC is off." : p.State == DraftState.Queued && Desk.Work.Provider.Connection != Connection.Online ? p.Message + "." : ""; waitingText.Show(waitingText.Text.Length > 0);
+        waitingEdit.Show(p.CanCancel); waitingTime.Show(p.Scheduled); waitingNow.Show(p.Scheduled); waitingSign.Show(p.Scheduled); waitingWent.Show(p.Open); waitingBack.Show(p.Open);
     }
 
     // ---- Outbox ------------------------------------------------------------------------------------------------------
@@ -250,17 +259,17 @@ public sealed partial class MainWindow
         // A refusal stays here until the draft is changed, sent or discarded. Only a running countdown is more urgent.
         unsent = failed.Count == 0 || counting ? null : (failed.FirstOrDefault(p => p.Draft != active?.Id) ?? failed[0]).Draft;
         cancellable = unsent != null ? null : pending.FirstOrDefault(p => p.CanCancel)?.Draft;
-        plans = unsent == null && pending.Count == 0 && planned.Count > 0;
-        outgoing.Text = plans ? (planned.Count == 1 ? "1 email goes out " : $"{planned.Count} emails scheduled, the first ") + SendTimes.Short(planned[0].Due!.Value, Desk.Work.Now) : unsent != null ? $"{Plural(failed.Count, "message")} {(failed.Count == 1 ? "was" : "were")} not sent" : pending.Count > 1 ? $"{pending.Count} messages in the Outbox" : counting && pending[0].State == DraftState.Queued ? $"Sending in {Math.Ceiling(left):0} s" : pending.FirstOrDefault()?.Message ?? "";
+        plans = unsent == null && pending.Count == 0 && planned.Count > 0; var open = pending.Where(p => p.Open).ToList(); doubt = unsent == null && cancellable == null && open.Count > 0 ? open[0].Draft : null;
+        outgoing.Text = doubt != null ? open.Count == 1 ? "Nobody can tell whether 1 message was sent" : $"Nobody can tell whether {open.Count} messages were sent" : plans ? (planned.Count == 1 ? "1 email goes out " : $"{planned.Count} emails scheduled, the first ") + SendTimes.Short(planned[0].Due!.Value, Desk.Work.Now) : unsent != null ? $"{Plural(failed.Count, "message")} {(failed.Count == 1 ? "was" : "were")} not sent" : pending.Count > 1 ? $"{pending.Count} messages in the Outbox" : counting && pending[0].State == DraftState.Queued ? $"Sending in {Math.Ceiling(left):0} s" : pending.FirstOrDefault()?.Message ?? "";
         outgoing.SetResourceReference(TextBlock.ForegroundProperty, unsent != null ? "Problem" : "Sub"); outgoing.ToolTip = all.Count > 0 ? string.Join("\n", all.Select(p => p.Message)) : null;
         ShowUnsent(failed);
-        MarkOutgoing(); outgoingAction.Show(unsent != null || cancellable != null || plans); ((TextBlock)outgoingAction.Content).Text = plans ? "Show" : unsent != null ? "Open draft" : "Cancel"; outgoingAction.Named(plans ? "Show scheduled emails" : unsent != null ? "Open the message that was not sent" : "Cancel sending");
+        MarkOutgoing(); outgoingAction.Show(unsent != null || cancellable != null || plans || doubt != null); ((TextBlock)outgoingAction.Content).Text = plans || doubt != null ? "Show" : unsent != null ? "Open draft" : "Cancel"; outgoingAction.Named(doubt != null ? "Show the message that may not have been sent" : plans ? "Show scheduled emails" : unsent != null ? "Open the message that was not sent" : "Cancel sending");
     }
     /// <summary>A row in the list says the same about an unsent message as the Outbox does.</summary>
     void MarkOutgoing()
     {
         var all = Desk.Work.Outbox.Pending;
-        foreach (var r in rows) if (r.Key.IsLocalDraft) r.Stage = all.FirstOrDefault(p => p.Draft == r.Key.DraftId) switch { { Scheduled: true, Due: { } due } => "Sends " + SendTimes.Short(due, Desk.Work.Now), { State: DraftState.Failed } => "Not sent", { State: DraftState.Queued or DraftState.Sending or DraftState.Checking } => "Waiting", _ => "Draft" };
+        foreach (var r in rows) if (r.Key.IsLocalDraft) r.Stage = all.FirstOrDefault(p => p.Draft == r.Key.DraftId) switch { { Scheduled: true, Due: { } due } => "Sends " + SendTimes.Short(due, Desk.Work.Now), { State: DraftState.Failed } => "Not sent", { Open: true } => "Sent?", { State: DraftState.Queued or DraftState.Sending or DraftState.Checking } => "Waiting", _ => "Draft" };
     }
     readonly Decorator unsentBar = new() { Visibility = Visibility.Collapsed };
     string unsentShown = "";
@@ -282,13 +291,19 @@ public sealed partial class MainWindow
         ComposeView? View() => drafts.FirstOrDefault(d => d.Id == id)?.View ?? Desk.Windows.OfType<DraftWindow>().FirstOrDefault(d => d.Draft == id)?.Compose;
         // Sent as it was stored while it is still opening, it would stay open beside the message on its way, ready to be sent a second time.
         for (int i = 0; i < 400 && View() is { Ready: false }; i++) await Task.Delay(50);
-        if (View() is not { } view) await Desk.Work.Outbox.RetryAsync(id, default);
+        if (View() is not { } view) { if (await Desk.StillToSendAsync(this, Desk.Work, id)) await Desk.Work.Outbox.RetryAsync(id, default); }
         else if (view.Ready) await view.SendAsync();
         else throw new MailException(MailError.Timeout, "The draft is still opening. Try again in a moment.");
     }
-    Guid? cancellable, unsent; bool plans;
+    /// <summary>Goes to the email nobody can tell about, where its writer can decide.</summary>
+    async Task ShowDoubtAsync(Guid id)
+    {
+        if (await Desk.Work.Drafts.GetAsync(id, default) is { } d) Go(new Place(new ListScope(ScopeKind.Drafts), Selected: MessageKey.ForDraft(d.Account, id)));
+    }
+    Guid? cancellable, unsent, doubt; bool plans;
     Task OutgoingAsync()
     {
+        if (doubt is { } unclear) return ShowDoubtAsync(unclear);
         if (!plans) return unsent is { } id ? Desk.OpenDraftAsync(id) : CancelSendAsync();
         Go(new Place(new ListScope(ScopeKind.Drafts))); return Task.CompletedTask;
     }
@@ -308,13 +323,16 @@ public sealed partial class MainWindow
     internal enum PressFrom { List, Reader, Editor, Field }
     void OnKey(object sender, KeyEventArgs e)
     {
+        // The keys some keyboards have for it, as in a browser.
+        if (e.Key is Key.BrowserBack or Key.BrowserForward && Welcome == null) { e.Handled = true; _ = TravelAsync(e.Key == Key.BrowserForward); return; }
         var key = e.Key == Key.System ? e.SystemKey : e.Key; if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt) return;
         var focus = Keyboard.FocusedElement as DependencyObject;
         var from = focus != null && Ancestor<ComposeView>(focus) != null ? PressFrom.Editor : focus is TextBox or ComboBox ? PressFrom.Field : focus != null && Ancestor<ReaderView>(focus) != null ? PressFrom.Reader : PressFrom.List;
-        if (Press(key, With(e), from)) e.Handled = true;
+        if (Press(key, With(e), from, e.IsRepeat)) e.Handled = true;
     }
     /// <summary>Focus decides what a key does. Editing keys never reach mail commands from a field or an editor.</summary>
-    internal bool Press(Key key, ModifierKeys mods, PressFrom from)
+    /// <param name="again">The key is being held down.</param>
+    internal bool Press(Key key, ModifierKeys mods, PressFrom from, bool again = false)
     {
         // Behind the introduction there is no mail to act on.
         if (Welcome != null) return false;
@@ -338,6 +356,8 @@ public sealed partial class MainWindow
             case (Key.W, ctrl): Do(CloseFront); return true;
             case (Key.OemComma, ctrl): Do(() => Preferences.Open(this)); return true;
         }
+        // Outside a text it always means the last thing done to mail, whatever was clicked since.
+        if (key == Key.Z && mods == ctrl && from is PressFrom.List or PressFrom.Reader && !calendarFrame.IsVisible) { if (!again) Run(Desk.UndoAsync); return true; }
         if (from is PressFrom.Editor || calendarFrame.IsVisible) return false;
         if (from == PressFrom.Field && !(key is Key.R && mods.HasFlag(ctrl))) return false;
         if (key == Key.Escape && mods == 0)
@@ -352,7 +372,10 @@ public sealed partial class MainWindow
         if (key == Key.Space && mods is 0 or shift && list.IsKeyboardFocusWithin && reader.Row != null && aside == null) { Run(() => PageAsync(mods == shift)); return true; }
         bool message = from == PressFrom.Reader || list.IsKeyboardFocusWithin;
         if (Shortcuts.For(key, mods, message) is not { } command) return false;
-        var rowsNow = from == PressFrom.Reader && Front.Row is { } open ? [open] : list.IsKeyboardFocusWithin && list.SelectedItems.Count > 0 ? Selection : Chosen;
+        // One press, one email. A key that is held down would go on to the next ones, which nobody has seen yet.
+        if (again) return true;
+        // The email on screen is the one that is meant. In front of the list that is a tab, although the list may still have the keyboard.
+        var rowsNow = aside != null || from == PressFrom.Reader && Front.Row != null ? [Front.Row ?? aside!.Row] : list.IsKeyboardFocusWithin && list.SelectedItems.Count > 0 ? Selection : Chosen;
         Run(() => Commands.RunAsync(this, command, rowsNow));
         return true;
     }

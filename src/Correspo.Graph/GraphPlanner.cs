@@ -111,7 +111,7 @@ internal sealed partial class GraphPlanner(GraphClient client, Account account, 
     /// <summary>The organiser isn't a guest of their own meeting.</summary>
     CalendarEvent Hosted(CalendarEvent e) => e with { Attendees = [.. e.Attendees.Where(a => a.Address.Address.Length > 0 && !account.IsSelf(a.Address.Address)).DistinctBy(a => a.Address.Address, StringComparer.OrdinalIgnoreCase)] };
 
-    public Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel, bool onlyChanged = false) => ChangeAsync(value.Account, async () =>
+    public Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel, bool onlyChanged = false, CalendarEvent? opened = null) => ChangeAsync(value.Account, async () =>
     {
         if (value.End < value.Start) throw new MailException(MailError.Invalid, "The end is before the start.");
         var zone = EventTimes.Zone(value.TimeZone) ?? throw new MailException(MailError.Invalid, "That time zone isn't known.");
@@ -128,10 +128,21 @@ internal sealed partial class GraphPlanner(GraphClient client, Account account, 
         if (!one && value.Occurrence is { } seen && now.RecurrenceRule != null)
         {
             // The caller edited what it saw, one occurrence. Carry the difference over to the first one, on the wall clock.
-            var start = EventTimes.At(now.Start.Date + (value.Start.Date - seen.In(EventTimes.Zone(now.TimeZone)!).Date) + value.Start.TimeOfDay, zone);
-            value = value with { Start = start, End = value.AllDay ? EventTimes.At(start.Date + (value.End.Date - value.Start.Date), zone) : (start + (value.End - value.Start)).In(zone) };
+            CalendarEvent First(CalendarEvent e)
+            {
+                var own = EventTimes.Zone(e.TimeZone) ?? zone; var start = EventTimes.At(now.Start.Date + (e.Start.Date - seen.In(EventTimes.Zone(now.TimeZone)!).Date) + e.Start.TimeOfDay, own);
+                return e with { Start = start, End = e.AllDay ? EventTimes.At(start.Date + (e.End.Date - e.Start.Date), own) : (start + (e.End - e.Start)).In(own) };
+            }
+            if (opened is { IsException: true }) (opened, value) = (now with { Files = opened.Files }, EventChanges.Across(opened, value, now, wall => EventTimes.At(wall, zone)) with { Files = value.Files });
+            else { value = First(value); if (opened != null) opened = First(opened); }
         }
-        return await UpdateAsync(target, now, value, zone, one, notify, cancel, onlyChanged).ConfigureAwait(false);
+        if (opened != null)
+        {
+            if (EventChanges.Clash(opened, value, now) is not EventPart.None and var clash) throw new EventClash(clash, opened, value, now);
+            // The files are compared where they are, because an event doesn't bring their list along.
+            value = EventChanges.Onto(opened, value, now) with { Files = value.Files }; zone = EventTimes.Zone(value.TimeZone) ?? zone;
+        }
+        return await UpdateAsync(target, now, value, zone, one, notify, cancel, onlyChanged, opened == null ? null : opened.Files ?? []).ConfigureAwait(false);
     }, cancel);
 
     /// <summary>The occurrence planned for that time, or everything when there is none given. The answer may be the one already in hand.</summary>
@@ -144,13 +155,26 @@ internal sealed partial class GraphPlanner(GraphClient client, Account account, 
 
     /// <summary>Meetings whose files changed before their people could be told, with the state they were in then.</summary>
     readonly Dictionary<string, string> untold = [];
-    async Task<CalendarEvent> UpdateAsync(JsonElement target, CalendarEvent now, CalendarEvent next, TimeZoneInfo zone, bool one, bool notify, CancellationToken cancel, bool onlyChanged = false)
+    async Task<CalendarEvent> UpdateAsync(JsonElement target, CalendarEvent now, CalendarEvent next, TimeZoneInfo zone, bool one, bool notify, CancellationToken cancel, bool onlyChanged = false, IReadOnlyList<EventFile>? opened = null)
     {
         bool mine = Mine(now);
         if (mine) (now, next) = (Hosted(now), Hosted(next));
         bool people = now.Attendees.Count + next.Attendees.Count > 0;
+        if (mine && onlyChanged && now.Attendees.Count > 0 && EventChanges.Between(now, next) is var parts && (parts & EventChanges.Own) != 0 && (parts & ~EventChanges.Own) != 0)
+        {
+            // The list of people reaches only those who came or went as long as it travels alone. The user's own settings follow in a request that tells nobody.
+            await UpdateAsync(target, now, EventChanges.WithOwn(next, now), zone, one, notify, cancel, true, opened).ConfigureAwait(false);
+            try
+            {
+                var after = await OneAsync(now.Id, cancel).ConfigureAwait(false) ?? throw new MailException(MailError.NotFound, Missing); var stands = await ReadAsync(after, cancel).ConfigureAwait(false);
+                return await UpdateAsync(after, stands, EventChanges.WithOwn(stands, next), zone, one, notify, cancel).ConfigureAwait(false);
+            }
+            catch (MailException ex) { throw Aside(ex.Error, ex.Message, ex); }
+            catch (GraphException ex) { throw Aside(ex.Told().Error, ex.Told().Message, ex); }
+            static MailException Aside(MailError error, string why, Exception ex) => new(error, "The people were told. Your own settings on the meeting, such as the reminder, could not be saved. " + why, ex) { Begun = true };
+        }
         var changes = EventMap.Changes(target, now, next, zone, one, !mine || people && !notify);
-        var (add, remove) = mine ? await PlanAsync(now.Id, now.HasFiles || next.Files?.Any(f => f.Id.Length == 0) == true, next.Files, cancel).ConfigureAwait(false) : ([], []); bool files = add.Count + remove.Count > 0, owed = untold.TryGetValue(now.Id, out var stood) && stood == Text(target, "changeKey");
+        var (add, remove, stay) = mine ? await PlanAsync(now.Id, now.HasFiles || next.Files?.Any(f => f.Id.Length == 0) == true, next.Files, opened, cancel).ConfigureAwait(false) : ([], [], now.HasFiles); bool files = add.Count + remove.Count > 0, owed = untold.TryGetValue(now.Id, out var stood) && stood == Text(target, "changeKey");
         if (EventMap.Shared(changes) || files || owed && people)
         {
             if (!mine) throw new MailException(MailError.AccessDenied, "Only the organiser can change this meeting. You can propose a new time instead.");
@@ -160,7 +184,7 @@ internal sealed partial class GraphPlanner(GraphClient client, Account account, 
                 throw new MailException(MailError.Invalid, "The description has to keep the Teams joining details, because without them nobody could join.");
         }
         else if (mine && now.OnlineMeetingUrl != null && next.OnlineMeetingUrl == null) throw Fixed();
-        CalendarEvent Carrying(CalendarEvent e) => next.Files == null || !mine ? e : e with { HasFiles = next.Files.Count > 0 };
+        CalendarEvent Carrying(CalendarEvent e) => next.Files == null || !mine ? e : e with { HasFiles = stay };
         if (changes.Count == 0 && !files && !owed) return Carrying(now);
         Forget(target); bool invites = now.Attendees.Count == 0 && next.Attendees.Count > 0;
         MailException Halfway(MailError error, string why, Exception ex) => new(error, (invites ? "The event is in your calendar, but nobody has been invited yet. " : people ? "Nobody has been told of the change yet. " : "The event is in your calendar, but not complete. ") + why, ex) { Begun = true };
@@ -175,11 +199,11 @@ internal sealed partial class GraphPlanner(GraphClient client, Account account, 
         // A new list of people alone reaches only those who were added or taken off, and was seen to go out without the files. With the description beside it everyone is told, and the files go along.
         // It is the description that is there, with the joining details Microsoft wrote into it.
         if (people && (files || owed || changes.ContainsKey("attendees") && !(onlyChanged && now.Attendees.Count > 0)) && !changes.ContainsKey("body") && Part(target, "body") is { } body) changes["body"] = JsonNode.Parse(body.GetRawText());
-        if (changes.Count == 0) return Carrying(now);
+        if (changes.Count == 0) { Settled(now.Id); return Carrying(now); }
         try
         {
             var answer = await client.PatchAsync($"me/events/{Id(now.Id)}", changes, cancel, Utc).ConfigureAwait(false);
-            untold.Remove(now.Id); return Carrying(await ReadAsync(answer, cancel).ConfigureAwait(false));
+            Settled(now.Id); return Carrying(await ReadAsync(answer, cancel).ConfigureAwait(false));
         }
         catch (GraphException ex) when (!ex.Lost && (files || invites && next.Files?.Count > 0)) { throw Halfway(ex.Told().Error, ex.Told().Message, ex); }
         catch (GraphException ex) when (ex.Lost)
@@ -190,11 +214,20 @@ internal sealed partial class GraphPlanner(GraphClient client, Account account, 
             var stands = await ReadAsync(e, cancel).ConfigureAwait(false);
             if (mine) stands = Hosted(stands);
             if (EventMap.Changes(e, stands, next, zone, one, false).Count > 0 || untold.ContainsKey(now.Id) && stood == Text(e, "changeKey")) throw;
-            untold.Remove(now.Id); return Carrying(stands);
+            Settled(now.Id); return Carrying(stands);
         }
         static MailException Fixed() => new(MailError.NotSupported, "Microsoft 365 can't turn a Teams meeting back into an ordinary one. Make a new event instead.");
         static bool Holds(string html, string url) => html.Contains(url, StringComparison.OrdinalIgnoreCase) || html.Contains(System.Net.WebUtility.HtmlEncode(url), StringComparison.OrdinalIgnoreCase);
     }
+
+    public Task<SeriesApart> ApartAsync(CalendarEvent series, CancellationToken cancel) => Told(async () =>
+    {
+        Meant(account.Id, series.Account);
+        // Both lists come only for the series itself, not for one of its dates, and only when they are asked for by name.
+        string id = series.Occurrence == null || await OneAsync(series.Id, cancel).ConfigureAwait(false) is not { } date || Text(date, "seriesMasterId") is not { Length: > 0 } master ? series.Id : master;
+        var e = await Find(() => client.GetAsync($"me/events/{Id(id)}?$select=id,cancelledOccurrences,exceptionOccurrences&$expand=exceptionOccurrences($select=id)", cancel, Utc)).ConfigureAwait(false) ?? throw new MailException(MailError.NotFound, Missing);
+        return new SeriesApart(List(e, "exceptionOccurrences").Count(), List(e, "cancelledOccurrences").Count());
+    });
 
     async Task<CalendarEvent> CreateAsync(CalendarEvent value, TimeZoneInfo zone, bool notify, CancellationToken cancel)
     {

@@ -27,7 +27,7 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
     readonly TextBlock statement = Wrapped("", "Ink", Type.Body), reach = Wrapped("", "Sub", Type.Secondary), pending = Wrapped("Your changes reach the mailbox when you choose Save changes.", "Sub", Type.Caption);
     readonly TextBlock note = Wrapped("", "Sub", Type.Secondary), reason = Wrapped("", "Ink", Type.Body), state = Symbol(Icons.Tick, "Sub", Metric.Glyph);
     readonly WrapPanel schedule = new(), tools = new();
-    readonly DatePicker startDay = new(), endDay = new(); readonly ComboBox startTime = Times("Start time"), endTime = Times("End time");
+    readonly DatePicker startDay = new(), endDay = new(); readonly TimeBox startTime = new("Start time"), endTime = new("End time");
     readonly ComboBox audience = new() { MinWidth = 180 }, accounts = new() { MinWidth = 180 };
     readonly DockPanel accountLine = new(), open = new(); readonly StackPanel audienceLine, closed = new(), upper = new();
     readonly ScrollViewer scroller = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, PanningMode = PanningMode.VerticalOnly };
@@ -37,7 +37,9 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
     readonly Dictionary<string, Button> toggles = [];
     // A schedule starts and ends without any event, so the sentence follows the clock as well.
     readonly DispatcherTimer minute = new() { Interval = TimeSpan.FromSeconds(30) };
-    Workspace? work; IMailProvider? watched; Account? account; AutomaticReplies? stored;
+    /// <summary>A page that ends brings back only what was last read from it, so it is read a second after each change.</summary>
+    readonly DispatcherTimer keep = new() { Interval = TimeSpan.FromSeconds(1) };
+    Workspace? work; IMailProvider? watched; Account? account; AutomaticReplies? stored, opened;
     bool filling, dirty, saving, disposed; string problem = "", paper = "";
 
     Workspace Work => work!;
@@ -47,8 +49,8 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
     internal SlidingSelector Side => side;
     internal ComboBox Audience => audience;
     internal ComboBox AccountBox => accounts;
-    internal (DatePicker Day, ComboBox Time) Start => (startDay, startTime);
-    internal (DatePicker Day, ComboBox Time) End => (endDay, endTime);
+    internal (DatePicker Day, TimeBox Time) Start => (startDay, startTime);
+    internal (DatePicker Day, TimeBox Time) End => (endDay, endTime);
     internal string StatementText => statement.Text;
     internal string ReachText => reach.Text;
     /// <summary>What kept the last save from happening, as the window's footer shows it.</summary>
@@ -90,12 +92,12 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
         words.Children.Add(statement); words.Children.Add(reach); words.Children.Add(pending);
         var top = new DockPanel(); top.DockIn(state); top.DockIn(words);
 
-        FrameworkElement Moment(string label, DatePicker day, ComboBox time)
+        FrameworkElement Moment(string label, DatePicker day, TimeBox time)
         {
             var l = LabelText(label, "Sub", Type.Secondary); l.MinWidth = 40; day.Width = 148; time.Width = 116; time.Margin = new(Space.X2, 0, Space.X5, 0);
             day.Named(label + " date").Id($"Replies.{label}.Date"); time.Id($"Replies.{label}.Time");
             // The box inside reports the time the page put there as a change of its own, as late as when it is first shown. Only another text is somebody's change.
-            day.SelectedDateChanged += (_, _) => Touch(); time.SelectionChanged += (_, _) => Touch(); time.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => { if (time.Text != time.Tag as string) Touch(); }));
+            day.SelectedDateChanged += (_, _) => Touch(); time.Changed += Touch; time.TextChanged += (_, _) => { if (!time.IsDropDownOpen && CalendarTime.Read(time.Text)?.ToTimeSpan() is var typed && typed != Whole(time.Value)) Touch(); };
             var line = Line(l, day, time); line.Margin = new(0, Space.X3, 0, 0); return line;
         }
         schedule.Children.Add(Moment("Start", startDay, startTime)); schedule.Children.Add(Moment("End", endDay, endTime));
@@ -128,17 +130,10 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
         var both = new Grid(); both.Children.Add(open); both.Children.Add(closed); this.DockIn(both);
         open.SizeChanged += (_, _) => Share(); tools.SizeChanged += (_, _) => Share(); upper.SizeChanged += (_, _) => Share();
         PreviewKeyDown += (_, e) => { if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; _ = SaveAsync(); } };
-        minute.Tick += (_, _) => ShowStored(); minute.Start();
+        minute.Tick += (_, _) => ShowStored(); minute.Start(); keep.Tick += (_, _) => { keep.Stop(); _ = ReadAheadAsync(); };
         Layout();
         Ready = LoadAsync(true);
     }
-    static ComboBox Times(string name)
-    {
-        var box = new ComboBox { IsEditable = true }.Named(name);
-        for (int i = 0; i < 48; i++) box.Items.Add(DateTime.Today.AddMinutes(i * 30).ToString("t", CultureInfo.CurrentCulture));
-        return box;
-    }
-
     // ---- Shape -------------------------------------------------------------------------------------------------------
 
     public void Fit(double side, double width, double windowHeight)
@@ -220,7 +215,7 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
     {
         if (disposed) return;
         if (fresh) Attach();
-        stored = null; dirty = false; Tell("");
+        stored = opened = null; dirty = false; Tell("");
         var why = Obstacle(); reason.Text = why ?? ""; closed.Show(why != null); open.Show(why == null); Layout();
         if (why != null || account is not { } of) return;
         var from = Work;
@@ -235,7 +230,7 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
         filling = true;
         try
         {
-            stored = value; loaded[0] = loaded[1] = edited[0] = edited[1] = false; Tell("");
+            stored = value; opened = value = value.At(Work.Now); loaded[0] = loaded[1] = edited[0] = edited[1] = false; Tell("");
             mode.Set((int)value.Mode);
             audience.SelectedIndex = value.Audience switch { ExternalAudience.Everyone => 0, ExternalAudience.Contacts => 1, _ => 2 };
             if (value.Start is { } start && value.End is { } end && end > Work.Now) { Put(startDay, startTime, Local(start)); Put(endDay, endTime, Local(end)); } else Suggest();
@@ -245,15 +240,15 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
         ShowStored(); Layout();
         await OpenEditorAsync(false);
     }
-    static void Put(DatePicker day, ComboBox time, DateTime value) { day.SelectedDate = value.Date; time.Tag = value.ToString("t", CultureInfo.CurrentCulture); time.Text = (string)time.Tag; }
+    static TimeSpan Whole(TimeSpan time) => TimeSpan.FromMinutes(Math.Floor(time.TotalMinutes));
+    static void Put(DatePicker day, TimeBox time, DateTime value) { day.SelectedDate = value.Date; time.Value = Whole(value.TimeOfDay); }
     void Suggest()
     {
         bool outer = filling; filling = true;
         var now = Local(Work.Now); var start = now.Date.AddMinutes(Math.Floor(now.TimeOfDay.TotalMinutes / 30) * 30);
         Put(startDay, startTime, start); Put(endDay, endTime, start.AddDays(1)); filling = outer;
     }
-    static DateTimeOffset? Stamp(DatePicker day, ComboBox time) => day.SelectedDate is { } d && DateTime.TryParse(time.Text, CultureInfo.CurrentCulture, DateTimeStyles.NoCurrentDateDefault, out var t) && t.Date == DateTime.MinValue
-        ? new DateTimeOffset(DateTime.SpecifyKind(d.Date + t.TimeOfDay, DateTimeKind.Local)) : null;
+    static DateTimeOffset? Stamp(DatePicker day, TimeBox time) => day.SelectedDate is { } d && time.Take() ? new DateTimeOffset(DateTime.SpecifyKind(d.Date + time.Value, DateTimeKind.Local)) : null;
     /// <summary>The boxes show whole minutes. An untouched moment keeps its exact stored value, so saving new wording can't start a new period.</summary>
     static DateTimeOffset? Exact(DateTimeOffset? shown, DateTimeOffset? kept) => shown is { } s && kept is { } k && s <= k && k - s < TimeSpan.FromMinutes(1) ? k : shown;
 
@@ -293,7 +288,7 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
             var now = await Service.AutomaticRepliesAsync(changed, from.Life);
             if (disposed || !ReferenceEquals(from, work) || changed != account?.Id || now == stored || saving) return;
             // Someone's unsaved words are worth more than a refresh, so only the sentence above follows the mailbox.
-            if (dirty) { stored = now; ShowStored(); await OpenEditorAsync(false); } else await FillAsync(now);
+            if (dirty) { stored = now; opened = opened! with { InternalHtml = edited[0] ? opened.InternalHtml : now.InternalHtml, ExternalHtml = edited[1] ? opened.ExternalHtml : now.ExternalHtml }; ShowStored(); await OpenEditorAsync(false); } else await FillAsync(now);
         }
         catch (Exception ex) when (ex is MailException or OperationCanceledException or ObjectDisposedException) { /* The next change asks again. */ }
     }, DispatcherPriority.Background);
@@ -312,7 +307,8 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
             {
                 editor = editors[which] = new MailEditorView(desk.Surface).Named(which == 0 ? "Reply inside your organisation" : "Reply outside your organisation").Id(which == 0 ? "Replies.Inside" : "Replies.Outside"); editor.WebPicture = MessagePictures.Written(desk.Work, () => Task.FromResult(desk.Pref.AutoPictures));
                 editor.CleanPaste = html => desk.Work.Formats.CleanPaste(html, desk.Pref.Paste);
-                editor.Changed += () => { if (filling || !loaded[which]) return; edited[which] = true; Touch(); };
+                editor.Changed += () => { if (filling || !loaded[which]) return; edited[which] = true; Touch(); if (!keep.IsEnabled) keep.Start(); };
+                editor.Returned += back => { if (!disposed && edited[which]) Tell(back ? MailEditorView.Torn : MailEditorView.Stuck); };
                 editor.StateChanged += s => { if (side.Selected == which) Reflect(s); };
                 editor.LinkActivated += uri => Dispatcher.InvokeAsync(() => Links.Open(window, uri));
                 editor.SurfaceKey += OnKey; WritingTools.Equip(editor, desk, window);
@@ -382,8 +378,8 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
         var next = kept with { Mode = (AutoReplyMode)mode.Selected, Audience = (audience.SelectedItem as ComboBoxItem)?.Tag as ExternalAudience? ?? ExternalAudience.None };
         if (next.Mode == AutoReplyMode.Scheduled)
         {
-            if (Stamp(startDay, startTime) is not { } start) { Fail("Enter a start date and a time such as " + DateTime.Today.AddHours(9).ToString("t") + "."); return null; }
-            if (Stamp(endDay, endTime) is not { } end) { Fail("Enter an end date and a time such as " + DateTime.Today.AddHours(17).ToString("t") + "."); return null; }
+            if (Stamp(startDay, startTime) is not { } start) { Fail("Enter a start date and a time such as 9:30 or 14:00."); return null; }
+            if (Stamp(endDay, endTime) is not { } end) { Fail("Enter an end date and a time such as 9:30 or 14:00."); return null; }
             if (end <= start) { Fail("The end must be later than the start."); return null; }
             if (end <= Work.Now) { Fail("The end has already passed. Choose a later one."); return null; }
             next = next with { Start = Exact(start, kept.Start), End = Exact(end, kept.End) };
@@ -395,11 +391,20 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
         if (next.Mode != AutoReplyMode.Off && Empty(next.InternalHtml) && (next.Audience == ExternalAudience.None || Empty(next.ExternalHtml))) { Fail("Write a reply first. An empty one is never sent."); return null; }
         return next;
     }
+    async Task ReadAheadAsync()
+    {
+        for (int i = 0; i < 2; i++) if (edited[i] && editors[i] is { Ready: true } e) try { await e.HtmlAsync(); } catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException) { }
+    }
+    /// <summary>Words typed in this very moment count as a change too.</summary>
+    internal async Task CatchUpAsync() { foreach (var e in editors.ToArray()) if (e != null) await e.CatchUpAsync(); }
     /// <summary>Stores what was changed here. True when the mailbox holds what the page shows, which it also does when nothing was changed.</summary>
     internal async Task<bool> SaveAsync()
     {
+        await CatchUpAsync();
         if (!dirty) return true;
-        if (saving || stored is not { } kept || account is not { } of) return false;
+        // The words on the page may be older than the ones that were typed. So they are looked at before they are saved.
+        for (int i = 0; i < 2; i++) if (edited[i] && editors[i] is { Ready: false } ended) { Tell(await ended.BackAsync() ? MailEditorView.Torn : MailEditorView.Stuck); return false; }
+        if (saving || opened is not { } kept || account is not { } of) return false;
         if (desk.Obstacle(Capability.AutomaticReplies, of.Id) is { } why) { Tell(why); return false; }
         saving = true; Tell(""); bool done = false; var from = Work;
         try
@@ -409,9 +414,14 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
                 if (await ReadAsync(kept) is not { } next) return;
                 // Typing may go on while the mailbox answers. Only what was sent counts as saved.
                 bool[] before = [edited[0], edited[1]]; dirty = false; edited[0] = edited[1] = false;
-                try { await Service.SetAutomaticRepliesAsync(of.Id, next, from.Life); stored = await Service.AutomaticRepliesAsync(of.Id, from.Life); }
-                catch { dirty = true; edited[0] |= before[0]; edited[1] |= before[1]; throw; }
-                done = true; ShowStored(); desk.Say("Automatic replies saved");
+                AutomaticReplies sent = next; void Back() { dirty = true; edited[0] |= before[0]; edited[1] |= before[1]; }
+                try { if (!await ClashDialog.StoreAsync(window, "The automatic replies were", next, kept, async (value, was) => sent = await Service.SetAutomaticRepliesAsync(of.Id, value, from.Life, was))) { Back(); return; } }
+                catch { Back(); throw; }
+                done = true; stored = sent; desk.Say("Automatic replies saved");
+                // Where something nobody touched here was changed elsewhere, the page still shows it as it was. It is brought up to date, unless somebody has begun to type again.
+                var now = sent.At(Work.Now); var other = FieldChanges.Replies.Where(f => Equals(f.Of(next), f.Of(kept)) && !Equals(f.Of(now), f.Of(kept))).ToList(); opened = other.Aggregate(now, (all, f) => f.Take(all, next));
+                if (other.Count > 0 && !dirty) { await FillAsync(sent); return; }
+                ShowStored();
             }, "The automatic replies were not saved.");
         }
         finally { saving = false; pending.Show(dirty); }
@@ -423,7 +433,7 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
     public void Dispose()
     {
         if (disposed) return;
-        disposed = true; minute.Stop(); if (watched != null) watched.Changed -= OnChanged;
+        disposed = true; minute.Stop(); keep.Stop(); if (watched != null) watched.Changed -= OnChanged;
         foreach (var e in editors) e?.Dispose();
     }
 }

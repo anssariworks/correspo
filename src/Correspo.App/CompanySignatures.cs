@@ -80,7 +80,7 @@ public sealed class CompanySignatures(string profile, TimeProvider clock)
             try
             {
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel, work.Life); limit.CancelAfter(kept == null ? Patience * 3 : Patience);
-                if (await AskAsync(work, account, limit.Token).WaitAsync(limit.Token).ConfigureAwait(false) is not { } fresh) return kept?.Details;
+                if (await AskAsync(work, account, limit.Token).LetGo().WaitAsync(limit.Token).ConfigureAwait(false) is not { } fresh) return kept?.Details;
                 known[account.Id] = new(clock.GetUtcNow(), fresh);
                 Directory.CreateDirectory(work.Root); File.WriteAllText(file, JsonSerializer.Serialize(known));
                 return fresh;

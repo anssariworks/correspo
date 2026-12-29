@@ -135,12 +135,13 @@ If I ever break that, the source is right here. Take it and carry on without me.
 You'd find out anyway.
 
 - Calendar, contacts and rules work with Microsoft 365 and Outlook.com. Gmail, Yahoo, iCloud and the rest get mail and nothing else.
+- It shows your main calendar. If you keep a second one, it stays in Outlook.
 - Only Microsoft 365 has been through daily use with a real mailbox. Everything else has only met test servers that were told to misbehave. If that's your mail, you're early.
 - It searches the names of attachments and leaves their contents alone.
 - A search of all mail leaves out Deleted and Junk.
 - It corrects what you write, and only that. Search for "gaot" and you'll get every email about a gaot.
 - Reminders need Correspo open. One that you miss is waiting at the next start.
-- Drafts go to your mailbox too, so your phone has them. A few old mail servers can't take them, and then they stay on your PC.
+- Drafts stay on your PC, so your phone doesn't have them. A switch in Preferences, Writing puts them in your mailbox too.
 - It likes memory. Count on about 1 GB while you're using it.
 - It's been tested on Windows 11, on an Arm PC. Windows 10 and Intel should be fine. If they aren't, tell me.
 
@@ -185,14 +186,14 @@ The rest are in Preferences, Keyboard.
 
 On your PC, in `%LOCALAPPDATA%\Correspo`, and with your mail provider, where it already was. Passwords and sign-ins are encrypted by Windows. The mail itself isn't, so switch on device encryption if your laptop leaves the house. Your settings, signatures and list of accounts are also in one file in your documents, without passwords, for the day your laptop doesn't come back.
 
-Correspo talks to your mail provider. It loads the pictures in emails from whoever sent them, except in Junk, and that tells the sender you looked. If you installed it with the setup, it asks GitHub once a day whether there's a newer version. You can switch that off. [The whole policy](docs/PRIVACY.md)
+Correspo talks to your mail provider. It loads the pictures in emails from whoever sent them, except in Junk, and that tells the sender you looked. If you installed it with the setup, it asks GitHub at every start and once a day whether there's a newer version, and fetches it if there is. You can switch that off. [The whole policy](docs/PRIVACY.md)
 
 </details>
 
 <details>
 <summary><strong>How it's tested</strong></summary>
 
-Each version goes through more than 7,000 automatic checks on an invented mailbox. With 12,000 emails in it, a search takes about a sixth of a second on my PC.
+Each version goes through more than 9,000 automatic checks on an invented mailbox. With 12,000 emails in it, a search takes about a sixth of a second on my PC.
 
 The people in the pictures don't exist. Neither does the goat.
 

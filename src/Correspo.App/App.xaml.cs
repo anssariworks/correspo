@@ -68,10 +68,10 @@ public partial class App : Application
         Drawing.Begin();
         long begun = Since(); var card = LaunchWindow.Show(options.Profile); long shown = Since();
         var desk = new Desk(options.Profile, TimeProvider.System);
-        DispatcherUnhandledException += (_, x) => { desk.Record(x.Exception); desk.Say("Something went wrong with that action. Your drafts are saved.", problem: true); x.Handled = true; };
+        DispatcherUnhandledException += (_, x) => { desk.Record(x.Exception); _ = desk.StumbleAsync(); x.Handled = true; };
         TaskScheduler.UnobservedTaskException += (_, x) => { desk.Record(x.Exception); x.SetObserved(); };
         var main = new MainWindow(desk);
-        MainWindow = main;
+        MainWindow = main; SessionEnding += (_, _) => main.Hasten();
         main.Closed += (_, _) =>
         {
             launch.Dispose();

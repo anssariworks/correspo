@@ -35,8 +35,11 @@ sealed class ImageRules(bool allowRemote, IReadOnlyDictionary<string, string> pa
 
 static partial class Urls
 {
-    [GeneratedRegex(@"^(https?):[\\/]*|^[\\/]{2,}", RegexOptions.IgnoreCase)] private static partial Regex Web();
+    [GeneratedRegex(@"^(https?):[\\/]*|^//[\\/]*", RegexOptions.IgnoreCase)] private static partial Regex Web();
     [GeneratedRegex(@"^(mailto|tel|sip):", RegexOptions.IgnoreCase)] private static partial Regex Other();
+    [GeneratedRegex(@"^[a-z][a-z0-9+.-]*:", RegexOptions.IgnoreCase)] private static partial Regex Scheme();
+    /// <summary>What runs or stands for a page of its own, also behind another word, as in view-source:javascript:.</summary>
+    [GeneratedRegex(@"(?:^|:)/*(?:javascript|vbscript|livescript|jscript|mocha|data|blob|about|view-source|filesystem|cid|mid)\s*:", RegexOptions.IgnoreCase)] private static partial Regex Active();
     [GeneratedRegex(@"^data:image/(png|gif|jpe?g|bmp|webp|x-icon|vnd\.microsoft\.icon)(;[\w=-]+)*;base64,", RegexOptions.IgnoreCase)] private static partial Regex Data();
 
     public static bool IsRemote(string url) => url.StartsWith("http", StringComparison.Ordinal);
@@ -52,14 +55,27 @@ static partial class Urls
     static string? Remote(string url, Uri? root)
     {
         var web = Web().Match(url);
+        // Two backslashes name a computer in the office and not a place on the web.
+        if (!web.Success && url.StartsWith('\\')) return null;
         if (web.Success) return (web.Groups[1].Success ? web.Groups[1].Value.ToLowerInvariant() : "https") + "://" + url[web.Length..];
         return root != null && !Regex.IsMatch(url, @"^[a-zA-Z][\w+.-]*:") && Uri.TryCreate(root, url, out var whole) && whole.Scheme is "http" or "https" ? whole.AbsoluteUri : null;
     }
 
+    /// <summary>What a click in the reader may open. Null for everything else, whose words stay without a link.</summary>
     public static string? Link(string url, Uri? root = null)
     {
         url = Squash(url);
+        if (url.StartsWith("www.", StringComparison.OrdinalIgnoreCase)) return "https://" + url;
         return url.StartsWith('#') || Other().IsMatch(url) ? url : Remote(url, root);
+    }
+
+    /// <summary>What a link says in a text that is written or quoted. The address of a file, a chat or a notebook stays as its writer gave it, because the next reader may well have a use for it.</summary>
+    public static string? Written(string url, Uri? root = null)
+    {
+        if (Link(url, root) is { } known) return known;
+        url = Squash(url);
+        if (url.StartsWith(@"\\", StringComparison.Ordinal)) return "file://" + url.TrimStart('\\').Replace('\\', '/');
+        return Scheme().IsMatch(url) && !Active().IsMatch(string.Concat(url.Where(c => !char.IsWhiteSpace(c) && char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format))) ? url : null;
     }
 
     public static string? Image(string url, Uri? root = null)
@@ -97,10 +113,10 @@ static partial class Presentation
     static readonly HashSet<string> Functions = ["rgb", "rgba", "hsl", "hsla", "url", "calc", "min", "max", "clamp",
         "linear-gradient", "radial-gradient", "repeating-linear-gradient", "repeating-radial-gradient"];
 
-    [GeneratedRegex(@"url\(\s*(?:""([^""]*)""|'([^']*)'|([^)]*?))\s*\)", RegexOptions.IgnoreCase)] private static partial Regex Url();
-    [GeneratedRegex(@"""[^""]*""|'[^']*'")] private static partial Regex Strings();
-    [GeneratedRegex(@"([\w-]*)\(")] private static partial Regex Calls();
-    [GeneratedRegex(@"(?:https?:)?//[^\s""')]+", RegexOptions.IgnoreCase)] private static partial Regex Addresses();
+    /// <summary>More calls inside each other than any real style has. What reads the value after this goes one step deeper for each.</summary>
+    const int Deepest = 12;
+
+    [GeneratedRegex(@"(?:https?:)?//[^\s""')]+", RegexOptions.IgnoreCase)] private static partial Regex Named();
     [GeneratedRegex(@"\bwindow(text)?\b", RegexOptions.IgnoreCase)] private static partial Regex SystemColours();
 
     public static IEnumerable<string> AllNames => Names;
@@ -108,27 +124,68 @@ static partial class Presentation
 
     public static Declaration? Clean(Declaration d, ImageRules? images, Uri? root)
     {
-        if (!Allowed(d.Name) || d.Value.AsSpan().ContainsAny('<', '>'))
+        if (!Allowed(d.Name) || d.Value.AsSpan().ContainsAny('<', '>') || Pieces(d.Value) is not { } pieces)
         {
-            if (images != null) foreach (Match m in Addresses().Matches(d.Value)) if (Urls.Image(m.Value) is { } url) images.Resolve(url);
+            if (images != null) foreach (Match m in Named().Matches(d.Value)) if (Urls.Image(m.Value) is { } url) images.Resolve(url);
             return null;
         }
-        string value = d.Value;
-        if (Calls().Matches(Strings().Replace(value, "")).Any(m => !Functions.Contains(m.Groups[1].Value.ToLowerInvariant())))
+        bool picture = d.Name is "background" or "background-image"; string value = d.Value;
+        if (pieces.Count > 1)
         {
-            if (images != null) foreach (Match m in Addresses().Matches(value)) if (Urls.Image(m.Value) is { } url) images.Resolve(url);
-            return null;
+            var made = new StringBuilder(value.Length);
+            for (int i = 0; i < pieces.Count; i++)
+                if (i % 2 == 0) made.Append(pieces[i]);
+                else if (Urls.Image(pieces[i], root) is { } address && (images == null ? address : images.Resolve(address)) is { } shown && picture) made.Append("url(\"").Append(shown.Replace("\"", "%22")).Append("\")");
+            value = made.ToString();
         }
-        bool picture = d.Name is "background" or "background-image";
-        value = Url().Replace(value, m =>
-        {
-            var url = Urls.Image(m.Groups[1].Value + m.Groups[2].Value + m.Groups[3].Value, root);
-            if (url != null && images != null) url = images.Resolve(url);
-            return url == null || !picture ? "" : "url(\"" + url.Replace("\"", "%22") + "\")";
-        }).Trim();
+        value = value.Trim();
         if (value.Length == 0) return null;
         if (value.Contains("window", StringComparison.OrdinalIgnoreCase) && !value.Contains("url(")) value = SystemColours().Replace(value, m => m.Groups[1].Success ? "#000000" : "#FFFFFF");
         return d with { Value = value, Important = false };
+    }
+
+    /// <summary>The addresses a value names, in their order.</summary>
+    public static IEnumerable<string> Addresses(string value) => Pieces(value) is { } pieces ? pieces.Where((_, i) => i % 2 == 1) : [];
+
+    /// <summary>
+    /// Takes a value apart once from its beginning to its end, so its length alone decides how long that takes: what stands before, between and after its addresses, with the addresses in every second place.
+    /// Null when it calls something that isn't on the list, or can't be read without doubt.
+    /// </summary>
+    static List<string>? Pieces(string value)
+    {
+        var pieces = new List<string>(); int from = 0, word = 0, depth = 0;
+        for (int at = 0; at < value.Length; at++)
+        {
+            char c = value[at];
+            if (c is '"' or '\'') { at = value.IndexOf(c, at + 1); if (at < 0) return null; word = at + 1; }
+            else if (c == ')') { depth--; word = at + 1; }
+            else if (c == '(')
+            {
+                var called = value[word..at];
+                if (!Functions.Contains(called.ToLowerInvariant()) || ++depth > Deepest) return null;
+                if (!called.Equals("url", StringComparison.OrdinalIgnoreCase)) { word = at + 1; continue; }
+                int start = at + 1, end; while (start < value.Length && value[start] == ' ') start++;
+                if (start == value.Length) return null;
+                if (value[start] is '"' or '\'' && value.IndexOf(value[start], start + 1) is var closing)
+                {
+                    if (closing < 0) return null;
+                    pieces.Add(value[from..word]); pieces.Add(value[(start + 1)..closing]); end = closing + 1; while (end < value.Length && value[end] == ' ') end++;
+                    if (end == value.Length || value[end] != ')') return null;
+                }
+                else
+                {
+                    end = value.IndexOf(')', start); if (end < 0) return null;
+                    var address = value[start..end].TrimEnd();
+                    // Without quotation marks an address ends at the first space, and a browser gives up on the whole line.
+                    if (address.AsSpan().ContainsAny(' ', '"', '\'') || address.Contains('(')) return null;
+                    pieces.Add(value[from..word]); pieces.Add(address);
+                }
+                at = end; from = word = end + 1; depth--;
+            }
+            else if (!(char.IsLetterOrDigit(c) || c is '-' or '_')) word = at + 1;
+        }
+        pieces.Add(value[from..]);
+        return pieces;
     }
 }
 
@@ -157,10 +214,10 @@ static partial class MailHtml
         nowrap colspan rowspan span alt src href name usemap shape coords hspace vspace noshade summary clear compact rules frame scope char charoff datetime
         """.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)];
 
-    static readonly HtmlSanitizer Gate = CreateGate();
+    static readonly HtmlSanitizer Shown = CreateGate(url => Urls.Link(url)), Kept = CreateGate(url => Urls.Written(url));
     static readonly IConfiguration Styles = Configuration.Default.WithCss();
 
-    static HtmlSanitizer CreateGate()
+    static HtmlSanitizer CreateGate(Func<string, string?> link)
     {
         var gate = new HtmlSanitizer(new HtmlSanitizerOptions
         {
@@ -169,36 +226,35 @@ static partial class MailHtml
             AllowedSchemes = new HashSet<string> { "http", "https", "mailto", "tel", "sip", "cid", "data" },
             UriAttributes = new HashSet<string> { "href", "src", "background" }, AllowDataAttributes = true
         });
-        gate.FilterUrl += (_, e) => e.SanitizedUrl = e.Tag?.LocalName is "a" or "area" ? Urls.Link(e.OriginalUrl) : Urls.Image(e.OriginalUrl);
+        gate.FilterUrl += (_, e) => e.SanitizedUrl = e.Tag?.LocalName is "a" or "area" ? link(e.OriginalUrl) : Urls.Image(e.OriginalUrl);
         return gate;
     }
 
     /// <summary>Nesting is capped by the parser, which keeps every recursive walk over the tree within a small stack.</summary>
     public static IHtmlDocument Parse(string html) =>
-        new HtmlParser(new HtmlParserOptions { IsScripting = false, MaximumDepth = 400 }, BrowsingContext.New(Styles)).ParseDocument(html);
+        new HtmlParser(new HtmlParserOptions { IsScripting = false, MaximumDepth = 400, OnCreated = (_, _) => Patience.Check() }, BrowsingContext.New(Styles)).ParseDocument(html);
 
-    public static string Fragment(string html)
+    /// <param name="own">Whether this PC wrote it. Only then do Correspo's own marks mean anything: a stranger who writes them could pass a part of his email off as the signature or the history of an answer.</param>
+    public static string Fragment(string html, bool own)
     {
         using var document = Parse(html);
-        return Fragment(document);
-    }
-
-    public static string Fragment(IHtmlDocument document)
-    {
-        Clean(document, null);
+        Clean(document, null, own);
         return document.Body?.InnerHtml ?? "";
     }
 
     /// <summary>Sanitises in place. Only the inside of the body is safe to use afterwards.</summary>
-    public static void Clean(IHtmlDocument document, ImageRules? images)
+    /// <param name="images">Given for the reader. Without it the text is for writing, where references and the addresses of links stay as they were written.</param>
+    public static void Clean(IHtmlDocument document, ImageRules? images, bool own)
     {
         StyleSheet.From(document).Inline(document);
         if (document.Body is not { } body) return;
         var root = document.QuerySelector("base[href]")?.GetAttribute("href") is { } href && Uri.TryCreate(href.Trim(), UriKind.Absolute, out var uri)
             && uri.Scheme is "http" or "https" ? uri : null;
         CarryBody(document, body);
-        Strip(body, images, root);
-        Gate.SanitizeDom(document, body);
+        Strip(body, images, root, own);
+        Patience.Check();
+        (images == null ? Kept : Shown).SanitizeDom(document, body);
+        Patience.Check();
         foreach (var element in body.QuerySelectorAll("[style*='rgba(']")) element.SetAttribute("style", Opaque().Replace(element.GetAttribute("style")!, HexColour));
     }
 
@@ -233,13 +289,14 @@ static partial class MailHtml
         body.AppendChild(wrapper);
     }
 
-    static void Strip(IElement body, ImageRules? images, Uri? root)
+    static void Strip(IElement body, ImageRules? images, Uri? root, bool own)
     {
         var pending = new Stack<INode>();
         void Children(INode parent) { for (int i = parent.ChildNodes.Length - 1; i >= 0; i--) pending.Push(parent.ChildNodes[i]); }
         Children(body);
         while (pending.TryPop(out var node))
         {
+            Patience.Check();
             if (node is IText) continue;
             if (node is not IElement element) { node.Parent?.RemoveChild(node); continue; }
             var name = element.LocalName;
@@ -261,12 +318,12 @@ static partial class MailHtml
             else if (!Tags.Contains(name))
             {
                 Children(element);
-                while (element.FirstChild is { } child) element.Parent!.InsertBefore(child, element);
+                while (element.FirstChild is { } child) { Patience.Check(); element.Parent!.InsertBefore(child, element); }
                 element.Remove();
             }
             else
             {
-                if (Filter(element, images, root)) Children(element);
+                if (Filter(element, images, root, own)) Children(element);
                 else element.Remove();
             }
         }
@@ -280,20 +337,20 @@ static partial class MailHtml
     }
 
     /// <summary>False when the element should go.</summary>
-    static bool Filter(IElement element, ImageRules? images, Uri? root)
+    static bool Filter(IElement element, ImageRules? images, Uri? root, bool own)
     {
         var name = element.LocalName;
         foreach (var attribute in element.Attributes.ToArray())
         {
             string key = attribute.Name;
             string? value = attribute.Value;
-            if (key == "class") value = string.Join(' ', value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(c => c.StartsWith(ClassPrefix, StringComparison.Ordinal))) is { Length: > 0 } own ? own : null;
-            else if (key == "href") value = name is "a" or "area" ? Urls.Link(value, root) : null;
+            if (key == "class") value = own && string.Join(' ', value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(c => c.StartsWith(ClassPrefix, StringComparison.Ordinal))) is { Length: > 0 } marks ? marks : null;
+            else if (key == "href") value = name is not ("a" or "area") ? null : images == null ? Urls.Written(value, root) : Urls.Link(value, root);
             else if (key == "name") value = name is "a" or "map" ? value : null;
             else if (key == "style") value = Css.Format(Css.Declarations(value).Select(d => Presentation.Clean(d, images, root)).OfType<Declaration>()) is { Length: > 0 } css ? css : null;
             else if (key == "background") value = name is "table" or "tbody" or "tr" or "td" or "th" && Urls.Image(value, root) is { } url ? images == null ? url : images.Resolve(url) : null;
             else if (key is "src" or "srcset") continue;
-            else if (!(Attributes.Contains(key) || key is "data-source" or "data-signature" || key.StartsWith("data-" + ClassPrefix, StringComparison.Ordinal))) value = null;
+            else if (!(Attributes.Contains(key) || own && (key is "data-source" or "data-signature" || key.StartsWith("data-" + ClassPrefix, StringComparison.Ordinal)))) value = null;
             if (value == null) element.RemoveAttribute(key);
             else if (value != attribute.Value) element.SetAttribute(key, value);
         }

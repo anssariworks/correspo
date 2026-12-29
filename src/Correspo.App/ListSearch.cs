@@ -40,15 +40,8 @@ public sealed class ListSearch
     public Border Frame { get; }
     public TextBox Box => box;
     public string Text => box.Text;
-    /// <summary>The words to search for. An expression that still lacks its value isn't searched as a word while it is being typed.</summary>
-    public string Applied => unfinished.Replace(box.Text.TrimEnd(), "").Trim() is var text && Says(text) ? text : "";
-    /// <summary>A lone sign, such as a colon, a star or an open bracket, asks for nothing yet. Neither does OR on its own. The list stays whole and doesn't call itself matches.</summary>
-    static bool Says(string text)
-    {
-        foreach (string word in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-            if (word is not ("OR" or "AND" or "NOT") && word.EnumerateRunes().Any(System.Text.Rune.IsLetterOrDigit)) return true;
-        return false;
-    }
+    /// <summary>The words to search for. An expression that still lacks its value isn't searched as a word while it is being typed. A lone sign, such as a colon, a star or an open bracket, asks for nothing yet, and neither does OR on its own. The list stays whole then and doesn't call itself matches.</summary>
+    public string Applied => unfinished.Replace(box.Text.TrimEnd(), "").Trim() is var text && SearchWords.Of(text).Asks ? text : "";
     public bool Open => card.Open;
     /// <summary>The text changed by the user's hand: typing, a suggestion, the filter menu or the clear button.</summary>
     public event Action? Typed;
@@ -252,6 +245,6 @@ public sealed class ListSearch
     internal FrameworkElement Card => card.Card;
     internal IEnumerable<Control> FilterMenu() => Menu();
     /// <summary>Types as a person does: in the field, the text with the caret behind it, and the suggestions that follow.</summary>
-    internal async Task TypeAsync(string text) { box.Focus(); box.Text = text; box.CaretIndex = text.Length; await SuggestAsync(); }
+    internal async Task TypeAsync(string text) { box.Focus(); box.Text = text; box.CaretIndex = text.Length; await SuggestAsync(); for (Task? heard = null; heard != card.Last;) { await (heard = card.Last); await Dispatcher.Yield(DispatcherPriority.Background); } }
 #endif
 }

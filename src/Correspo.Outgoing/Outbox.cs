@@ -10,6 +10,10 @@ namespace Correspo.Outgoing;
 public sealed class Outbox : IOutbox
 {
     internal static readonly TimeSpan LongestHold = TimeSpan.FromDays(1), SubmitLimit = TimeSpan.FromMinutes(3), AskLimit = TimeSpan.FromSeconds(30);
+    /// <summary>After this long nothing more is to be expected from asking.</summary>
+    internal static readonly TimeSpan Patience = TimeSpan.FromMinutes(10);
+    /// <summary>The slowest line that still gets a message through, in bytes a second. A line that stands still is noticed by the provider itself.</summary>
+    const int Slowest = 20_000;
     const int AtOnce = 3;
 
     readonly IMailProvider provider;
@@ -55,6 +59,8 @@ public sealed class Outbox : IOutbox
         /// <summary>How many hand-overs ended without an answer.</summary>
         public int Doubts { get; set; }
         public volatile bool Stopped;
+        /// <summary>The writer says that it arrived.</summary>
+        public volatile bool Went;
 
         public int Wakes { get { lock (this) return wakes; } }
         public (Task Signal, DateTimeOffset NotBefore) Watch() { lock (this) return (signal.Task, notBefore); }
@@ -80,6 +86,8 @@ public sealed class Outbox : IOutbox
     /// <summary>The accounts whose scheduled messages stay here although their service could hold them.</summary>
     public Func<string, bool>? KeepHere { get; set; }
     public bool HoldsHere(string account) => !provider.InfoOf(account).Can(Capability.SendLater) || KeepHere?.Invoke(account) == true;
+    /// <summary>Asked right before an email leaves for the first time: what speaks against it now, such as that another device has sent it meanwhile.</summary>
+    public Func<Guid, Task<string?>>? Objection { get; set; }
     /// <summary>How late a message held here may still leave by itself. After that its writer is asked, because "good morning" two days later may do more harm than good.</summary>
     internal static readonly TimeSpan Late = TimeSpan.FromHours(12);
     static bool Held(Entry entry) => entry.Defer is { } due && due == entry.Release && due > entry.Queued;
@@ -160,6 +168,14 @@ public sealed class Outbox : IOutbox
             // Fails when the message moved on since it was read above. Then the question is asked again from its new position.
             if (await ReturnAsync(entry).ConfigureAwait(false)) return true;
         }
+    }
+
+    public async Task<bool> DecideAsync(Guid draft, bool went, CancellationToken cancel)
+    {
+        if (Current(draft) is not { Last.Open: true } item || await journal.FindAsync(draft, cancel).ConfigureAwait(false) is not { Stage: Stage.Checking } entry) return false;
+        await provider.DecideAsync(entry.Account, entry.Token, went, cancel).ConfigureAwait(false);
+        if (!went) return await ReturnAsync(entry).ConfigureAwait(false);
+        item.Went = true; item.Wake(); return true;
     }
 
     async Task<bool> ReturnAsync(Entry entry)
@@ -352,12 +368,13 @@ public sealed class Outbox : IOutbox
             }
             if (Fingerprint(draft) != entry.Fingerprint) return await FailAsync(item, "This draft changed after you sent it, so it was held back. Check it and send it again.").ConfigureAwait(false);
 
+            if (entry.Stage == Stage.Queued && Objection != null && await Objection(entry.Draft).ConfigureAwait(false) is { } no) return await FailAsync(item, no).ConfigureAwait(false);
             if (rules.CannotSend is { } reason) return await FailAsync(item, reason).ConfigureAwait(false);
 
             Account? account;
             try
             {
-                var accounts = await provider.AccountsAsync(closing.Token).WaitAsync(AskLimit, clock, closing.Token).ConfigureAwait(false);
+                var accounts = await provider.AccountsAsync(closing.Token).LetGo().WaitAsync(AskLimit, clock, closing.Token).ConfigureAwait(false);
                 account = accounts.FirstOrDefault(a => a.Id == draft.Account);
             }
             catch (Exception) when (!closing.IsCancellationRequested)
@@ -396,8 +413,8 @@ public sealed class Outbox : IOutbox
 
     async Task<SubmitResult> HandOverAsync(Item item, Submission submission)
     {
-        // Large messages get more time, at about 100 KB a second.
-        var limit = new CancellationTokenSource(SubmitLimit + TimeSpan.FromSeconds(submission.Mime.Length / 100_000), clock);
+        // Large messages get more time. One that is cut off before its end would only begin again.
+        var limit = new CancellationTokenSource(SubmitLimit + TimeSpan.FromSeconds(submission.Mime.Length / Slowest), clock);
         var either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, closing.Token);
         Task<SubmitResult> task;
         try { task = provider.SubmitAsync(submission, either.Token); }
@@ -437,6 +454,8 @@ public sealed class Outbox : IOutbox
         if (item.Handover is { IsCompletedSuccessfully: true, Result: { Outcome: not SubmitOutcome.Unknown } late })
             return late.Outcome == SubmitOutcome.Accepted ? await AcceptedAsync(item).ConfigureAwait(false) : await FailAsync(item, Refusal(late.Message)).ConfigureAwait(false);
 
+        if (item.Went) return await AcceptedAsync(item).ConfigureAwait(false);
+
         SubmissionState state;
         try { state = await AskAsync(item.Entry).ConfigureAwait(false); }
         catch (Exception) when (!closing.IsCancellationRequested) { item.BackOff(clock.GetUtcNow(), seen); return true; }
@@ -445,12 +464,14 @@ public sealed class Outbox : IOutbox
             case SubmissionState.Accepted: return await AcceptedAsync(item).ConfigureAwait(false);
             case SubmissionState.Rejected: return await FailAsync(item, Refusal(null)).ConfigureAwait(false);
             case SubmissionState.NotFound when settled: return await SubmitAsync(item).ConfigureAwait(false);
-            default: item.BackOff(clock.GetUtcNow(), seen); return true; // Still on its way, so "not found" may yet change.
+            default: // Still on its way, so "not found" may yet change.
+                if (settled && state == SubmissionState.Pending && clock.GetUtcNow() - item.Entry.Release > Patience) Report(item, DraftState.Checking, "Nobody can tell whether this was sent", false, open: true);
+                item.BackOff(clock.GetUtcNow(), seen); return true;
         }
     }
 
     Task<SubmissionState> AskAsync(Entry entry) =>
-        provider.SubmissionAsync(entry.Account, entry.Token, closing.Token).WaitAsync(AskLimit, clock, closing.Token);
+        provider.SubmissionAsync(entry.Account, entry.Token, closing.Token).LetGo().WaitAsync(AskLimit, clock, closing.Token);
 
     async Task<bool> AcceptedAsync(Item item)
     {
@@ -472,7 +493,7 @@ public sealed class Outbox : IOutbox
         {
             if (item.Stopped) return false;
             SubmissionState state;
-            try { state = await provider.ReleasedAsync(item.Entry.Account, item.Entry.Token, item.Entry.Defer ?? item.Entry.Queued, closing.Token).WaitAsync(AskLimit, clock, closing.Token).ConfigureAwait(false); }
+            try { state = await provider.ReleasedAsync(item.Entry.Account, item.Entry.Token, item.Entry.Defer ?? item.Entry.Queued, closing.Token).LetGo().WaitAsync(AskLimit, clock, closing.Token).ConfigureAwait(false); }
             catch (Exception) when (!closing.IsCancellationRequested) { item.BackOff(clock.GetUtcNow(), seen); return true; }
             if (state == SubmissionState.Pending) { item.BackOff(clock.GetUtcNow(), seen); return true; }
             return state switch
@@ -581,9 +602,9 @@ public sealed class Outbox : IOutbox
         _ => "Waiting for a connection"
     }, true, item.Entry.Release > clock.GetUtcNow() ? item.Entry.Release : null);
 
-    void Report(Item item, DraftState state, string message, bool canCancel, DateTimeOffset? due = null, bool scheduled = false, bool here = false)
+    void Report(Item item, DraftState state, string message, bool canCancel, DateTimeOffset? due = null, bool scheduled = false, bool here = false, bool open = false)
     {
-        var progress = new SendProgress(item.Entry.Draft, state, message, canCancel, due, scheduled, here);
+        var progress = new SendProgress(item.Entry.Draft, state, message, canCancel, due, scheduled, here, open);
         lock (items)
         {
             if (item.Stopped || item.Last == progress) return;

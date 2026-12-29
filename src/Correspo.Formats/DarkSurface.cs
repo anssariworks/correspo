@@ -101,7 +101,7 @@ readonly partial record struct Colour(byte R, byte G, byte B)
 /// </summary>
 static partial class DarkSurface
 {
-    [GeneratedRegex(@"#[0-9a-f]{6}\b|#[0-9a-f]{3}\b|rgba?\([^)]*\)", RegexOptions.IgnoreCase)] private static partial Regex Colours();
+    [GeneratedRegex(@"#[0-9a-f]{6}\b|#[0-9a-f]{3}\b|rgba?\([^()]*\)", RegexOptions.IgnoreCase)] private static partial Regex Colours();
 
     /// <summary>The colour of a link on white paper, which a message that names none gets from the reader.</summary>
     public static readonly Colour Link = new(0x0B, 0x63, 0xB6);
@@ -183,6 +183,7 @@ static partial class DarkSurface
 
     static void Adapt(IElement element, Scene scene, Tones tones)
     {
+        Patience.Check();
         // Pictures stay as they are. The mark only tells the reader which of them stand on a dark background, where a black drawing without paper of its own would be lost.
         // A message may carry any data attribute, so the mark is also taken away where it doesn't belong.
         if (element.LocalName == "img") { if (!scene.Kept && scene.Now.Luminance < .18) element.SetAttribute("data-on-dark", ""); else element.RemoveAttribute("data-on-dark"); return; }

@@ -47,6 +47,8 @@ internal sealed class Mapping(Account account, bool gmail, Labels labels, Notes 
         if (gmail) foreach (var label in Names(m).Order(StringComparer.Ordinal)) Mix("l" + label);
         return new(hash & ~3u | (flags.HasFlag(MessageFlags.Seen) ? 0 : Known.Unread) | (gmail && Names(m).Contains(Labels.Inbox) ? Known.Inbox : 0), m.GMailMessageId ?? 0);
     }
+    /// <summary>The categories that stand on the message itself. At Gmail its labels come on top of them.</summary>
+    public static IEnumerable<string> Marked(IMessageSummary m) => (m.Keywords ?? Enumerable.Empty<string>()).Select(Categories.Name).OfType<string>();
     public static string[] Names(IMessageSummary m) => m.GMailLabels is { } l ? [.. l] : [];
     static bool Has(IMessageSummary m, string keyword) => m.Keywords?.Contains(keyword, StringComparer.OrdinalIgnoreCase) == true;
     public static bool IsDraft(IMessageSummary m) => m.Flags?.HasFlag(MessageFlags.Draft) == true;
@@ -59,7 +61,7 @@ internal sealed class Mapping(Account account, bool gmail, Labels labels, Notes 
         string place = gmail ? labels.Place(shelf.Id, m.GMailMessageId ?? 0, names, IsDraft(m)) : shelf.Id;
         bool draft = IsDraft(m) || (gmail ? place == Folders.Drafts : shelf.Kind == FolderKind.Drafts);
         string id = Id(m.Envelope?.MessageId), known = Lasting(m, key);
-        var categories = (m.Keywords ?? Enumerable.Empty<string>()).Select(Categories.Name).OfType<string>().Concat(gmail ? labels.Others(place, names) : []).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
+        var categories = Marked(m).Concat(gmail ? labels.Others(place, names) : []).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
         var plain = new MessageHeader
         {
             Key = new(account.Id, key), FolderId = place, InternetMessageId = id, Received = arrived, Sent = arrived, Draft = draft, Unread = !flags.HasFlag(MessageFlags.Seen), Replied = flags.HasFlag(MessageFlags.Answered), Forwarded = Has(m, Forwarded),

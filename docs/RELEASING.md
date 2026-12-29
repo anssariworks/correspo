@@ -32,7 +32,7 @@ The name `CorrespoMail` can't change after the first release: installed copies f
 
 1. Raise `Version` in `Directory.Build.props`. It has three parts, such as 1.0.1, and has to be higher than the last one.
 2. Leave the last **published** release in `dist\release`, and move packages of versions that were never published somewhere else. The small updates are made from the difference to the newest one there. Without it everything still works, but every update is a full download of about 80 MB.
-3. Build, with the address of the project:
+3. Run every check: `.\Verify.ps1` without `-Area`, best in the evening. The installer is only made from exactly the source that passed, so change nothing afterwards. Build, with the address of the project:
 
    ```powershell
    .\Build.ps1 -Installer -UpdateFeed https://github.com/anssariworks/correspo
@@ -40,7 +40,7 @@ The name `CorrespoMail` can't change after the first release: installed copies f
 
    Without `-UpdateFeed`, Correspo never looks for updates, and Preferences, About says "Updates begin once Correspo is published." A copy that went out like this has to be replaced by hand.
 
-4. Check: `.\Verify.ps1`, `.\Smoke.ps1`, and `.\SmokeUpdate.ps1`. The last one installs, updates and removes a test version under another name, and cleans up after itself.
+4. Check the packages: `.\Smoke.ps1` and `.\SmokeUpdate.ps1`. The last one installs, updates and removes a test version under another name, and cleans up after itself.
 5. On GitHub make a release with the version as its tag, such as `v1.0.1`, and upload the files of this version for **both** processor types, with the three lists of each. The older packages don't need to be uploaded again: somebody who skipped a version then fetches the full package. Leave "pre-release" off, because Correspo ignores those.
 6. Install it on a PC once, and update an older installed copy.
 

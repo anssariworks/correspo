@@ -84,12 +84,19 @@ public sealed partial record AttachmentInfo(string Id, string Name, string Conte
     /// <summary>
     /// A picture that stood inside a text and was left behind when somebody cut that text. Outlook names such a picture itself, "image010.png", and gives it an id made of that name. A picture that a person attaches never gets one.
     /// The icons in what Teams sends are the other kind: the same long code is their name and their id. Nobody names a picture that way either.
-    /// Outlook doesn't list these. The menu of the email can (<see cref="Leftover"/> is a guess, and nothing is lost by it).
+    /// Outlook doesn't list these. The menu of the email can, and a forward takes them along, because this is a guess and nothing may be lost by it.
     /// </summary>
-    [System.Text.Json.Serialization.JsonIgnore] public bool Leftover => !Inline && Kind == AttachmentKind.File && IsLeftover(Name, ContentId);
+    [System.Text.Json.Serialization.JsonIgnore] public bool Leftover => !Inline && Kind == AttachmentKind.File && (Picture || Untold(ContentType) || ContentType is "application/x-msmetafile") && IsLeftover(Name, ContentId);
     public static bool IsLeftover(string name, string? contentId) => contentId?.Trim('<', '>', ' ') is { } id && (id.Length > name.Length + 1 && id[name.Length] == '@' && id.StartsWith(name, StringComparison.OrdinalIgnoreCase) && Drawn().IsMatch(name) || Guid.TryParseExact(name, "D", out _) && id.Equals(name, StringComparison.OrdinalIgnoreCase));
-    /// <summary>What a person thinks of as a file of the email.</summary>
-    [System.Text.Json.Serialization.JsonIgnore] public bool Listed => !Inline && !Leftover;
+    /// <summary>A picture, by what the email says it is. Nothing else can stand inside a text, so everything else is a file, whatever the text says about it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool Picture => Kind == AttachmentKind.File && (ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) || Untold(ContentType) && Pictures().IsMatch(Name));
+    /// <summary>It may be a picture, although neither its kind nor its name says so. Where the text shows it as one, the page finds out.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool Drawable => Picture || Kind == AttachmentKind.File && Untold(ContentType) && Path.GetExtension(Name).ToLowerInvariant() is "" or ".bin" or ".dat";
+    /// <summary>What a person thinks of as a file of the email. A picture inside the text is one as well when it is of a kind the page can't draw, such as a scan in TIFF.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool Listed => !Leftover && !(Inline && Picture && (Untold(ContentType) || Shapes().IsMatch(ContentType)));
+    static bool Untold(string type) => type is "" or "application/octet-stream";
+    [System.Text.RegularExpressions.GeneratedRegex(@"\.(?:png|apng|jpe?g|jfif|gif|bmp|webp|svg|ico|avif)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)] private static partial System.Text.RegularExpressions.Regex Pictures();
+    [System.Text.RegularExpressions.GeneratedRegex(@"^image/(?:x-)?(?:a?png|p?jpe?g|jpe|jfif|gif|(?:ms-|windows-)?bmp|webp|svg\+xml|icon|vnd\.microsoft\.icon|avif)\s*(?:;|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)] private static partial System.Text.RegularExpressions.Regex Shapes();
     [System.Text.RegularExpressions.GeneratedRegex(@"^image\d{3,6}\.(?:png|jpe?g|gif|bmp|emz|wmz)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)] private static partial System.Text.RegularExpressions.Regex Drawn();
 }
 

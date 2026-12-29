@@ -66,6 +66,9 @@ sealed class ImapChangeChecks : IChecks
         w.Server.Mail.Flag(w.Letter("Mail 5"), "$label1", true);
         await w.DoAsync(new MailChange.SetCategories([w.Key("Mail 5")], ["Green"])); await w.SyncAsync();
         s.Check(w.Header("Mail 5").Categories is ["Green"] && w.Letter("Mail 5").Flags.Contains("$label1") && w.Letter("Mail 5").Flags.Contains("\\Seen"), $"{name}: replacing categories leaves other marks alone", string.Join(' ', w.Letter("Mail 5").Flags));
+        await w.DoAsync(new MailChange.SetCategories([w.Key("Mail 5")], ["Red"], [])); await w.SyncAsync();
+        s.Equal("Green,Red", string.Join(',', w.Header("Mail 5").Categories), $"{name}: a category given here leaves the one that was given elsewhere");
+        await w.DoAsync(new MailChange.SetCategories([w.Key("Mail 5")], [], ["Red"])); await w.SyncAsync(); s.Equal("Green", string.Join(',', w.Header("Mail 5").Categories), $"{name}: and taking one off takes off only that");
         s.Equal("", w.Differences(), $"{name}: everything agrees afterwards");
     }
 
@@ -172,12 +175,13 @@ sealed class ImapChangeChecks : IChecks
         s.Check(fresh.Id != id, $"{name}: a new folder with the old name is another folder", fresh.Id);
 
         // One message carries the label but stands in the Inbox.
-        if (traits.Gmail) w.Post("", "Both", labels: "\\Inbox|Office/Pier", flags: "\\Seen");
+        if (traits.Gmail) { w.Post("", "Both", labels: "\\Inbox|Office/Pier", flags: "\\Seen"); await w.Provider.CreateFolderAsync("mira", null, "Quay", default); w.Post("", "Two labels", labels: "Office/Pier|Quay", flags: "\\Seen"); w.Post("", "Sent from here", from: "Mira Chen <mira@cove.example>", labels: "\\Sent|Office/Pier", flags: "\\Seen"); }
         w.Server.Break("DELETE", Fault.CutAfter);
         await w.Provider.DeleteFolderAsync("mira", id, default);
         await w.SyncAsync();
         s.Check(w.Differences() == "" && !w.Folders.Any(f => f.Name is "Office" or "Pier") && w.FolderOf("Beam") == "Trash" && w.FolderOf("Work 0") == "Trash", $"{name}: a deleted folder leaves its messages in Deleted Items", w.Differences() + w.FolderOf("Beam"));
         if (traits.Gmail) s.Equal("Inbox", w.FolderOf("Both"), "Gmail: a message that only carried the label stays where it is");
+        if (traits.Gmail) s.Equal("Quay, Sent Mail", w.FolderOf("Two labels") + ", " + w.FolderOf("Sent from here"), "Gmail: one with a second label, and one that was sent, only lose this label");
         s.Check(w.Server.Mail.Destroyed.All(l => w.Server.Mail.ByMessageId(l.MessageId) != null), $"{name}: no message is lost with a folder");
 
         var last = await w.Provider.CreateFolderAsync("mira", null, "Late", default);
@@ -300,6 +304,8 @@ sealed class ImapChangeChecks : IChecks
         s.Check(Labels("Two") == "Alpha,Beta" && w.FolderOf("Two") == "Beta" && w.Header("Two").Categories.SequenceEqual(["Alpha", "Own words"]), "sets that label, removes the other one, and the message stays in its place", $"{Labels("Two")} {w.FolderOf("Two")} {string.Join(',', w.Header("Two").Categories)}");
         s.Check((await w.DoAsync(new MailChange.SetCategories([w.Key("Loose")], ["Alpha"]))).Ok, "a label for an archived message"); await w.SyncAsync();
         s.Check(w.FolderOf("Loose") == "All Mail" && w.Header("Loose").Categories is ["Alpha"], "doesn't move it out of the archive", w.FolderOf("Loose"));
+        await w.DoAsync(new MailChange.SetCategories([w.Key("Loose")], ["Gamma"], [])); await w.SyncAsync(); s.Equal("Alpha,Gamma", string.Join(',', w.Header("Loose").Categories), "a label given here leaves the one that was given elsewhere");
+        await w.DoAsync(new MailChange.SetCategories([w.Key("Loose")], ["Alpha"], ["Alpha", "Gamma"])); await w.SyncAsync(); s.Equal("Alpha", string.Join(',', w.Header("Loose").Categories), "and taking it off takes off only that");
 
         s.Equal(MailError.Invalid, (await w.MoveAsync("Loose", w.Folder(FolderKind.Sent))).Error, "nothing becomes sent by moving it");
         s.Equal(MailError.Invalid, (await w.MoveAsync("Loose", w.Folder(FolderKind.Drafts))).Error, "nothing becomes a draft by moving it");

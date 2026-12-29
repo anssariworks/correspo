@@ -17,6 +17,7 @@ sealed class GraphOtherMeetingChecks : IChecks
         await Inviting(s);
         await LostInvitations(s);
         await Changing(s);
+        await Together(s);
         await Cancelling(s);
         await Answering(s);
         await LostAnswers(s);
@@ -122,6 +123,15 @@ sealed class GraphOtherMeetingChecks : IChecks
         var second = (await View(lab, Day.Date, 20)).Where(x => x.Uid == series.Uid).ElementAt(1);
         await Save(lab, second with { Location = "Room 9" }, true, SeriesScope.ThisOccurrence);
         s.Equal(($"update {Bob}", "Room 9", ""), (Told(lab), (await lab.Calendar.EventByUidAsync("ann", series.Uid, second.Occurrence, default))!.Location, (await lab.Calendar.EventByUidAsync("ann", series.Uid, null, default))!.Location), "one occurrence of a meeting changes alone");
+    }
+
+    /// <summary>People and one's own settings changed in one go, when only those who came or went are to hear of it. Microsoft keeps quiet towards the others only for a request with nothing but the people in it.</summary>
+    static async Task Together(Suite s)
+    {
+        var lab = new OtherLab(); var e = await Save(lab, Plan("Review", Day, 45, Dubai, null, Bob, Eve), true); Told(lab); int sent = lab.Graph.Count("PATCH", "");
+        var saved = await Save(lab, e with { Attendees = [.. e.Attendees, new(new("Kim", "kim@north.example"), false, ResponseStatus.None)], ReminderMinutes = 5, ShowAs = BusyStatus.Free }, true, some: true);
+        s.Equal("invite kim@north.example", Told(lab), "with a new reminder in the same go, still only the new person hears of it");
+        s.Equal((2, 3, 5, BusyStatus.Free), (lab.Graph.Count("PATCH", "") - sent, saved.Attendees.Count, saved.ReminderMinutes ?? 0, saved.ShowAs), "the people go in a request of their own, and the settings after them");
     }
 
     static async Task Cancelling(Suite s)

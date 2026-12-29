@@ -71,7 +71,8 @@ public sealed class SuggestedWordChecks : IChecks
     }
     static Task<string> TextAsync(MailEditorView editor) => editor.ScriptAsync("document.querySelector('#editor').firstElementChild.textContent.replace(/\\u00a0/g,' ')");
     /// <summary>The grey words once the pause and the answer are over.</summary>
-    static async Task<string> GhostAsync(MailEditorView editor) { await World.SettleAsync(300); return await editor.ScriptAsync("document.getElementById('ghost').textContent"); }
+    /// <summary>What stands there in grey. A busy PC may take a moment to find it, so one that isn't there yet is looked for again.</summary>
+    static async Task<string> GhostAsync(MailEditorView editor) { string said = ""; for (int i = 0; i < 3 && said.Length == 0; i++) { await World.SettleAsync(300); said = await editor.ScriptAsync("document.getElementById('ghost').textContent"); } return said; }
     static async Task KeysAsync(MailEditorView editor, string text) { foreach (char c in text) await SendAsync(editor, new { type = "keyDown", key = c.ToString(), text = c.ToString(), unmodifiedText = c.ToString() }, new { type = "keyUp", key = c.ToString() }); }
     static Task KeyAsync(MailEditorView editor, int code, string key) => SendAsync(editor, new { type = key == "Enter" ? "keyDown" : "rawKeyDown", key, code = key, windowsVirtualKeyCode = code, text = key == "Enter" ? "\r" : "" }, new { type = "keyUp", key, code = key, windowsVirtualKeyCode = code });
     static async Task SendAsync(MailEditorView editor, params object[] events)

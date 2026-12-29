@@ -3,6 +3,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Windows.Automation;
 using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Media.Imaging;
@@ -19,7 +20,7 @@ public abstract class RowItem : INotifyPropertyChanged
 }
 
 /// <summary>How message rows are drawn in one list. The sizes follow Compact here and not the shell's own density, because the preferences show a sample of a choice that isn't applied yet.</summary>
-public sealed record RowLook(bool Compact, bool InSubject, string[] Terms)
+public sealed record RowLook(bool Compact, bool InSubject, SearchWords Sought)
 {
     /// <summary>The accounts by the ids their rows carry, where one list holds mail of several. Null where all of it is from one.</summary>
     internal IReadOnlyDictionary<string, AccountFace>? Owners { get; init; }
@@ -41,12 +42,18 @@ public sealed record RowLook(bool Compact, bool InSubject, string[] Terms)
     /// <summary>From the row's last text to its edge. With the row's own outline this is the 12 px of the grid.</summary>
     public const double End = Space.X3 - 1;
     static double LeadOf(bool compact) => compact ? 13 : 15;
+    /// <summary>What a heading takes above the row it stands over. The first one has the air of the list's own head above it already.</summary>
+    public double Heading(bool first) => Compact ? first ? 24 : 28 : first ? 30 : 36;
     /// <summary>From the edge of a list to the circles in it, so a heading above the list can start in line with them.</summary>
     public static double Edge => ((Thickness)Application.Current.Resources["RowInset"]).Left + 1 + LeadOf(Metric.Compact);
 }
 
+/// <summary>The name of a part of a list, over the first row of that part.</summary>
+/// <param name="First">It stands at the very top of the list.</param>
+public sealed record RowHead(string Text, bool First);
 public sealed class MessageItem(MessageRow row, DateTimeOffset now) : RowItem
 {
+    public RowHead? Head { get; set { if (field == value) return; field = value; Refresh(); } }
     public MessageRow Row { get; private set; } = row;
     public MessageHeader Header => Row.Header;
     public MessageKey Key => Row.Key;
@@ -80,7 +87,7 @@ public sealed class MessageItem(MessageRow row, DateTimeOffset now) : RowItem
         dayBefore = lastDay; return (lastDay = (at, at.ToLocalTime().Date)).Day;
     }
     static (DateTimeOffset At, DateTime Day) lastDay = (DateTimeOffset.MinValue, default), dayBefore = (DateTimeOffset.MinValue, default);
-    static bool Same(MessageRow a, MessageRow b) => a.Snippet == b.Snippet && a.SubjectId == b.SubjectId && (ReferenceEquals(a.Header, b.Header) ||
+    static bool Same(MessageRow a, MessageRow b) => a.Snippet == b.Snippet && a.Quoted == b.Quoted && a.SubjectId == b.SubjectId && (ReferenceEquals(a.Header, b.Header) ||
         a.Header.Stamp == b.Header.Stamp && a.Header.Unread == b.Header.Unread && a.Header.Flag == b.Header.Flag && a.Header.Preview == b.Header.Preview &&
         a.Header.Subject == b.Header.Subject && a.Header.Replied == b.Header.Replied && a.Header.Forwarded == b.Header.Forwarded &&
         a.Header.FolderId == b.Header.FolderId && a.Header.Date == b.Header.Date && a.Header.To.SequenceEqual(b.Header.To) &&
@@ -91,7 +98,7 @@ public sealed class MessageItem(MessageRow row, DateTimeOffset now) : RowItem
         get
         {
             var h = Header;
-            var parts = new List<string>();
+            var parts = new List<string>(); if (Head != null) parts.Add(Head.Text);
             if (h.Draft) parts.Add(Stage); else if (h.Unread) parts.Add("Unread");
             if (h.Kind is ItemKind.MeetingRequest) parts.Add("Meeting request");
             if (h.Importance == Importance.High) parts.Add("High importance");
@@ -174,8 +181,48 @@ public sealed class Rows<T> : ObservableCollection<T> where T : RowItem
 }
 
 /// <summary>A recycling, pixel-scrolled list box with Foldera's wheel feel.</summary>
-public sealed class VirtualList : ListBox
+public sealed class VirtualList : ListBox, System.Windows.Controls.Primitives.IContainItemStorage
 {
+    // ---- Where a row lies --------------------------------------------------------------------------------------------
+    // The panel measures only what is on screen and guesses the rest from the average. With a heading over some rows that guess is wrong, and the list would jump. It keeps what it measured with its
+    // list, so it is told here how high the rows it hasn't met are: there are only three kinds of them.
+
+    /// <summary>The rows with a heading over them, by their place in the list.</summary>
+    public IReadOnlyList<int> Parts { get; set; } = [];
+    /// <summary>What the panel measured last: a plain row, the row under the first heading, and one under another heading.</summary>
+    readonly object?[] sizes = new object?[3]; DependencyProperty? size; bool met;
+    readonly Dictionary<(object, DependencyProperty), object> kept = [];
+    static int Kind(MessageItem m) => m.Head == null ? 0 : m.Head.First ? 1 : 2;
+    bool Asks(object item, DependencyProperty what) => item is MessageItem && (size ?? (what.Name == "ContainerSize" ? size = what : null)) == what;
+    void System.Windows.Controls.Primitives.IContainItemStorage.StoreItemValue(object item, DependencyProperty what, object value) { if (Asks(item, what)) { int kind = Kind((MessageItem)item); sizes[kind] = value; met |= kind > 0; } else kept[(item, what)] = value; }
+    object System.Windows.Controls.Primitives.IContainItemStorage.ReadItemValue(object item, DependencyProperty what)
+    {
+        if (!Asks(item, what)) return kept.GetValueOrDefault((item, what))!;
+        int kind = Kind((MessageItem)item); if (sizes[kind] == null && kind > 0 && sizes[0] is Size plain) sizes[kind] = new Size(plain.Width, plain.Height + Sizes.Heading(kind == 1));
+        return sizes[kind]!;
+    }
+    void System.Windows.Controls.Primitives.IContainItemStorage.ClearItemValue(object item, DependencyProperty what) => kept.Remove((item, what));
+    void System.Windows.Controls.Primitives.IContainItemStorage.ClearValue(DependencyProperty what) { foreach (var k in kept.Keys.Where(k => k.Item2 == what).ToList()) kept.Remove(k); }
+    void System.Windows.Controls.Primitives.IContainItemStorage.Clear() => kept.Clear();
+    protected override void OnItemsChanged(NotifyCollectionChangedEventArgs e) { if (e.Action == NotifyCollectionChangedAction.Reset) { met = false; kept.Clear(); } base.OnItemsChanged(e); }
+    RowLook Sizes => GetValue(MessageRowView.LookProperty) as RowLook ?? new(false, false, SearchWords.None);
+    /// <summary>From one row to the next, where no heading stands between them.</summary>
+    public double Pitch => sizes[0] is Size s ? s.Height : Sizes.Height + 4;
+    /// <summary>What the heading over this row takes.</summary>
+    public double HeadOf(int index) => !Parts.Contains(index) ? 0 : sizes[index == 0 ? 1 : 2] is Size s ? s.Height - Pitch : Sizes.Heading(index == 0);
+    /// <summary>Where a row begins, its heading included.</summary>
+    public double TopOf(int index) { double top = index * Pitch; foreach (int p in Parts) if (p < index) top += HeadOf(p); return top; }
+    /// <summary>The row that lies there.</summary>
+    public int IndexAt(double offset)
+    {
+        double top = 0; int from = 0;
+        foreach (int p in Parts)
+        {
+            double begins = top + (p - from) * Pitch, ends = begins + HeadOf(p) + Pitch; if (offset < begins) break; if (offset < ends) return p;
+            top = ends; from = p + 1;
+        }
+        return Math.Max(0, from + (int)((offset - top) / Pitch));
+    }
     public Func<double> Speed { get; set; } = () => Wheel.Speed();
     public Func<bool> Smooth { get; set; } = () => Wheel.Smooth();
     public VirtualList(string template)
@@ -201,7 +248,28 @@ public sealed class VirtualList : ListBox
     ScrollViewer? scroll;
     public ScrollViewer? Scroll => scroll ??= UI.Child<ScrollViewer>(this);
     public double Offset => Scroll?.VerticalOffset ?? 0;
-    public void ScrollTo(double offset) { UpdateLayout(); Scroll?.ScrollToVerticalOffset(offset); }
+    public void ScrollTo(double offset)
+    {
+        UpdateLayout();
+        // The panel takes all rows for equally high until it has met one that isn't. So it meets the first heading before it goes any further.
+        if (offset > 0 && !met && Parts.Count > 0) { Scroll?.ScrollToVerticalOffset(0); UpdateLayout(); }
+        Scroll?.ScrollToVerticalOffset(offset);
+    }
+    /// <summary>Puts a row at the top of the list. Where it lies is asked only once everything that has changed is laid out, otherwise the list would stop beside it.</summary>
+    /// <param name="into">How far below the beginning of the row.</param>
+    public void ScrollToRow(int index, double into = 0)
+    {
+        UpdateLayout();
+        if (index > 0 && !met && Parts.Count > 0) { Scroll?.ScrollToVerticalOffset(0); UpdateLayout(); }
+        ScrollTo(TopOf(index) + into);
+    }
+    /// <summary>Between large and compact rows all of them change at once, the ones that aren't on screen as well.</summary>
+    protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
+    {
+        if (e.Property == MessageRowView.LookProperty && e.OldValue is RowLook old && e.NewValue is RowLook look && old.Compact != look.Compact)
+            for (int kind = 0; kind < sizes.Length; kind++) if (sizes[kind] is Size s) sizes[kind] = new Size(s.Width, look.Height + 4 + (kind == 0 ? 0 : look.Heading(kind == 1)));
+        base.OnPropertyChanged(e);
+    }
     public void SelectMany(IEnumerable<object> items) => SetSelectedItems(items);
     public void FocusRow(object item)
     {
@@ -209,6 +277,48 @@ public sealed class VirtualList : ListBox
         if (ItemContainerGenerator.ContainerFromItem(item) is ListBoxItem row) row.Focus(); else Focus();
     }
     protected override void OnItemsSourceChanged(System.Collections.IEnumerable oldValue, System.Collections.IEnumerable newValue) { scroll = null; base.OnItemsSourceChanged(oldValue, newValue); }
+}
+
+/// <summary>The name of a part of the list on the thin line that begins it. It belongs to the row under it but not to what is chosen or pressed there. Rows without one make nothing for it.</summary>
+public sealed class RowHeading : DockPanel
+{
+    TextBlock? word; Border? line; MessageItem? item;
+    public RowHeading()
+    {
+        IsHitTestVisible = false; Visibility = Visibility.Collapsed;
+        DataContextChanged += (_, e) =>
+        {
+            if (e.OldValue is MessageItem old) PropertyChangedEventManager.RemoveHandler(old, Changed, "");
+            item = e.NewValue as MessageItem; if (item != null) PropertyChangedEventManager.AddHandler(item, Changed, "");
+            Fill();
+        };
+    }
+    void Changed(object? sender, PropertyChangedEventArgs e) => Fill();
+    internal void Fill()
+    {
+        if (item?.Head is not { } head || GetValue(MessageRowView.LookProperty) is not RowLook look) { if (Visibility != Visibility.Collapsed) { Visibility = Visibility.Collapsed; this.Remeasure(); } return; }
+        if (word == null)
+        {
+            word = LabelText("", "Sub", Type.Secondary); word.VerticalAlignment = VerticalAlignment.Center; word.Margin = new(0, 0, Space.X3, 0); AutomationProperties.SetHeadingLevel(word, AutomationHeadingLevel.Level2);
+            line = new Border { Height = 1, VerticalAlignment = VerticalAlignment.Center, SnapsToDevicePixels = true }.Tint("PartLine"); this.DockIn(word); this.DockIn(line);
+        }
+        // From the left edge of the circles to the right edge of the times. The row's inset and its outline come before both.
+        double inset = ((Thickness)Application.Current.Resources["RowInset"]).Left + 1;
+        word.Text = head.Text; Margin = new(inset + look.Lead, 0, inset + RowLook.End, 0); if (Height == look.Heading(head.First) && Visibility == Visibility.Visible) return;
+        Height = look.Heading(head.First); Visibility = Visibility.Visible; this.Remeasure();
+    }
+}
+
+static class RowSize
+{
+    /// <summary>
+    /// Has everything from a part of a row up to its container measured again, in one go. Windows would measure the part alone at first and its container only afterwards. In between the list notes the container's old height,
+    /// and keeps it for every row of that kind when the container is given to another row before its turn comes.
+    /// </summary>
+    public static void Remeasure(this UIElement part)
+    {
+        for (DependencyObject? at = part; at != null; at = VisualTreeHelper.GetParent(at)) { (at as UIElement)?.InvalidateMeasure(); if (at is ListBoxItem) return; }
+    }
 }
 
 /// <summary>The ground of a chosen row, which each list says for itself.</summary>
@@ -353,7 +463,7 @@ public sealed class Portraits
 public sealed class MessageRowView : Grid
 {
     public static readonly DependencyProperty LookProperty = DependencyProperty.RegisterAttached("Look", typeof(RowLook), typeof(MessageRowView),
-        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.Inherits, (d, _) => (d as MessageRowView)?.Fill()));
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.Inherits, (d, _) => { if (d is MessageRowView row) row.Fill(); else if (d is RowHeading head) head.Fill(); }));
     public static readonly RoutedEvent CommandEvent = EventManager.RegisterRoutedEvent("RowCommand", RoutingStrategy.Bubble, typeof(EventHandler<RowCommandArgs>), typeof(MessageRowView));
     /// <summary>The row a list item shows, so that a row can ask its neighbour.</summary>
     static readonly DependencyProperty ViewProperty = DependencyProperty.RegisterAttached("View", typeof(MessageRowView), typeof(MessageRowView));
@@ -377,7 +487,7 @@ public sealed class MessageRowView : Grid
     readonly DockPanel second = new(), third = new();
     StackPanel? actions; Button? flagAction, deleteAction;
     MessageItem? item; RowLook? shaped; ListBoxItem? host; ListBox? box; Desk? desk;
-    bool over, onSwitch, flagged, late, resting;
+    bool over, onSwitch, flagged, late, resting; string tinted = "FlagTint";
 
     /// <summary>A virtualising list remembers its widest row and lays every row out that wide. Asking for no width makes rows follow the list.</summary>
     protected override Size MeasureOverride(Size available) => new(0, base.MeasureOverride(available).Height);
@@ -385,7 +495,7 @@ public sealed class MessageRowView : Grid
     {
         // The whole row takes the pointer, not only the text in it.
         Background = Brushes.Transparent;
-        SetResourceReference(OpenReadyProperty, "OpenReady"); tint.Tint("FlagTint"); tint.SetResourceReference(Border.CornerRadiusProperty, "ControlRadius"); rule.Tint("Line"); bar.Tint("AccentMark");
+        SetResourceReference(OpenReadyProperty, "OpenReady"); tint.Tint(tinted); tint.SetResourceReference(Border.CornerRadiusProperty, "ControlRadius"); rule.Tint("Line"); bar.Tint("AccentMark");
         // The system's own button style centres a button. This one is as high as its row.
         flip = new Button { Template = plain, Content = bar, Width = SwitchWidth, MinWidth = 0, MinHeight = 0, Padding = new(0), Margin = new(0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Stretch, Focusable = false, Cursor = Cursors.Hand }.Id("Row.Unread");
         flip.Click += (_, _) => Raise(RowCommand.ToggleRead);
@@ -488,13 +598,13 @@ public sealed class MessageRowView : Grid
     void Rest(bool tell = true)
     {
         bool busy = over || host?.IsSelected == true; Dress();
-        // Selection and hover have their own tint, which the flag's must not cover.
-        tint.Opacity = flagged && !busy ? 1 : 0;
+        // A flagged email stays yellow whatever is done with it: a step greyer under the pointer, and another when it is chosen. Only a row that is filled with the accent has no room for a second colour, and there the flag itself says it.
+        tint.Opacity = flagged && !dressed ? 1 : 0; string yellow = host?.IsSelected == true ? "FlagOpen" : over ? "FlagOver" : "FlagTint"; if (yellow != tinted) tint.Tint(tinted = yellow);
         // The name is red when a follow-up is overdue, in the accent while the email is unread or chosen, and black otherwise.
         Colour(who, late ? "Problem" : item?.Header is { Unread: true, Draft: false } || host?.IsSelected == true ? "Accent" : "Ink");
         int at = host != null && box != null ? box.ItemContainerGenerator.IndexFromContainer(host) : -1;
         // A tinted row is set apart by its tint. A line along its edge would only fray it.
-        rule.Opacity = at <= 0 || busy || flagged || Busy(box!.ItemContainerGenerator.ContainerFromIndex(at - 1)) ? 0 : Soft;
+        rule.Opacity = at <= 0 || busy || flagged || item?.Head != null || Busy(box!.ItemContainerGenerator.ContainerFromIndex(at - 1)) ? 0 : Soft;
         if (tell && at >= 0 && box!.ItemContainerGenerator.ContainerFromIndex(at + 1) is ListBoxItem next) (next.GetValue(ViewProperty) as MessageRowView)?.Rest(false);
         Act(over);
     }
@@ -556,7 +666,7 @@ public sealed class MessageRowView : Grid
     /// <summary>Sizes change only when the look does, not each time a row takes another message.</summary>
     void Shape(RowLook look)
     {
-        shaped = look; Height = look.Height;
+        shaped = look; Height = look.Height; this.Remeasure();
         double size = look.Compact ? Type.Caption : Type.Secondary;
         // The switch reaches past the row's own edge, so the very edge of the list is part of it.
         flip.Margin = new(look.Lead - SwitchWidth, 0, 0, 0); bar.Margin = new(0, look.Pad, 0, look.Pad);
@@ -602,16 +712,20 @@ public sealed class MessageRowView : Grid
         bool body = look.InSubject;
         string words = string.IsNullOrWhiteSpace(item.Preview) ? (h.AttachmentNames.Count > 0 ? string.Join(", ", h.AttachmentNames) : h.Draft ? "Nothing written yet" : "No preview") : item.Preview;
         Colour(subject, body && !h.Unread ? "Sub" : "Ink");
-        if (body && look.Compact) { Mark(subject, words, look.Terms); Mark(preview, "", look.Terms); }
+        // Found words are looked for in the whole text, so they are marked together where a line ends between them.
+        bool names = string.IsNullOrWhiteSpace(item.Preview) || item.Row.Snippet is { } line && h.AttachmentNames.Contains(line); var found = look.Sought.In(words, names ? SearchPlace.File : SearchPlace.Text);
+        if (body && look.Compact) { Mark(subject, words, found); Mark(preview, "", []); }
         else if (body)
         {
             // The first line takes the words it has room for, and the second goes on from there.
             // Words that are marked as found are drawn stronger, and so a little wider.
-            int cut = Cut(words, Fits(words, (fitted = room) - Clock, look.Terms.Length > 0));
-            Mark(subject, words[..cut].TrimEnd(), look.Terms);
-            Mark(preview, h.AttachmentNames.Count > 0 && cut >= words.Length ? string.Join(", ", h.AttachmentNames) : words[cut..].TrimStart(), look.Terms);
+            int cut = Cut(words, Fits(words, (fitted = room) - Clock, look.Sought.Any));
+            Mark(subject, words[..cut].TrimEnd(), found);
+            int rest = cut; while (rest < words.Length && char.IsWhiteSpace(words[rest])) rest++;
+            if (h.AttachmentNames.Count > 0 && cut >= words.Length) { string all = string.Join(", ", h.AttachmentNames); Mark(preview, all, look.Sought.In(all, SearchPlace.File)); }
+            else Mark(preview, words[rest..], found, rest);
         }
-        else { Mark(subject, item.Subject, look.Terms); Mark(preview, words, look.Terms); }
+        else { Mark(subject, item.Subject, look.Sought.In(item.Subject, SearchPlace.Subject)); Mark(preview, words, found); }
 
         stage.Show(h.Draft); if (h.Draft) { stage.Text = item.Stage; Colour(stage, item.Stage is "Draft" or "Not sent" ? "Problem" : "Accent"); }
         for (int i = 0; i < dots.Length; i++)
@@ -674,19 +788,17 @@ public sealed class MessageRowView : Grid
         // A word longer than the line is divided where the line ends, but never inside one sign made of two.
         return space > 12 ? space : at > 0 && char.IsLowSurrogate(text[at]) ? at - 1 : at;
     }
-    static void Mark(TextBlock block, string text, string[] terms)
+    /// <param name="found">Where the found words stand in the whole text, of which this line begins at <paramref name="from"/>.</param>
+    static void Mark(TextBlock block, string text, IReadOnlyList<(int Start, int End)> found, int from = 0)
     {
-        if (terms.Length == 0) { if (block.Inlines.Count > 1) { block.Inlines.Clear(); block.Text = ""; } block.Bidi(text); return; }
-        block.Text = ""; block.Bidi(text);
-        var hits = new List<(int Start, int End)>();
-        foreach (var t in terms)
-            for (int i = text.IndexOf(t, StringComparison.CurrentCultureIgnoreCase); i >= 0; i = text.IndexOf(t, i + t.Length, StringComparison.CurrentCultureIgnoreCase)) hits.Add((i, i + t.Length));
-        if (hits.Count == 0) return;
+        var hits = found.Select(f => (Start: Math.Max(0, f.Start - from), End: Math.Min(text.Length, f.End - from))).Where(f => f.End > f.Start).ToArray();
+        // A line that was marked from end to end is one piece as well, and has to lose its colour with the search.
+        if (hits.Length > 0 || block.Inlines.Count > 1 || block.Inlines.FirstInline?.ReadLocalValue(TextElement.FontWeightProperty) is FontWeight) { block.Inlines.Clear(); block.Text = ""; }
+        block.Bidi(text); if (hits.Length == 0) return;
         block.Inlines.Clear();
         int pos = 0;
-        foreach (var (start, end) in hits.OrderBy(x => x.Start))
+        foreach (var (start, end) in hits)
         {
-            if (start < pos) continue;
             if (start > pos) block.Inlines.Add(new Run(text[pos..start]));
             var run = new Run(text[start..end]) { FontWeight = FontWeights.SemiBold };
             run.SetResourceReference(TextElement.ForegroundProperty, "Accent");
@@ -696,6 +808,7 @@ public sealed class MessageRowView : Grid
     }
 #if CHECKS
     /// <summary>What a check can't see from outside: the line above the row, the flag's tint, the unread bar and the time.</summary>
+    internal Color Yellow => ((SolidColorBrush)tint.Background).Color;
     internal (bool Line, bool Tint, double Bar, bool Time) Seen => (rule.Opacity > 0, tint.Opacity > 0, bar.Opacity, moment.IsVisible);
     internal FrameworkElement Moment => moment;
     internal bool News => news.IsVisible;

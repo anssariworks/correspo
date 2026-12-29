@@ -16,7 +16,7 @@ sealed class OnlineDraftWindow : IChecks
     public async Task RunAsync(Suite s)
     {
         string profile;
-        await using (var w = await World.OpenAsync(s, "drafts-elsewhere", prefs: p => p.Theme = "Light"))
+        await using (var w = await World.OpenAsync(s, "drafts-elsewhere", prefs: p => (p.Theme, p.DraftsInMailbox) = ("Light", true)))
         {
             await w.IndexedAsync(); profile = w.Profile; var main = w.Main; var work = w.Desk.Work; (work.Online.Quiet, work.Online.Soon) = (TimeSpan.FromMilliseconds(400), TimeSpan.FromMilliseconds(100));
             string me = work.Primary!.Id; var phone = w.Service.Connect(me); var folder = (IDraftFolder)phone;
@@ -65,7 +65,7 @@ sealed class OnlineDraftWindow : IChecks
             s.Check(true, "closing a draft takes it there at once"); work.Online.Quiet = TimeSpan.FromMinutes(5); v = await main.WriteAsync("Written in the last second"); phone = null!;
 
             // The switch.
-            var p = await w.OpenPreferencesAsync("Writing"); var toggle = World.ById<ToggleButton>(p, "Writing.DraftsOnline"); s.Check(toggle.IsChecked == true, "Settings has a switch, and it is on"); World.ById<ToggleButton>(p, "Writing.DraftsOnline").Focus(); toggle.BringIntoView(new Rect(0, 0, 10, 200)); await World.SettleAsync(200); await World.ShotAsync(p, Path.Combine(s.Evidence, "setting.png")); await p.CloseAsync("Cancel");
+            var p = await w.OpenPreferencesAsync("Writing"); var toggle = World.ById<ToggleButton>(p, "Writing.DraftsOnline"); s.Check(toggle.IsChecked == true, "Settings has a switch, and it shows that it was turned on"); World.ById<ToggleButton>(p, "Writing.DraftsOnline").Focus(); toggle.BringIntoView(new Rect(0, 0, 10, 200)); await World.SettleAsync(200); await World.ShotAsync(p, Path.Combine(s.Evidence, "setting.png")); await p.CloseAsync("Cancel");
         }
         await using (var w = await World.OpenAsync(s, "drafts-elsewhere", profile))
         {

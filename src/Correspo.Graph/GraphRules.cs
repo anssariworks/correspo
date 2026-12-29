@@ -134,7 +134,7 @@ internal sealed class GraphRules : IMailRules
     }
     static JsonObject Filled(JsonObject all) => new(all.Where(p => p.Value != null).Select(p => KeyValuePair.Create(p.Key, p.Value!.DeepClone()))!);
 
-    public Task<MailRule> SaveRuleAsync(string account, MailRule rule, CancellationToken cancel) => Told(async () =>
+    public Task<MailRule> SaveRuleAsync(string account, MailRule rule, CancellationToken cancel, MailRule? opened = null) => Told(async () =>
     {
         Meant(own, account);
         if (string.IsNullOrWhiteSpace(rule.Name)) throw new MailException(MailError.Invalid, "Give the rule a name.");
@@ -142,14 +142,15 @@ internal sealed class GraphRules : IMailRules
 
         var path = $"{Rules}/{Id(rule.Id)}";
         var raw = await Find(() => client.GetAsync(path, cancel)).ConfigureAwait(false) ?? throw new MailException(MailError.NotFound, Missing);
-        var now = Read(raw); var changes = new JsonObject();
+        var now = Read(raw); var fields = new JsonObject();
         if (now.Fixed) throw new MailException(MailError.ReadOnly, Closed);
+        if (opened != null) rule = FieldChanges.Onto(opened, rule, now, FieldChanges.Rule);
         // What Correspo doesn't know is taken from the service, not from what was read some time ago.
         RuleConditions when = rule.When with { Unknown = now.When.Unknown }, except = (rule.Except ?? new()) with { Unknown = now.Except?.Unknown };
         rule = rule with { When = when, Except = except.Nothing ? null : except, Then = rule.Then with { Unknown = now.Then.Unknown } };
-        if (now.Name.Trim() != rule.Name.Trim()) changes["displayName"] = rule.Name.Trim();
-        if (now.Enabled != rule.Enabled) changes["isEnabled"] = rule.Enabled;
-        if (now.Order != rule.Order) changes["sequence"] = rule.Order;
+        if (now.Name.Trim() != rule.Name.Trim()) fields["displayName"] = rule.Name.Trim();
+        if (now.Enabled != rule.Enabled) fields["isEnabled"] = rule.Enabled;
+        if (now.Order != rule.Order) fields["sequence"] = rule.Order;
         Dictionary<string, JsonObject> parts = [];
         if (Plain(now.When) != Plain(when)) parts["conditions"] = Json(when, Part(raw, "conditions"));
         if (Plain(now.Except) != Plain(except)) parts["exceptions"] = Json(except, Part(raw, "exceptions"));
@@ -158,10 +159,10 @@ internal sealed class GraphRules : IMailRules
         {
             if (now.Obstacle is { } why) throw new MailException(MailError.NotSupported, why);
             Check(rule);
-            foreach (var (name, part) in parts) changes[name] = Filled(part);
+            foreach (var (name, part) in parts) fields[name] = Filled(part);
         }
-        if (changes.Count == 0) return now;
-        var saved = Read(await client.PatchAsync(path, changes, cancel).ConfigureAwait(false));
+        if (fields.Count == 0) return now;
+        var saved = Read(await client.PatchAsync(path, fields, cancel).ConfigureAwait(false));
         if (parts.Count == 0 || Same(saved, rule)) return saved;
         // Whether a part is replaced or only added to isn't written down anywhere. A rule left half old could delete the wrong mail, so what should be gone is named once more.
         saved = Read(await client.PatchAsync(path, new JsonObject(parts.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Value))), cancel).ConfigureAwait(false));

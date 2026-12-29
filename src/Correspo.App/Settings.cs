@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Correspo.Shell;
 
@@ -101,7 +102,7 @@ public sealed class Settings
     /// <summary>Likely slips of grammar get a line under them.</summary>
     public bool MarkGrammar { get; set; } = true;
     /// <summary>Whether new drafts are kept in the mailbox too.</summary>
-    public bool DraftsOnline { get; set; } = true;
+    public bool DraftsInMailbox { get; set; }
     public bool ConfirmPermanentDelete { get; set; } = true;
     public bool Notifications { get; set; } = true;
     public NoticeFrom NoticeFrom { get; set; }
@@ -110,8 +111,8 @@ public sealed class Settings
     /// <summary>Whether a notice shows how the text begins.</summary>
     public bool NoticeText { get; set; } = true;
     public bool NoticeSound { get; set; }
-    /// <summary>The number of unread emails on the taskbar button.</summary>
-    public bool TaskbarCount { get; set; } = true;
+    /// <summary>A red circle on the taskbar button while there is unread mail. It once held the number, and is still stored under that name so that nobody's choice is lost.</summary>
+    [JsonPropertyName("TaskbarCount")] public bool UnreadDot { get; set; } = true;
     public bool QuietHours { get; set; }
     /// <summary>As "18:00".</summary>
     public string QuietFrom { get; set; } = "18:00";
@@ -145,21 +146,27 @@ public sealed class Settings
     public double W { get; set; } = 1480;
     public double H { get; set; } = 900;
 
+    /// <summary>What another version of Correspo wrote here. It stays in the file, so that nobody's choices are lost by going back to an older version and forward again.</summary>
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+    /// <summary>The file is there and couldn't be read at the start. Nothing is written over it then.</summary>
+    [JsonIgnore] public bool Locked { get; private set; }
+
     static readonly JsonSerializerOptions json = new() { WriteIndented = true };
     public static Settings Load(string file)
     {
         Settings s;
-        try { s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(file), json) ?? new(); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(); }
+        try { s = JsonSerializer.Deserialize<Settings>(SafeFile.Text(file), json) ?? new(); }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return new(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Lost(true); }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
             // Keep the unreadable file beside the new one instead of silently losing the choices in it.
-            try { File.Copy(file, file + ".unreadable", true); } catch (IOException) { }
-            // Somebody whose choices were lost still knows Correspo, and nothing about it is new.
-            return new() { Welcomed = true, Told = News.Current.ToString() };
+            SafeFile.Aside(file); return Lost(false);
         }
         return Tidy(s);
     }
+    /// <summary>Somebody whose choices can't be read still knows Correspo, and nothing about it is new. Their own mailbox is opened, not the practice mailbox: which one that is, the list of accounts knows.</summary>
+    static Settings Lost(bool held) => new() { Welcomed = true, Told = News.Current.ToString(), Mailbox = Workspace.Together, Locked = held };
     /// <summary>The same from a text, such as the one in a settings file. Null when it can't be read.</summary>
     public static Settings? Of(string text) { try { return JsonSerializer.Deserialize<Settings>(text, json) is { } s ? Tidy(s) : null; } catch (Exception ex) when (ex is JsonException or NotSupportedException) { return null; } }
     static Settings Tidy(Settings s)
@@ -183,7 +190,6 @@ public sealed class Settings
         return s;
     }
     public SignatureDefaults SignedBy(string mailbox, string account) => Signatures.GetValueOrDefault(mailbox + "|" + account) ?? Signatures.GetValueOrDefault(mailbox + "|") ?? new();
-    /// <summary>An account that was removed leaves nothing of itself here.</summary>
     /// <summary>What was kept for accounts that were opened one at a time goes over to the mailbox of all of them.</summary>
     public void Join(IEnumerable<string> accounts)
     {
@@ -200,7 +206,7 @@ public sealed class Settings
             if (Mailbox == kind) Mailbox = all;
         }
     }
-    /// <summary>Everything that was kept about one account.</summary>
+    /// <summary>An account that was removed leaves nothing of itself here.</summary>
     public void ForgetAccount(string id)
     {
         Forget(Workspace.KindOf(id)); AccountNames.Remove(id); QuietAccounts.Remove(id); Signatures.Remove(Workspace.Together + "|" + id);
@@ -216,11 +222,9 @@ public sealed class Settings
     static double Finite(double v, double fallback) => double.IsFinite(v) ? v : fallback;
     public void Save(string file)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        Version = Current;
-        var tmp = file + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(this, json));
-        File.Move(tmp, file, true);
+        if (Locked) throw new IOException("Another program held the file with your settings when Correspo started, so Correspo leaves it as it is. Close Correspo and open it again.");
+        Version = Current; SafeFile.Write(file, this, json);
     }
-    public Settings Clone() => JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(this, json), json)!;
+    /// <summary>A copy of settings that may not be written over the file may not be written over it either.</summary>
+    public Settings Clone() { var copy = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(this, json), json)!; copy.Locked = Locked; return copy; }
 }

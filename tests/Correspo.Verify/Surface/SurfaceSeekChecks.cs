@@ -16,11 +16,14 @@ public sealed class SurfaceSeekChecks : IChecks
         async Task Show(string body, string head = "") { if (!await view.ShowAsync(SurfaceReaderChecks.Message("seek" + ++n, body, head), SurfaceReaderChecks.none, default)) throw new InvalidOperationException("The email was not shown."); }
         // What is marked, with the one the page is at in brackets.
         Task<string> Marks() => stage.JsAsync<string>("(() => { const here = [...(CSS.highlights.get('correspo-here') ?? [])][0]; return [...(CSS.highlights.get('correspo-found') ?? [])].map(r => here && !r.compareBoundaryPoints(0, here) ? '[' + r + ']' : '' + r).join(' ') })()");
-        async Task Finds(string body, string words, string expected, string what) { await Show(body); await view.SeekAsync(words.Split('/'), true); suite.Equal(expected, await Marks(), what); }
+        async Task Finds(string body, string words, string expected, string what) { await Show(body); await view.SeekAsync([.. words.Split('/').Select(SearchWords.Pattern)], true); suite.Equal(expected, await Marks(), what); }
         string filler = string.Concat(Enumerable.Range(1, 120).Select(i => $"<p>Line {i} of the minutes says nothing of interest.</p>"));
 
         await Finds("<p>The cover is done. Covers and the hardcover, COVER.</p>", "cover", "[cover] Cover COVER", "A word is found from its beginning, whatever its capitals");
-        await Finds("<p>Final notes. We need the final approval of the cover.</p>", "final/approval", "Final [final] approval", "Of several words the page goes to where they stand together");
+        await Finds("<p>Final notes. We need the final approval of the cover.</p>", "final/approval", "Final [final] approval", "Of several things that were asked for, the page goes to where they stand together");
+        await Finds("<p>Final notes. We need the final approval of the cover. An approval, final.</p>", "final approval", "[final approval]", "Words side by side are one mark, and neither of them is marked elsewhere");
+        await Finds("<p>Including all, we print in spr<b>ing</b>, not inside, or in<br>spring. In autumn too.</p>", "in spring", "[in spring] inspring", "also with a letter in bold and over the end of a line, and “in” is not marked in “Including”");
+        await Finds("<p dir=rtl>أرسلنا بالتقرير <b>السنوي</b>، وللتقرير<br>السنوي غلاف. تقرير شهري.</p>", "تقرير سنوي", "[بالتقرير السنوي] وللتقريرالسنوي", "Arabic words are marked with what is written onto them");
         await Finds("<p>Final approval came. Approval of the final.</p>", "\"final approval\"", "[Final approval]", "Words in quotation marks are one piece of text"); await Finds("<p>Plans and plan.</p>", "\"plan\"", "[plan]", "and mean the whole word");
         await Finds("<p>The bud<b>get</b> and the bud</p><p>get.</p>", "budget", "[budget]", "A word that changes its style in the middle is found, and two halves in two lines are not");
         await Finds("<p>Résumé, resume, RÉSUMÉ</p>", "resume", "[Résumé] resume RÉSUMÉ", "Accents make no difference"); await Finds("<p>Resume and résumé</p>", "résumé", "[Resume] résumé", "in either direction");

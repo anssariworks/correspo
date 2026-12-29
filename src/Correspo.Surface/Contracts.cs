@@ -86,6 +86,8 @@ public sealed class SurfaceKeyEventArgs(Key key, ModifierKeys modifiers) : Event
 {
     public Key Key { get; } = key;
     public ModifierKeys Modifiers { get; } = modifiers;
+    /// <summary>The key is being held down.</summary>
+    public bool Repeat { get; init; }
     /// <summary>Set to stop the browser acting on the key as well.</summary>
     public bool Handled { get; set; }
 }

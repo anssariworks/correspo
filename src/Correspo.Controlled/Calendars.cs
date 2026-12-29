@@ -80,21 +80,41 @@ static class Calendars
 
     // The owner's own changes
 
-    public static CalendarEvent Save(Work w, CalendarEvent value, SeriesScope scope, bool notify, bool onlyChanged = false)
+    public static CalendarEvent Save(Work w, CalendarEvent value, SeriesScope scope, bool notify, bool onlyChanged = false, CalendarEvent? opened = null)
     {
         if (value.End < value.Start) throw new MailException(MailError.Invalid, "The end is before the start.");
         if (Itip.Zone(value.TimeZone) == null) throw new MailException(MailError.Invalid, "That time zone isn't known.");
-        value = value with { TimeZone = Itip.Iana(value.TimeZone), Start = value.Start.In(value.TimeZone), End = value.End.In(value.TimeZone) };
+        static CalendarEvent Plain(CalendarEvent e) => e with { TimeZone = Itip.Iana(e.TimeZone), Start = e.Start.In(e.TimeZone), End = e.End.In(e.TimeZone) };
+        value = Plain(value);
         if (Itip.Problem(value with { Start = value.Occurrence ?? value.Start }) is { } problem) throw new MailException(MailError.Invalid, problem);
         if (value.Attendees.Any(a => !Reserved.Allows(a.Address.Address))) throw new MailException(MailError.Rejected, Reserved.Refusal);
 
         var existing = value.Uid.Length > 0 ? Find(w, value.Account, value.Uid) : value.Id.Length > 0 && w.Text("SELECT uid FROM event WHERE mailbox=$1 AND id=$2", value.Account, value.Id) is { } uid ? Find(w, value.Account, uid) : null;
         if (existing == null) return Create(w, value, notify);
+        if (opened != null)
+        {
+            bool one = value.Occurrence != null && existing.Master.RecurrenceRule != null && (scope == SeriesScope.ThisOccurrence || !existing.Mine); opened = Plain(opened);
+            var now = Plain((one ? existing.At(value.Occurrence!.Value) : existing.Master) ?? throw new MailException(MailError.NotFound, Missing));
+            if (!one && existing.Master.RecurrenceRule != null) (opened, value) = opened is { IsException: true, Occurrence: not null } ? (now, EventChanges.Across(opened, value, now, wall => Itip.AtWall(wall, value.TimeZone))) : (First(existing.Master, opened), First(existing.Master, value));
+            if (EventChanges.Clash(opened, value, now) is not EventPart.None and var clash) throw new EventClash(clash, opened, value, now);
+            value = EventChanges.Onto(opened, value, now) with { Id = value.Id, Occurrence = value.Occurrence };
+        }
         if (!existing.Mine) return KeepPrivateSettings(w, existing, value);
         // The same new event again: its first answer was lost. It is there, and everyone has been told.
         if (value.Id.Length == 0 && value.Occurrence == null && Alike(existing.Master, value)) return existing.Master;
         return scope == SeriesScope.ThisOccurrence && value.Occurrence is { } original && existing.Master.RecurrenceRule != null
             ? ChangeOccurrence(w, existing, value, original, notify, onlyChanged) : ChangeSeries(w, existing, value, notify, onlyChanged);
+    }
+
+    public static SeriesApart Apart(Work w, CalendarEvent value) => Find(w, value.Account, value.Uid) is { } s ? new(s.Overrides.Count(o => o.IsException), s.Excluded.Count) : throw new MailException(MailError.NotFound, Missing);
+
+    /// <summary>What the caller edited was one occurrence. This carries the difference over to the first one, on the wall clock.</summary>
+    static CalendarEvent First(CalendarEvent master, CalendarEvent value)
+    {
+        if (value.Occurrence is not { } original) return value;
+        var seen = original.In(master.TimeZone).DateTime;
+        var start = Itip.AtWall(master.Start.In(master.TimeZone).DateTime.Date + (value.Start.DateTime.Date - seen.Date) + value.Start.DateTime.TimeOfDay, value.TimeZone);
+        return value with { Start = start, End = (start + (value.End - value.Start)).In(value.TimeZone), Occurrence = null };
     }
 
     static Attendee[] Invited(CalendarEvent value, MailAddress organiser, IReadOnlyList<Attendee> before, bool askAgain) =>
@@ -131,13 +151,7 @@ static class Calendars
     static CalendarEvent ChangeSeries(Work w, Series series, CalendarEvent value, bool notify, bool onlyChanged)
     {
         var old = series.Master;
-        if (value.Occurrence is { } original && old.RecurrenceRule != null)
-        {
-            // The caller edited what it saw, one occurrence. Carry the difference over to the first one, on the wall clock.
-            var seen = original.In(old.TimeZone).DateTime;
-            var start = Itip.AtWall(old.Start.In(old.TimeZone).DateTime.Date + (value.Start.DateTime.Date - seen.Date) + value.Start.DateTime.TimeOfDay, value.TimeZone);
-            value = value with { Start = start, End = (start + (value.End - value.Start)).In(value.TimeZone) };
-        }
+        if (old.RecurrenceRule != null) value = First(old, value);
         bool retimed = (old.Start, old.End, old.AllDay, old.TimeZone, old.RecurrenceRule) != (value.Start, value.End, value.AllDay, value.TimeZone, value.RecurrenceRule);
         var attendees = Invited(value, old.Organizer, old.Attendees, retimed);
         var changed = value with

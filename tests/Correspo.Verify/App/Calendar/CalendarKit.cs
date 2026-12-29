@@ -101,6 +101,18 @@ static class CalendarKit
         await World.UntilAsync(() => desk.Windows.OfType<MeetingWindow>().Except(before).OfType<MeetingWindow>().Any(m => m.Ready), "the event window"); return desk.Windows.OfType<MeetingWindow>().Except(before).OfType<MeetingWindow>().First();
     }
     public static void When(MeetingWindow m, DateTime start, DateTime end) { m.StartDay.SelectedDate = start.Date; m.StartTime.Take(start.ToString("HH:mm")); m.EndTime.Take(end.ToString("HH:mm")); }
+    /// <summary>What a mouse does to something it is pressed on and let go over, as events of the mouse and not as a set property.</summary>
+    public static void Tap(UIElement on)
+    {
+        foreach (var e in new[] { Mouse.PreviewMouseDownEvent, Mouse.MouseDownEvent, Mouse.PreviewMouseUpEvent, Mouse.MouseUpEvent }) on.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = e });
+    }
+    /// <summary>Types letter by letter into the field, over what is chosen in it.</summary>
+    public static async Task TypeAsync(TextBox into, string text)
+    {
+        into.SelectAll();
+        foreach (char c in text) into.RaiseEvent(new TextCompositionEventArgs(Keyboard.PrimaryDevice, new TextComposition(InputManager.Current, into, c.ToString())) { RoutedEvent = TextCompositionManager.TextInputEvent });
+        await World.SettleAsync(60);
+    }
     public static async Task ClosedAsync(Desk desk, MeetingWindow m) { await World.UntilAsync(() => !desk.Windows.Contains(m), "the event window to close; it says " + string.Join(" ", World.All<TextBlock>(m.Bars).Select(t => t.Text))); await World.SettleAsync(80); }
     public static EventBlock Block(CalendarView view, string title, DateTime? day = null) => view.Pane.Shown.FirstOrDefault(b => b.Item.Event.Title == title && (day == null || b.Item.Start.Date == day.Value.Date)) ?? throw new InvalidOperationException($"No block “{title}” on {day:d}. There are: " + string.Join("; ", view.Pane.Shown.Select(b => b.Spoken)));
     public static DateTimeOffset At(DateTime wall, string zone) => CalendarTime.At(wall, CalendarTime.Zone(zone)!);

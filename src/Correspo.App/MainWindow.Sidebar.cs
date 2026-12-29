@@ -287,18 +287,17 @@ public sealed partial class MainWindow
     /// <summary>Filters folders only. The message list, the open email and any draft are left alone.</summary>
     void FilterSubjects(bool top)
     {
-        var words = SubjectText.Normalise(subjectQuery.Text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        bool Has(string text) { text = SubjectText.Normalise(text); return words.All(w => text.Contains(w, StringComparison.Ordinal)); }
+        var asked = SearchWords.Of(subjectQuery.Text);
         var next = new List<SubjectItem>(); var old = new List<SubjectItem>(); var quiet = new List<SubjectFolder>(); var limit = Desk.Work.Now.AddMonths(-6); gathered = Pref.GatherQuiet;
         // Whoever searches wants the subject, wherever it stands. And a mailbox in which nothing is recent has nothing to put away.
-        bool gather = gathered && words.Length == 0 && allSubjects.Any(s => s.Latest >= limit); bool Old(SubjectFolder s) => gather && s.Latest < limit && !s.HasDraft;
+        bool gather = gathered && !asked.Asks && allSubjects.Any(s => s.Latest >= limit); bool Old(SubjectFolder s) => gather && s.Latest < limit && !s.HasDraft;
         SubjectItem Row(SubjectFolder s, int parts = 0) { if (subjectsById.TryGetValue(s.Id, out var item)) item.Update(s, parts); else subjectsById[s.Id] = item = new(s, parts); return item; }
         foreach (var (s, parts) in SubjectItem.Group(allSubjects, Pref.SubjectOrder == SubjectOrder.MostMessages))
         {
-            bool named = words.Length == 0 || Has(s.Name), away = Old(s); var into = away ? old : next; if (away) quiet.Add(s);
+            bool named = asked.Names(s.Name), away = Old(s); var into = away ? old : next; if (away) quiet.Add(s);
             if (parts.Count == 0) { if (named) { var one = Row(s); one.Old = away; into.Add(one); } continue; }
             // Someone who looks for a person finds the conversation with them, not only the name it shares.
-            var found = named ? parts : [.. parts.Where(p => Has(p.Name + " " + p.Context))]; if (found.Count == 0) continue;
+            var found = named ? parts : [.. parts.Where(p => asked.Names(p.Name + " " + p.Context))]; if (found.Count == 0) continue;
             var row = Row(s, parts.Count); row.Open = !named || unfolded.Contains(s.Shared); row.Old = away; into.Add(row);
             foreach (var p in parts) { var part = Row(p); part.Old = away; if (row.Open && found.Contains(p)) into.Add(part); }
         }
@@ -311,7 +310,7 @@ public sealed partial class MainWindow
         if (top) subjects.ScrollTo(0);
         else if (anchor != null && next.IndexOf(anchor) is >= 0 and var at) subjects.ScrollTo(at * tall + rest);
         choosingSubject = false;
-        noSubjects.Text = next.Count > 0 ? "" : words.Length > 0 ? "No subjects match." : "Subjects appear here as mail arrives.";
+        noSubjects.Text = next.Count > 0 ? "" : asked.Asks ? "No subjects match." : "Subjects appear here as mail arrives.";
     }
     string? shownSubject;
     void ChooseSubject()

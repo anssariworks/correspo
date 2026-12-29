@@ -78,8 +78,10 @@ sealed class TabChecks : IChecks
         var main = w.Main; string file = Path.Combine(s.Folder("carried"), "Site plan.pdf"); File.WriteAllBytes(file, [1, 2, 3]); IDataObject plan = new DataObject(DataFormats.FileDrop, new[] { file }); int pause = (int)TabRest.Pause.TotalMilliseconds;
         World.Click(main.CommandButton(MailCommand.New)); var draft = await main.ComposerAsync(); draft.SubjectBox.Text = "For the plan"; await World.SettleAsync(200); var tab = main.Drafts.Single().Tab; var mail = World.ById<Button>(main, "Tab.Mail"); World.Click(mail); await World.SettleAsync(300);
         s.Check(main.Compose == null && main.Reader.IsVisible, "a draft waits behind the Mail tab");
-        Carry(tab, plan, DragDrop.DragEnterEvent); s.Check(TabRest.GetHeld(tab) && main.Compose == null, "a file carried onto its tab shades it, and nothing opens yet"); await World.ShotAsync(main, Path.Combine(s.Evidence, "tab-held.png"));
+        Carry(tab, plan, DragDrop.DragEnterEvent); s.Check(TabRest.GetHeld(tab) && main.Compose == null, "a file carried onto its tab shades it, and nothing opens yet");
         Carry(tab, plan, DragDrop.DragLeaveEvent); await Task.Delay(pause + 250); s.Check(main.Compose == null && !TabRest.GetHeld(tab), "carried on over it, the tab stays closed");
+        // The picture can take longer than the tab rests, so it is only shaded for that.
+        TabRest.SetHeld(tab, true); await World.ShotAsync(main, Path.Combine(s.Evidence, "tab-held.png")); TabRest.SetHeld(tab, false);
         // From the icon of the tab to its words: left and entered in one breath.
         Carry(tab, plan, DragDrop.DragEnterEvent); await Task.Delay(120); Carry(tab, plan, DragDrop.DragLeaveEvent); Carry(tab, plan, DragDrop.DragEnterEvent); s.Check(await World.SoonAsync(() => main.Compose == draft && draft.IsVisible), "resting on it brings the draft up"); s.Check(TabRest.GetHeld(tab), "while the file is still held");
         Carry(tab, plan, DragDrop.DragLeaveEvent); await World.SettleAsync(100); s.Check(Carry(draft, plan, DragDrop.DragOverEvent).Effects == DragDropEffects.Copy, "the draft takes the file"); Carry(draft, plan, DragDrop.DropEvent); s.Check(await World.SoonAsync(() => World.All<AttachmentStrip>(draft).Single().Items.Any(a => a.Name == "Site plan.pdf")), "and has it once it is let go");

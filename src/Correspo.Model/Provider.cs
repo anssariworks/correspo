@@ -17,7 +17,7 @@ public sealed record ProviderInfo(string Id, string Name, bool Live, Capability 
     public bool Can(Capability c) => (Capabilities & c) == c;
 }
 
-public sealed class MailException(MailError error, string message, Exception? inner = null) : Exception(message, inner)
+public class MailException(MailError error, string message, Exception? inner = null) : Exception(message, inner)
 {
     public MailError Error { get; } = error;
     /// <summary>Part of what was asked is done and stays. Asking again goes on from there, and the message says how far it came.</summary>
@@ -34,13 +34,18 @@ public abstract record MailChange(IReadOnlyList<MessageKey> Items)
 {
     public sealed record SetUnread(IReadOnlyList<MessageKey> Items, bool Unread) : MailChange(Items);
     public sealed record SetFlag(IReadOnlyList<MessageKey> Items, FollowUp Flag) : MailChange(Items);
-    public sealed record SetCategories(IReadOnlyList<MessageKey> Items, IReadOnlyList<string> Categories) : MailChange(Items);
+    /// <param name="Opened">The categories the person saw. Given, only what was added to them or taken away is stored, and what the messages got elsewhere stays. Null puts the new ones in place of whatever is there.</param>
+    public sealed record SetCategories(IReadOnlyList<MessageKey> Items, IReadOnlyList<string> Categories, IReadOnlyList<string>? Opened = null) : MailChange(Items)
+    {
+        public IReadOnlyList<string> Onto(IReadOnlyList<string> now) => Opened == null ? Categories : EventChanges.Names(Opened, Categories, now);
+    }
     public sealed record Move(IReadOnlyList<MessageKey> Items, string FolderId) : MailChange(Items);
     public sealed record Copy(IReadOnlyList<MessageKey> Items, string FolderId) : MailChange(Items);
     /// <summary>The user's answer to a request for a read receipt. Nothing is ever sent without one, and a refusal is final.</summary>
     public sealed record AnswerReceipt(IReadOnlyList<MessageKey> Items, bool Send) : MailChange(Items);
     /// <summary>Permanent. The ordinary Delete command is a Move to Deleted Items.</summary>
-    public sealed record Purge(IReadOnlyList<MessageKey> Items) : MailChange(Items);
+    /// <param name="Where">The folder in which each one was chosen. A service whose messages keep their ids when they move deletes none that has been taken out of it on another device since.</param>
+    public sealed record Purge(IReadOnlyList<MessageKey> Items, IReadOnlyDictionary<MessageKey, string>? Where = null) : MailChange(Items);
 }
 
 /// <summary>Per-item outcome, so partial failure is always visible. NewKey is set when the provider re-keys a moved item.</summary>
@@ -61,14 +66,15 @@ public enum SubmissionState { NotFound, Accepted, Rejected, Pending }
 
 /// <summary>A draft as it stands in the mailbox right now.</summary>
 /// <param name="Words">Stands for what it says. A service may touch a draft without changing a word of it, and then its stamp is a new one and this isn't. Empty where that never happens.</param>
-public sealed record OnlineDraft(MessageHeader Header, string Words);
+/// <param name="Files">Stands for the files that lie with it, not for what is in them. The same means that nobody touched them. Empty where <paramref name="Words"/> already tells.</param>
+public sealed record OnlineDraft(MessageHeader Header, string Words, string Files = "");
 /// <summary>A mail service that keeps drafts, so that what is begun on one device can be finished on another.</summary>
 public interface IDraftFolder
 {
     /// <param name="id">What the service calls the draft. Null to look for it by its mark alone.</param>
     /// <param name="mark">What it was put there with. Empty when it began somewhere else.</param>
-    /// <returns>No draft when it isn't among the drafts any more. Kept then says that the service still has it elsewhere: it was sent, or lies in Deleted Items.</returns>
-    Task<(OnlineDraft? Draft, bool Kept)> DraftAsync(string account, string? id, string mark, CancellationToken cancel);
+    /// <returns>A draft only while it lies among the drafts, and otherwise what became of it.</returns>
+    Task<(OnlineDraft? Draft, DraftFate Fate)> DraftAsync(string account, string? id, string mark, CancellationToken cancel);
     /// <summary>Whether new words can take the place of the old ones in a draft that is there. Otherwise a new one is put beside it, and the old one is taken away afterwards.</summary>
     bool Replaces => true;
     /// <summary>Puts a draft into the mailbox. The token of what is handed over is its mark, and nothing is ever sent by this.</summary>
@@ -116,6 +122,8 @@ public interface IMailProvider : IAsyncDisposable
     Task<SubmitResult> SubmitAsync(Submission submission, CancellationToken cancel);
     /// <summary>Looks a submission up by its token after an uncertain result. The token has to be kept by the service itself, not only here. A scheduled message stays findable while it is released.</summary>
     Task<SubmissionState> SubmissionAsync(string account, string token, CancellationToken cancel);
+    /// <summary>What the writer decided about a submission that stayed Pending because nobody can tell: it arrived, or it is taken for not sent.</summary>
+    Task DecideAsync(string account, string token, bool went, CancellationToken cancel) => Task.CompletedTask;
     /// <summary>What became of an accepted submission whose time has come. Pending means that the service still has it and hasn't released it.</summary>
     Task<SubmissionState> ReleasedAsync(string account, string token, DateTimeOffset due, CancellationToken cancel) => SubmissionAsync(account, token, cancel);
     /// <summary>Withdraws a deferred submission the service has not released yet. True is final: it will not go out, and asking again says the same. False when it already went out.</summary>
@@ -136,7 +144,8 @@ public interface IDirectory
 {
     Task<IReadOnlyList<Person>> FindPeopleAsync(string account, string text, int limit, CancellationToken cancel);
     Task<IReadOnlyList<Person>> ContactsAsync(string account, CancellationToken cancel);
-    Task<Person> SaveContactAsync(string account, Person person, CancellationToken cancel);
+    /// <param name="opened">The contact as it was when the person began to change it. Only what differs is stored, see <see cref="FieldChanges"/>.</param>
+    Task<Person> SaveContactAsync(string account, Person person, CancellationToken cancel, Person? opened = null);
     Task DeleteContactAsync(string account, string id, CancellationToken cancel);
     /// <summary>
     /// The small picture a person shows beside their mail, as the bytes of an image file. Null when they have none, which is the answer of a
@@ -171,11 +180,17 @@ public interface IRecall
 
 public enum AutoReplyMode { Off, On, Scheduled }
 public enum ExternalAudience { None, Contacts, Everyone }
-public sealed record AutomaticReplies(AutoReplyMode Mode, DateTimeOffset? Start, DateTimeOffset? End, string InternalHtml, string ExternalHtml, ExternalAudience Audience);
+public sealed record AutomaticReplies(AutoReplyMode Mode, DateTimeOffset? Start, DateTimeOffset? End, string InternalHtml, string ExternalHtml, ExternalAudience Audience)
+{
+    /// <summary>A schedule that has run out is off. Some services leave it standing there, and written back it would be refused or begin again.</summary>
+    public AutomaticReplies At(DateTimeOffset now) => Mode == AutoReplyMode.Scheduled && End <= now ? this with { Mode = AutoReplyMode.Off, Start = null, End = null } : this;
+}
 public interface IAutomaticReplies
 {
     Task<AutomaticReplies> AutomaticRepliesAsync(string account, CancellationToken cancel);
-    Task SetAutomaticRepliesAsync(string account, AutomaticReplies value, CancellationToken cancel);
+    /// <param name="opened">The replies as they were when the person began to change them. Only what differs is stored, see <see cref="FieldChanges"/>.</param>
+    /// <returns>The replies as the mailbox keeps them now.</returns>
+    Task<AutomaticReplies> SetAutomaticRepliesAsync(string account, AutomaticReplies value, CancellationToken cancel, AutomaticReplies? opened = null);
 }
 
 public enum ResponseStatus { None, Organizer, NotResponded, Accepted, Tentative, Declined }
@@ -239,6 +254,8 @@ public enum MeetingAbility
     RefuseProposalsLater = 32
 }
 public enum SeriesScope { ThisOccurrence, WholeSeries }
+/// <summary>How many dates of a series were changed on their own, and how many were cancelled.</summary>
+public sealed record SeriesApart(int Changed, int Cancelled);
 /// <param name="Title">What it is about, where that person lets others see it. Empty when only the time is shared.</param>
 public sealed record BusySlot(DateTimeOffset Start, DateTimeOffset End, BusyStatus Status, string Title = "", string Place = "");
 
@@ -258,7 +275,11 @@ public interface ICalendar
     /// A new event has no Id and brings a Uid of its own. Saving it again with the same Uid, because the first answer was lost, creates nothing new and invites nobody a second time.
     /// </summary>
     /// <param name="onlyChanged">Of the people in the meeting, only those who were added or removed are told. For a change that leaves everything else as it is.</param>
-    Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel, bool onlyChanged = false);
+    /// <param name="opened">The event as it was when the person began to change it. Only what differs from it is stored, see <see cref="EventChanges"/>, and an <see cref="EventClash"/> says that the same was changed elsewhere since.
+    /// Without it the value is stored whole, which is right only for one that was read a moment ago.</param>
+    Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel, bool onlyChanged = false, CalendarEvent? opened = null);
+    /// <summary>The dates of a series that no longer follow it. A new time or pattern can undo what was done to them.</summary>
+    Task<SeriesApart> ApartAsync(CalendarEvent series, CancellationToken cancel);
     Task CancelEventAsync(string account, string id, DateTimeOffset? occurrence, SeriesScope scope, bool notify, string? comment, CancellationToken cancel);
     Task<CalendarEvent> RespondAsync(string account, string uid, DateTimeOffset? occurrence, ResponseStatus response, string? comment,
         bool sendResponse, (DateTimeOffset Start, DateTimeOffset End)? proposed, CancellationToken cancel);

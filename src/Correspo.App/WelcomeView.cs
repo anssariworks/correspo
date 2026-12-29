@@ -72,7 +72,7 @@ sealed class WelcomeView : DockPanel
             var both = new Grid(); both.Children.Add(i switch { 0 => Side(), 1 => List(), _ => readerView }); both.Children.Add(promises[i]); if (i == 2) both.Children.Add(hand); p.Child = both; stage.Children.Add(p.At(0, i));
         }
         reader.Margin = new(Metric.ReaderText, Metric.ReaderTop, Metric.ReaderText, Metric.ReaderTop); readerView.Content = reader;
-        messages.SetValue(MessageRowView.LookProperty, new RowLook(desk.Pref.Compact, true, []));
+        messages.SetValue(MessageRowView.LookProperty, new RowLook(desk.Pref.Compact, true, SearchWords.None));
         messages.ItemsSource = rows; subjects.ItemsSource = folders; subjects.Named("Subjects").Id("Welcome.Subjects"); messages.Named("Emails in this folder").Id("Welcome.Messages"); subjects.Speed = messages.Speed = () => desk.Pref.ScrollSpeed;
         folders.Replace([.. letters.GroupBy(l => l.Subject).Select(g => new SubjectItem(new SubjectFolder(g.Key, g.Key, g.Count(), g.Count(l => l.Unread), now.AddHours(-g.Min(l => l.HoursAgo)), "", false)))]);
         subjects.SelectionChanged += (_, _) => { if (filling || subjects.SelectedItem is not SubjectItem s) return; Fill(s.Folder.Name); if (Step == 0) Go(1); else if (Step == 2) messages.SelectedIndex = 0; };

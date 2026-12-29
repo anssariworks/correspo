@@ -35,9 +35,9 @@ static class PreferencesDriver
         var box = World.ById<ComboBox>(root, id); box.SelectedItem = box.Items.OfType<ComboBoxItem>().First(i => (string)i.Content == text);
     }
     public static string Settings(this World w) => Path.Combine(w.Profile, "settings.json");
-    public static async Task CloseAsync(this PreferencesWindow p, string button)
+    public static async Task CloseAsync(this PreferencesWindow p, string button, [System.Runtime.CompilerServices.CallerFilePath] string file = "", [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
-        World.Click(World.ById<Button>(p, "Preferences." + button));
+        World.Click(World.ById<Button>(p, "Preferences." + button), file, line);
         // A cancel button closes through WPF's own handling, which a raised event doesn't reach for a window that isn't modal.
         await World.UntilAsync(() => Application.Current.Windows.OfType<PreferencesWindow>().All(x => x != p), "the preferences window to close");
     }
@@ -106,7 +106,7 @@ sealed class PreferencesChecks : IChecks
 
     static async Task PreviewAsync(Suite suite)
     {
-        await using var w = await World.OpenAsync(suite, "preview", prefs: p => { p.Theme = "Light"; p.Palette = "Ocean"; p.CustomMain = "#202A35"; p.TrustedImages = ["news@harbour.example", "studio@weberstudio.example"]; });
+        await using var w = await World.OpenAsync(suite, "preview", prefs: p => { p.Theme = "Light"; p.Palette = "Ocean"; p.CustomMain = "#202A35"; p.AutoPictures = false; p.TrustedImages = ["news@harbour.example", "studio@weberstudio.example"]; });
         w.Desk.SavePreferences();
         string look = PreferencesDriver.Look(), file = await File.ReadAllTextAsync(w.Settings()), pref = JsonSerializer.Serialize(w.Desk.Pref);
         await w.IndexedAsync(); w.Main.List.ScrollTo(300); await World.SettleAsync(80); double at = w.Main.List.Offset;
@@ -285,7 +285,8 @@ sealed class PreferencesChecks : IChecks
             suite.Check(p.Hits.Count > 1 && PreferencesDriver.Clipped(p).Count == 0, "the results are whole at 200% text", string.Join(" | ", PreferencesDriver.Clipped(p)));
         }
         finally { FrameWindow.ForcedTextScale = null; p.Rescale(); p.Width = width; p.Height = height; }
-        await Ask(""); await p.CloseAsync("Cancel");
+        // In a slim window the list of hits lies over the page and its buttons, so it is left first.
+        await Ask(""); if (p.Expanded) { World.Key(p.Query, Key.Escape); await World.SettleAsync(80); } await p.CloseAsync("Cancel");
     }
 
     static async Task RoundTripAsync(Suite suite)

@@ -1,7 +1,8 @@
 namespace Correspo;
 
 /// <summary>What was read of one message: the words for the search, and the form in which it is shown.</summary>
-internal sealed record Body(string Text, MessageContent Content, IReadOnlyDictionary<string, byte[]>? Pictures);
+/// <param name="Own">What the sender wrote, without the emails quoted in it.</param>
+internal sealed record Body(string Text, string Own, MessageContent Content, IReadOnlyDictionary<string, byte[]>? Pictures);
 
 /// <summary>An unindexed body to fetch. The edition says which state of the item it belongs to.</summary>
 internal readonly record struct Waiting(long Id, long Edition, MessageKey Key);
@@ -29,7 +30,7 @@ internal sealed class IndexWriter(Headers headers)
     {
         MailChange.SetUnread c => h with { Unread = c.Unread },
         MailChange.SetFlag c => h with { Flag = c.Flag },
-        MailChange.SetCategories c => h with { Categories = c.Categories },
+        MailChange.SetCategories c => h with { Categories = c.Onto(h.Categories) },
         MailChange.Move c => h with { FolderId = c.FolderId },
         MailChange.AnswerReceipt => h with { ReadReceiptRequested = false },
         MailChange.Purge => null,
@@ -411,7 +412,7 @@ internal sealed class IndexWriter(Headers headers)
     {
         var key = Key(db, row.Id);
         foreach (string table in (string[])["message", "header", "body", "pending"]) db.Run($"DELETE FROM {table} WHERE id=$1", row.Id);
-        foreach (string table in (string[])["head", "part", "words"]) db.Run($"DELETE FROM {table} WHERE rowid=$1", row.Id);
+        foreach (string table in (string[])["head", "part", "words", "own"]) db.Run($"DELETE FROM {table} WHERE rowid=$1", row.Id);
         Kept.Drop(db, row.Id);
         pending.Remove(row.Id);
         delta.Subjects.Add(row.Subject);
@@ -446,7 +447,8 @@ internal sealed class IndexWriter(Headers headers)
 
     // Bodies
 
-    const int LongestText = 500_000;
+    /// <summary>About a thousand printed pages. What is longer is no text that anybody wrote, and would only make the index slow. Before 1.3 it was 500,000, and what lay behind that was never found.</summary>
+    const int LongestText = 2_000_000, LongestBefore = 500_000;
     /// <param name="away">Accounts that can't be reached now. Their mail must not stand in front of the others'.</param>
     public static List<Waiting> NextBodies(Db db, long now, int limit, IReadOnlyCollection<string> away) => db.All($"""
         SELECT m.id, m.edition, a.name, m.item FROM message m JOIN account a ON a.id = m.account
@@ -464,13 +466,40 @@ internal sealed class IndexWriter(Headers headers)
             db.Run("UPDATE message SET tries=tries+1, retry=$1 WHERE id=$2", (now + wait).UtcTicks, item.Id);
             return;
         }
-        // Nobody looks for a word this far down, and a text of this length is no text.
-        string text = body.Text.Length > LongestText ? body.Text[..LongestText] : body.Text;
+        string text = Whole(body.Text);
         db.Run("DELETE FROM words WHERE rowid=$1", item.Id);
         db.Run("INSERT INTO words(rowid, body) VALUES($1, $2)", item.Id, Folding.Fold(text));
         db.Run("INSERT OR REPLACE INTO body(id, text) VALUES($1, $2)", item.Id, text);
         db.Run("UPDATE message SET indexed=1 WHERE id=$1", item.Id);
+        SaveOwn(db, item.Id, text, body.Own);
         if (floor == long.MinValue || db.Number("SELECT date FROM message WHERE id=$1", item.Id) > floor) Kept.Save(db, item.Id, item.Edition, body.Content, body.Pictures);
+    }
+
+    static string Whole(string text) => text.Length > LongestText ? text[..LongestText] : text;
+
+    /// <summary>Only an email that quotes others has its own words kept apart. All the text of any other is its own.</summary>
+    static void SaveOwn(Db db, long id, string text, string own)
+    {
+        string folded = Folding.Fold(Whole(own)); bool quotes = folded.Length < Folding.Fold(text).Length;
+        db.Run("DELETE FROM own WHERE rowid=$1", id);
+        if (quotes) db.Run("INSERT INTO own(rowid, body) VALUES($1, $2)", id, folded);
+        db.Run("UPDATE message SET quoted=$2 WHERE id=$1", id, quotes ? 1 : 0);
+    }
+
+    /// <summary>Emails whose text was read before Correspo kept their own words apart, the newest first.</summary>
+    public static List<(long Id, long Edition, string Text)> Undivided(Db db, int limit) => db.All(
+        "SELECT m.id, m.edition, b.text FROM message m JOIN body b ON b.id = m.id WHERE m.quoted < 0 AND m.indexed = 1 ORDER BY m.date DESC LIMIT $1", r => (r.GetInt64(0), r.GetInt64(1), r.GetString(2)), limit);
+    /// <returns>Whether one of them has to be read once more, because its end had been cut off.</returns>
+    public static bool Divide(Db db, IEnumerable<(long Id, long Edition, string Text, string Own)> read)
+    {
+        bool cut = false;
+        // A text that has changed since is read again anyway, and divided then.
+        foreach (var (id, edition, text, own) in read) if (db.Number("SELECT count(*) FROM message WHERE id=$1 AND edition=$2 AND indexed=1", id, edition) == 1)
+            {
+                SaveOwn(db, id, text, own);
+                if (text.Length == LongestBefore) { db.Run("UPDATE message SET indexed=0, tries=0, retry=0 WHERE id=$1", id); cut = true; }
+            }
+        return cut;
     }
 
     public static Tally Count(Db db) => new((int)db.Number("SELECT count(*) FROM message"),

@@ -14,9 +14,9 @@ namespace Correspo.Surface;
 /// Without that, Delete or Ctrl+Z typed in a draft can't reach a shortcut meant for the message list.</summary>
 sealed class Browser : WebView2
 {
-    public Func<Key, ModifierKeys, bool>? Chord;
+    public Func<Key, ModifierKeys, bool, bool>? Chord;
     protected override void OnPreviewKeyDown(KeyEventArgs e) =>
-        e.Handled = Chord?.Invoke(e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers) ?? false;
+        e.Handled = Chord?.Invoke(e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers, e.IsRepeat) ?? false;
     protected override void OnPreviewKeyUp(KeyEventArgs e) { }
 }
 
@@ -43,7 +43,8 @@ static class Chords
         if (alt) return false;
         if (!ctrl || movement.Contains(key)) return false;
         if (!editing) return true;
-        return !writing.Contains(key) && !(key == Key.M && !shift);
+        // Undo is asked about first. With nothing left to take back in the text, it may belong to something else.
+        return !writing.Contains(key) && !(key == Key.M && !shift) || key == Key.Z && !shift;
     }
 }
 
@@ -126,11 +127,11 @@ sealed class Pane : IDisposable
         return made;
     }
 
-    bool Press(Key key, ModifierKeys held)
+    bool Press(Key key, ModifierKeys held, bool again)
     {
         if (Chords.Dead(key, held)) return true;
         if (!Chords.Offered(key, held, editing)) return false;
-        var e = new SurfaceKeyEventArgs(key, held);
+        var e = new SurfaceKeyEventArgs(key, held) { Repeat = again };
         Key?.Invoke(owner, e);
         return e.Handled;
     }
@@ -159,12 +160,12 @@ sealed class Pane : IDisposable
             options.ProfileName = editing ? "Editor" : "Reader";
             options.IsInPrivateModeEnabled = !editing;
             options.DefaultBackgroundColor = Drawn(Surround);
-            await starting.EnsureCoreWebView2Async(env, options).WaitAsync(Life);
+            await starting.EnsureCoreWebView2Async(env, options).LetGo().WaitAsync(Life);
             environment = env;
             var core = starting.CoreWebView2;
             Lock(core);
-            await edge.WatchAsync(core).WaitAsync(Life);
-            await configure(core).WaitAsync(Life);
+            await edge.WatchAsync(core).LetGo().WaitAsync(Life);
+            await configure(core).LetGo().WaitAsync(Life);
             starting.ZoomFactor = zoom;
             Explain(null);
             return core;
@@ -207,6 +208,7 @@ sealed class Pane : IDisposable
         owner.Dispatcher.BeginInvoke(() =>
         {
             if (Disposed || !ReferenceEquals(core, Core)) return;
+            var end = ended; ended = new(TaskCreationOptions.RunContinuationsAsynchronously); end.TrySetResult();
             if (kind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
             {
                 if (environment != null) host.Forget(environment);
@@ -277,11 +279,18 @@ sealed class Pane : IDisposable
 
     public static string Literal(object? value) => JsonSerializer.Serialize(value, json);
 
+    /// <summary>Set when the page dies. What was asked of it is never answered then, and whoever waits for that waits no longer.</summary>
+    TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public async Task<T> AnswerAsync<T>(Task<T> asked)
+    {
+        var end = ended.Task; if (await Task.WhenAny(asked.LetGo(), end).WaitAsync(Life) != end) return await asked; // a closed browser never answers
+        throw new InvalidOperationException("The page ended before it answered.");
+    }
     /// <summary>Runs host script. It works with page scripts off, and a failure never repeats message content.</summary>
     public async Task<string> ScriptAsync(string code)
     {
         var core = Core ?? throw new InvalidOperationException("The view has no page yet.");
-        var result = await core.ExecuteScriptWithResultAsync(code).WaitAsync(Life); // a closed browser never answers
+        var result = await AnswerAsync(core.ExecuteScriptWithResultAsync(code));
         if (result.Succeeded) return result.ResultAsJson;
         throw new InvalidOperationException($"The page could not run a command ({result.Exception?.Name} at line {result.Exception?.LineNumber}).");
     }
@@ -290,7 +299,7 @@ sealed class Pane : IDisposable
     {
         var core = await ReadyAsync();
         using var buffer = new MemoryStream(); // the browser writes in small cross-process pieces, so never straight to a caller's stream
-        await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, buffer).WaitAsync(Life);
+        await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, buffer).LetGo().WaitAsync(Life);
         buffer.Position = 0;
         await buffer.CopyToAsync(png);
     }

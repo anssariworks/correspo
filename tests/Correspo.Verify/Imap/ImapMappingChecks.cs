@@ -147,6 +147,11 @@ sealed class ImapMappingChecks : IChecks
             await w.SyncAsync();
             s.Check(w.Folder(FolderKind.Sent).Name == "Sent" && w.Folder(FolderKind.Deleted).Name == "Deleted Items" && w.Folder(FolderKind.Junk).Name == "Junk", "well-known names when the server says nothing");
         }
+        foreach (var (language, trash, names) in new[] { ("German", "Papierkorb", new[] { "Entw\u00FCrfe", "Gesendet", "Spamverdacht", "Archiv" }), ("French", "Corbeille", ["Brouillons", "Messages envoy\u00E9s", "Ind\u00E9sirables", "Archives"]), ("Arabic", "المهملات", ["المسودات", "العناصر المرسلة", "البريد العشوائي", "الأرشيف"]) })
+        {
+            await using var w = new ImapWorld(s, "names", new Traits { SpecialUse = false, Trash = trash, Names = names }); await w.SyncAsync();
+            s.Equal(string.Join(',', names.Append(trash)), string.Join(',', new[] { FolderKind.Drafts, FolderKind.Sent, FolderKind.Junk, FolderKind.Archive, FolderKind.Deleted }.Select(k => w.Folders.FirstOrDefault(f => f.Kind == k)?.Name ?? "none")), $"{language} names when the server says nothing");
+        }
         await using (var w = new ImapWorld(s, "gmailtree", new Traits { Gmail = true, AllMail = "Alle Nachrichten", Trash = "Papierkorb" }))
         {
             w.Server.Mail.Create("Work"); w.Server.Mail.Create("Work/Pier");

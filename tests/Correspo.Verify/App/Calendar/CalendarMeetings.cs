@@ -47,7 +47,7 @@ sealed class CalendarMeetings : IChecks
         editor.Zone = CalendarTime.Zone("Europe/London")!; When(editor, first.AddHours(10), first.AddHours(10.75)); editor.Pattern = new Repeat { Kind = RepeatKind.Weekly, Days = [DayOfWeek.Monday], Count = 4 };
         await editor.Editor!.InsertHtmlAsync("<p>Bring the calibrated swatches.</p>"); World.Click(editor.LinkButton); await World.SettleAsync(500);
         suite.Equal("Send", editor.SendLabel, "with people the button says Send");
-        suite.Check(book.Zone.GetUtcOffset(Lon(first)) == TimeSpan.Zero ? editor.OtherZoneText == "" : editor.OtherZoneText.Contains(CalendarTime.Clock(Here(Lon(first)))), "the window shows the time in the user's own zone too", editor.OtherZoneText);
+        suite.Check(book.Zone.GetUtcOffset(Lon(first)) == TimeSpan.Zero ? editor.OtherZoneText == "" : editor.OtherZoneText.Contains(CalendarTime.Clock24(Here(Lon(first)))), "the window shows the time in the user's own zone too", editor.OtherZoneText);
         suite.Check(editor.Link is { } url && new Uri(url).Host.EndsWith(".example") && World.ById<TextBlock>(editor, "Event.Link").Text.Contains("practice link"), "the online link is on a reserved domain and labelled as practice", editor.Link);
         await World.ShotAsync(editor, Shot("event-new-meeting"));
         World.Click(editor.SendButton); await ClosedAsync(w.Desk, editor);

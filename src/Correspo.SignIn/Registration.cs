@@ -26,8 +26,10 @@ public sealed partial class Registrations(string profile, string? program = null
     public void Save(MailService service, Registration? registration, bool personal = false)
     {
         if (registration != null && Problem(service, registration) is { } why) throw new MailException(MailError.Invalid, why);
-        var now = Load(own); now = service != MailService.Microsoft ? now with { Google = registration } : personal ? now with { Personal = registration } : now with { Microsoft = registration };
-        Directory.CreateDirectory(profile); string part = own + ".new"; File.WriteAllText(part, JsonSerializer.Serialize(now, json)); File.Move(part, own, true);
+        // One registration may not be lost because another one was saved at a bad moment.
+        var now = SafeFile.Read<Kept>(own, json, out bool held) ?? new(null, null, null); if (held) throw new MailException(MailError.Invalid, "Another program holds the file with the registrations at the moment. Try again in a minute.");
+        now = service != MailService.Microsoft ? now with { Google = registration } : personal ? now with { Personal = registration } : now with { Microsoft = registration };
+        SafeFile.Write(own, now, json);
     }
     /// <summary>What is wrong with a registration as it was typed or pasted, in one sentence, or null.</summary>
     public static string? Problem(MailService service, Registration r) => service switch

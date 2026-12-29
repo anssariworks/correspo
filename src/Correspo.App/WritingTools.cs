@@ -6,16 +6,47 @@ namespace Correspo.Shell;
 static class WritingTools
 {
     /// <param name="help">Whether words are put right here. A signature is a name and an address, and stays as it is typed.</param>
-    public static void Equip(MailEditorView editor, Desk desk, FrameWindow window, bool help = true)
+    /// <param name="attach">Puts the copied picture beside the text as a file, where there is a place for files.</param>
+    public static void Equip(MailEditorView editor, Desk desk, FrameWindow window, bool help = true, Func<Task>? attach = null)
     {
         if (help) editor.Help = () => new(desk.Pref.Capitals, desk.Pref.FixMistakes, desk.Pref.MarkGrammar, Foreign);
-        editor.DrawMenu = menu => Pop(editor, Items(editor, menu, desk, window), new Rect(menu.At, new Size(0, 0)));
+        editor.DrawMenu = menu => Pop(editor, Items(editor, menu, desk, window, attach), new Rect(menu.At, new Size(0, 0)));
     }
 
     /// <summary>A keyboard for another language in Latin letters is set up on this PC. A word that is a slip in English may be right in that one.</summary>
     static bool Foreign => InputLanguageManager.Current.AvailableInputLanguages?.OfType<System.Globalization.CultureInfo>().Any(c => c.TwoLetterISOLanguageName != "en" && c.NativeName.Length > 0 && c.NativeName[0] < 'ɐ') == true;
 
-    static IEnumerable<Control> Items(MailEditorView editor, EditorMenu menu, Desk desk, FrameWindow window)
+#if CHECKS
+    /// <summary>Stands in for the clipboard, which belongs to whoever uses the PC.</summary>
+    internal static byte[]? Copied;
+#endif
+    internal static bool PictureCopied
+    {
+        get
+        {
+#if CHECKS
+            if (Copied != null) return true;
+#endif
+            try { return Clipboard.ContainsData("PNG") || Clipboard.ContainsImage(); } catch (System.Runtime.InteropServices.ExternalException) { return false; } // another program is holding the clipboard
+        }
+    }
+    /// <summary>The copied picture as a PNG file, or null. Most programs hand one over as it is, with what is see-through in it.</summary>
+    internal static async Task<byte[]?> PictureAsync()
+    {
+#if CHECKS
+        if (Copied != null) return Copied;
+#endif
+        try
+        {
+            if (Clipboard.GetData("PNG") is MemoryStream { Length: > 8 } ready) return ready.ToArray();
+            if (Clipboard.GetImage() is not { } picture) return null;
+            picture = picture is { CanFreeze: true } ? (System.Windows.Media.Imaging.BitmapSource)picture.GetAsFrozen() : picture;
+            return await Task.Run(() => { var png = new System.Windows.Media.Imaging.PngBitmapEncoder { Frames = { System.Windows.Media.Imaging.BitmapFrame.Create(picture) } }; using var into = new MemoryStream(); png.Save(into); return into.ToArray(); });
+        }
+        catch (System.Runtime.InteropServices.ExternalException) { return null; }
+    }
+
+    static IEnumerable<Control> Items(MailEditorView editor, EditorMenu menu, Desk desk, FrameWindow window, Func<Task>? attach)
     {
         void Do(Func<Task> work) => _ = desk.Guard(async () => { if (!editor.Ready) return; await work(); await editor.FocusAsync(false); }, "Could not change the text.");
         void Run(EditorCommand command, string? value = null) => Do(() => editor.ExecAsync(command, value));
@@ -40,6 +71,7 @@ static class WritingTools
 
         yield return Command("Cut", EditorCommand.Cut, "Ctrl+X", menu.Selected); yield return Command("Copy", EditorCommand.Copy, "Ctrl+C", menu.Selected);
         yield return Command("Paste", EditorCommand.Paste, "Ctrl+V"); yield return Command("Paste text only", EditorCommand.PasteText, "Ctrl+Shift+V");
+        if (attach != null && PictureCopied) yield return Option("Paste as attachment", () => _ = attach()).Id("Text.PasteFile");
         if (menu.Word.Length > 1 && menu.Word.All(c => char.IsLetter(c) || c is '-' or '\'' or '’'))
         {
             yield return new Separator();

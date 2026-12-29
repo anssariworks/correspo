@@ -130,7 +130,8 @@ sealed partial class StyleSheet
             else if (head.StartsWith("@list ", StringComparison.OrdinalIgnoreCase)) Lists[head[6..].Trim()] = Css.Declarations(body);
             else if (!head.StartsWith('@') && head.Length is > 0 and < 4000)
             {
-                var kept = Css.Declarations(body).FindAll(d => Presentation.Allowed(d.Name) || d.Name is "mso-list" or "mso-special-format");
+                // Of a property a rule names many times only the last counts, so no rule can be longer than there are properties.
+                var kept = Cascade(Css.Declarations(body).Where(d => Presentation.Allowed(d.Name) || d.Name is "mso-list" or "mso-special-format").OrderBy(d => d.Important)).ToList();
                 if (kept.Count > 0) rules.Add(new(head, kept));
             }
         }
@@ -186,9 +187,9 @@ sealed partial class StyleSheet
             if (element.GetAttribute("class") is { Length: > 0 } own) foreach (var name in own.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Distinct()) Index(classes, name, element);
         }
         var hits = new Dictionary<IElement, List<Hit>>();
-        // A hostile sheet can pair thousands of rules with thousands of elements, so the work is bounded.
-        long budget = 4_000_000, deadline = Environment.TickCount64 + 3000;
-        for (int order = 0; order < rules.Count && budget > 0; order++)
+        // A hostile sheet can pair thousands of rules with thousands of elements, so the work is bounded: what is compared, and what is written afterwards.
+        long budget = 4_000_000, lines = 12_000_000, deadline = Environment.TickCount64 + 3000;
+        for (int order = 0; order < rules.Count && budget > 0 && lines > 0; order++)
             foreach (var part in rules[order].Selectors.Split(','))
             {
                 var text = part.Trim().Replace(":link", "[href]", StringComparison.OrdinalIgnoreCase);
@@ -209,11 +210,12 @@ sealed partial class StyleSheet
                     else if (selector.Match(element))
                     {
                         if (!hits.TryGetValue(element, out var list)) hits[element] = list = [];
-                        list.Add(new(selector.Weight, order, rules[order].Declarations));
+                        list.Add(new(selector.Weight, order, rules[order].Declarations)); lines -= rules[order].Declarations.Count;
                     }
             }
         foreach (var (element, list) in hits)
         {
+            Patience.Check();
             list.Sort((a, b) => a.Weight.CompareTo(b.Weight) is var c and not 0 ? c : a.Order.CompareTo(b.Order));
             var own = Css.Declarations(element.GetAttribute("style") ?? "");
             var sheet = list.SelectMany(h => h.Declarations).ToList();

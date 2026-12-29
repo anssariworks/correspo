@@ -96,7 +96,7 @@ public sealed class OutlookProvider : IMailProvider, IDirectory
     public Task<SubmitResult> SubmitAsync(Submission submission, CancellationToken cancel) => Refuse<SubmitResult>();
     public Task<SubmissionState> SubmissionAsync(string account, string token, CancellationToken cancel) => Refuse<SubmissionState>();
     public Task<bool> CancelDeferredAsync(string account, string token, CancellationToken cancel) => Refuse<bool>();
-    public Task<Person> SaveContactAsync(string account, Person person, CancellationToken cancel) => Refuse<Person>();
+    public Task<Person> SaveContactAsync(string account, Person person, CancellationToken cancel, Person? opened = null) => Refuse<Person>();
     public Task DeleteContactAsync(string account, string id, CancellationToken cancel) => Refuse<bool>();
     static Task<T> Refuse<T>() => Task.FromException<T>(new MailException(MailError.ReadOnly, "Correspo only reads this Outlook mailbox. Make this change in Outlook."));
 

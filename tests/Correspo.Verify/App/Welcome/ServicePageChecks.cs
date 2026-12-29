@@ -39,7 +39,7 @@ sealed class ServicePageChecks : IChecks
             check(!at("SignIn.At.zoho").IsVisible && at("SignIn.At.yahoo").IsVisible, "the usual services stand in the list, and the others behind one line"); World.Click(at("SignIn.More")); await World.SettleAsync(80); check(KnownServices.Others.All(k => at(Id(k)).IsVisible) && at("SignIn.More").IsVisible, "which opens in its place"); await look("more"); all.Add(Words());
             foreach (var k in KnownServices.First.Concat(KnownServices.Others).Where(k => k.Kind != MailService.Microsoft))
             {
-                World.Click(at(Id(k))); await World.SettleAsync(40); all.Add(Words()); opened.Clear(); var links = World.All<Button>(s).Where(b => k.Steps.Append(k.More).Any(l => l?.Label != null && l.Label == AutomationProperties.GetName(b))).ToList(); links.ForEach(World.Click);
+                World.Click(at(Id(k))); await World.SettleAsync(40); all.Add(Words()); opened.Clear(); var links = World.All<Button>(s).Where(b => k.Steps.Append(k.More).Any(l => l?.Label != null && l.Label == AutomationProperties.GetName(b))).ToList(); links.ForEach(b => World.Click(b));
                 check(s.Step == "password" && Title() == "Sign in to " + k.Name && Words().Contains(k.Lead) && k.Steps.All(l => Words().Contains(l.Text)) && opened.Select(o => o.OriginalString).SequenceEqual(k.Steps.Append(k.More).Where(l => l?.Link != null).Select(l => l!.Link)), $"{k.Name} has a page that says what to do and opens {k.Name}'s own page");
                 if (k.Id is "gmail" or "yahoo" or "icloud" or "proton" or "gmx" or "zoho" or "posteo") await look(k.Id);
                 World.Click(at("SignIn.Back"));

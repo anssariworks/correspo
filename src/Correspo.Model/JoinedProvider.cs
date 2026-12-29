@@ -68,6 +68,7 @@ public sealed class JoinedProvider : IMailProvider, IDirectory, IProfile, IRecal
     public Task DeleteFolderAsync(string account, string id, CancellationToken cancel) => Of(account).DeleteFolderAsync(account, id, cancel);
     public Task<SubmitResult> SubmitAsync(Submission submission, CancellationToken cancel) => Of(submission.Account).SubmitAsync(submission, cancel);
     public Task<SubmissionState> SubmissionAsync(string account, string token, CancellationToken cancel) => Of(account).SubmissionAsync(account, token, cancel);
+    public Task DecideAsync(string account, string token, bool went, CancellationToken cancel) => Of(account).DecideAsync(account, token, went, cancel);
     public Task<SubmissionState> ReleasedAsync(string account, string token, DateTimeOffset due, CancellationToken cancel) => Of(account).ReleasedAsync(account, token, due, cancel);
     public Task<bool> CancelDeferredAsync(string account, string token, CancellationToken cancel) => Of(account).CancelDeferredAsync(account, token, cancel);
 
@@ -76,7 +77,7 @@ public sealed class JoinedProvider : IMailProvider, IDirectory, IProfile, IRecal
     // Suggestions ask every account, so one without a directory has nobody and is no error.
     public Task<IReadOnlyList<Person>> FindPeopleAsync(string account, string text, int limit, CancellationToken cancel) => Maybe<IDirectory>(account)?.FindPeopleAsync(account, text, limit, cancel) ?? Task.FromResult<IReadOnlyList<Person>>([]);
     public Task<IReadOnlyList<Person>> ContactsAsync(string account, CancellationToken cancel) => Maybe<IDirectory>(account)?.ContactsAsync(account, cancel) ?? Task.FromResult<IReadOnlyList<Person>>([]);
-    public Task<Person> SaveContactAsync(string account, Person person, CancellationToken cancel) => Of<IDirectory>(account).SaveContactAsync(account, person, cancel);
+    public Task<Person> SaveContactAsync(string account, Person person, CancellationToken cancel, Person? opened = null) => Of<IDirectory>(account).SaveContactAsync(account, person, cancel, opened);
     public Task DeleteContactAsync(string account, string id, CancellationToken cancel) => Of<IDirectory>(account).DeleteContactAsync(account, id, cancel);
     public Task<byte[]?> PictureAsync(string account, string address, CancellationToken cancel) => Maybe<IDirectory>(account)?.PictureAsync(account, address, cancel) ?? Task.FromResult<byte[]?>(null);
 
@@ -88,10 +89,10 @@ public sealed class JoinedProvider : IMailProvider, IDirectory, IProfile, IRecal
     public Task<RecallStatus?> RecallStatusAsync(MessageKey sent, CancellationToken cancel) => Maybe<IRecall>(sent.Account)?.RecallStatusAsync(sent, cancel) ?? Task.FromResult<RecallStatus?>(null);
 
     public Task<AutomaticReplies> AutomaticRepliesAsync(string account, CancellationToken cancel) => Of<IAutomaticReplies>(account).AutomaticRepliesAsync(account, cancel);
-    public Task SetAutomaticRepliesAsync(string account, AutomaticReplies value, CancellationToken cancel) => Of<IAutomaticReplies>(account).SetAutomaticRepliesAsync(account, value, cancel);
+    public Task<AutomaticReplies> SetAutomaticRepliesAsync(string account, AutomaticReplies value, CancellationToken cancel, AutomaticReplies? opened = null) => Of<IAutomaticReplies>(account).SetAutomaticRepliesAsync(account, value, cancel, opened);
 
     public Task<IReadOnlyList<MailRule>> RulesAsync(string account, CancellationToken cancel) => Of<IMailRules>(account).RulesAsync(account, cancel);
-    public Task<MailRule> SaveRuleAsync(string account, MailRule rule, CancellationToken cancel) => Of<IMailRules>(account).SaveRuleAsync(account, rule, cancel);
+    public Task<MailRule> SaveRuleAsync(string account, MailRule rule, CancellationToken cancel, MailRule? opened = null) => Of<IMailRules>(account).SaveRuleAsync(account, rule, cancel, opened);
     public Task DeleteRuleAsync(string account, string id, CancellationToken cancel) => Of<IMailRules>(account).DeleteRuleAsync(account, id, cancel);
 
     public string? Meetings => Any<ICalendar>()?.Meetings;
@@ -99,7 +100,8 @@ public sealed class JoinedProvider : IMailProvider, IDirectory, IProfile, IRecal
     public long LargestFile => Any<ICalendar>()?.LargestFile ?? 0;
     public Task<IReadOnlyList<CalendarEvent>> EventsAsync(string account, DateTimeOffset from, DateTimeOffset to, CancellationToken cancel) => Maybe<ICalendar>(account)?.EventsAsync(account, from, to, cancel) ?? Task.FromResult<IReadOnlyList<CalendarEvent>>([]);
     public Task<CalendarEvent?> EventByUidAsync(string account, string uid, DateTimeOffset? occurrence, CancellationToken cancel) => Maybe<ICalendar>(account)?.EventByUidAsync(account, uid, occurrence, cancel) ?? Task.FromResult<CalendarEvent?>(null);
-    public Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel, bool onlyChanged = false) => Of<ICalendar>(value.Account).SaveEventAsync(value, scope, notify, cancel, onlyChanged);
+    public Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel, bool onlyChanged = false, CalendarEvent? opened = null) => Of<ICalendar>(value.Account).SaveEventAsync(value, scope, notify, cancel, onlyChanged, opened);
+    public Task<SeriesApart> ApartAsync(CalendarEvent series, CancellationToken cancel) => Of<ICalendar>(series.Account).ApartAsync(series, cancel);
     public Task CancelEventAsync(string account, string id, DateTimeOffset? occurrence, SeriesScope scope, bool notify, string? comment, CancellationToken cancel) => Of<ICalendar>(account).CancelEventAsync(account, id, occurrence, scope, notify, comment, cancel);
     public Task<CalendarEvent> RespondAsync(string account, string uid, DateTimeOffset? occurrence, ResponseStatus response, string? comment, bool sendResponse, (DateTimeOffset Start, DateTimeOffset End)? proposed, CancellationToken cancel) =>
         Of<ICalendar>(account).RespondAsync(account, uid, occurrence, response, comment, sendResponse, proposed, cancel);

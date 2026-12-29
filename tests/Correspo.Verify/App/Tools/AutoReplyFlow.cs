@@ -13,7 +13,7 @@ sealed class AutoReplyFlow : IChecks
     public int Minimum => 50;
     public TimeSpan Limit => TimeSpan.FromMinutes(6);
 
-    static void Set((DatePicker Day, ComboBox Time) box, DateTime value) { box.Day.SelectedDate = value.Date; box.Time.Text = value.ToString("t", CultureInfo.CurrentCulture); }
+    static void Set((DatePicker Day, TimeBox Time) box, DateTime value) { box.Day.SelectedDate = value.Date; box.Time.Text = value.ToString("t", CultureInfo.CurrentCulture); }
     static async Task Ready(AutoReplyPage page, int which) { await World.UntilAsync(() => page.EditorReady(which), "the reply text", 25); await World.SettleAsync(100); }
     /// <summary>Starts something that should show the page, and returns it with its window once the mailbox has answered.</summary>
     static async Task<(PreferencesWindow Window, AutoReplyPage Page)> ShownAsync(Action start)

@@ -13,6 +13,8 @@ sealed class StoreClock(DateTimeOffset start, TimeZoneInfo zone) : TimeProvider
     DateTimeOffset now = start;
     public override TimeZoneInfo LocalTimeZone => zone;
     public override DateTimeOffset GetUtcNow() { lock (timers) return now; }
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    public override long GetTimestamp() => GetUtcNow().UtcTicks;
 
     public void Advance(TimeSpan by)
     {
@@ -196,6 +198,7 @@ sealed class StoreFormats : IMessageFormats
     public MessageContent Read(MessageKey key, RawMessage raw) => new() { Key = key, Text = raw.Text ?? "", Html = raw.Html ?? "" };
     public byte[]? Attachment(RawMessage raw, string attachmentId) => attachmentId == "inside" ? [1, 2, 3] : null;
     public string PlainText(string html) => System.Text.RegularExpressions.Regex.Replace(html, "<[^>]*>", "");
+    public string Unquoted(string text) => new Formats.MessageFormats().Unquoted(text);
     public RenderedMessage Render(MessageContent content, RenderOptions options) => throw new NotSupportedException();
     public string EditableHtml(MessageContent content) => throw new NotSupportedException();
     public string Quote(MessageHeader header, MessageContent content) => throw new NotSupportedException();
@@ -232,6 +235,8 @@ sealed class StoreDrafts : IDraftStore
 /// <summary>One fictional mailbox with its service, clock, drafts and index folder. Survives closing and reopening the index.</summary>
 sealed class StoreWorld : IAsyncDisposable
 {
+    /// <summary>Takes an index back to version 4, as 1.0.0 to 1.2.0 have it.</summary>
+    public const string Undivided = "DROP TABLE own; DROP INDEX message_undivided; ALTER TABLE message DROP COLUMN quoted; PRAGMA user_version=4;";
     public static readonly CancellationToken None = CancellationToken.None;
     public static readonly MailAddress Me = new("Sara Mansour", "sara@beacon.example"), Lina = new("Lina Aziz", "lina@beacon.example"), Hadi = new("Hadi Salem", "hadi@beacon.example"),
         Nora = new("Nora Haddad", "nora@cove.example"), Omar = new("Omar Nasser", "omar@meridian.example"), Tala = new("Tala Darwish", "tala@cove.example");

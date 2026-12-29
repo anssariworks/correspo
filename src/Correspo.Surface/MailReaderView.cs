@@ -427,7 +427,7 @@ public sealed class MailReaderView : Grid, IDisposable
 
     async Task<string> ReadAsync(string code) => pane.Core == null || Shown == null ? "" : JsonSerializer.Deserialize<string>(await pane.ScriptAsync(code)) ?? "";
     Task<double> ScrollAsync(double offset) => NumberAsync($"(scrollTo({{top:{offset.ToString(CultureInfo.InvariantCulture)},behavior:'instant'}}),document.scrollingElement?.scrollTop??0)");
-    async Task<double> NumberAsync(string code) => pane.Core == null || Shown == null ? 0 : JsonSerializer.Deserialize<double>(await pane.ScriptAsync(code));
+    async Task<double> NumberAsync(string code) => pane.Core == null || Shown == null ? 0 : JsonSerializer.Deserialize<double?>(await pane.ScriptAsync(code)) ?? 0; // A page that goes at this moment answers null.
 
     public Task<double> ScrollOffsetAsync() => NumberAsync("document.scrollingElement?.scrollTop??0");
     /// <summary>Restores a position. When pictures are still arriving, the view finishes the move once they have.</summary>
@@ -457,9 +457,9 @@ public sealed class MailReaderView : Grid, IDisposable
     public Task<string> VisibleTextAsync() => ReadAsync("document.body?.innerText??''");
     public Task<string> SelectedTextAsync() => ReadAsync("getSelection()?.toString()??''");
 
-    /// <summary>Finds text in the shown message and returns the number of matches. Pass next to move on through the same search. Empty text ends it.</summary>
     /// <summary>Where the search of the open message stands: the number of the match it is at, from one, and how many there are.</summary>
     public event Action<int, int>? Found;
+    /// <summary>Finds text in the shown message and returns the number of matches. Pass next to move on through the same search. Empty text ends it.</summary>
     public async Task<int> FindAsync(string text, bool next, bool back = false)
     {
         if (pane.Core is not { } core || Shown == null) return 0;
@@ -473,7 +473,7 @@ public sealed class MailReaderView : Grid, IDisposable
         options.FindTerm = text;
         options.SuppressDefaultFindDialog = options.ShouldHighlightAllMatches = true;
         searching = true;
-        await core.Find.StartAsync(options).WaitAsync(pane.Life);
+        await core.Find.StartAsync(options).LetGo().WaitAsync(pane.Life);
         // Ended while it was starting: the browser would otherwise go on marking.
         if (mine != search) { if (!searching) Stop(core); return 0; }
         if (!ReferenceEquals(current, turn)) return 0;
@@ -481,14 +481,15 @@ public sealed class MailReaderView : Grid, IDisposable
         return core.Find.MatchCount;
     }
 
-    /// <summary>Marks the words of a mail search in the shown message and goes to the place where they stand closest together. Each is found from its beginning, and one in quotation marks as a whole.</summary>
+    /// <summary>Marks what a mail search looked for in the shown message and goes to the place where it stands closest together.</summary>
+    /// <param name="patterns">Regular expressions over the folded text of the message, each from the beginning of a word.</param>
     /// <param name="jump">Whether the page moves to the first match. The marks alone leave it where it is.</param>
     /// <returns>The number of the match the page is at, from one, and how many there are.</returns>
-    public async Task<(int At, int Of)> SeekAsync(IReadOnlyList<string> words, bool jump)
+    public async Task<(int At, int Of)> SeekAsync(IReadOnlyList<string> patterns, bool jump)
     {
         if (current is not { } turn || Shown == null) return default;
         EndFind(); turn.Sought = true;
-        return await SeekAsync($"{Pane.Literal(words.Select(w => new { text = w.Trim('"'), whole = w.StartsWith('"') }))},0,{(jump ? "true" : "false")}");
+        return await SeekAsync($"{Pane.Literal(patterns)},0,{(jump ? "true" : "false")}");
     }
     /// <summary>Goes to the next of these words, or to the one before.</summary>
     public Task<(int At, int Of)> SeekOnAsync(bool back) => SeekAsync(back ? "null,3" : "null,2");
@@ -544,7 +545,7 @@ public sealed class MailReaderView : Grid, IDisposable
         settings.ShouldPrintHeaderAndFooter = false;
         try { for (int i = 0; i < 80 && await pane.ScriptAsync("[...document.images].every(i=>i.complete)") == "false"; i++) await Task.Delay(100, pane.Life); } // pictures that are still on their way
         catch (Exception ex) when (ex is COMException or InvalidOperationException or OperationCanceledException) { return false; }
-        try { return await core.PrintToPdfAsync(Path.GetFullPath(path), settings).WaitAsync(pane.Life); }
+        try { return await core.PrintToPdfAsync(Path.GetFullPath(path), settings).LetGo().WaitAsync(pane.Life); }
         catch (Exception ex) when (ex is COMException or ArgumentException or IOException or NotSupportedException or OperationCanceledException) { return false; }
     }
 

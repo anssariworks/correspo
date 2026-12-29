@@ -92,7 +92,7 @@ public sealed partial class CalendarBook
                 if (f.Accounts.Contains(next.Account)) all.AddRange(Dates(next, f.From, f.To));
             }
             else all = [.. all.Select(e => w.Meant(e) ? w.Change?.Invoke(e) : e).OfType<CalendarEvent>().Where(e => !(w.Meant(e) && e.MyResponse == ResponseStatus.Declined))];
-        if (drafts) all.AddRange(Drafts.Where(d => f.Accounts.Contains(d.Event.Now.Account) && !waiting.Any(w => w.Draft == d.Id)).SelectMany(d => Dates(Shown(d.Id, d.Event), f.From, f.To)));
+        if (drafts) all.AddRange(Drafts.Where(d => !d.Event.Known && f.Accounts.Contains(d.Event.Now.Account) && !waiting.Any(w => w.Draft == d.Id)).SelectMany(d => Dates(Shown(d.Id, d.Event), f.From, f.To)));
         return [.. all.Select(Place).Where(i => i.Start < f.To && (i.End > f.From || i.End == i.Start && i.Start >= f.From)).OrderBy(i => i.Start).ThenByDescending(i => i.End).ThenBy(i => i.Event.Title, StringComparer.CurrentCulture)];
     }
     /// <summary>The dates of an event the service hasn't worked out yet. Of a pattern only the service understands, the first one shows.</summary>
@@ -135,13 +135,19 @@ public sealed partial class CalendarBook
     internal void DropDraft(Guid id) { if (!Drafts.Any(d => d.Id == id)) return; UnsavedEvent.Discard(Work, id); drafts = null; Edition++; Changed?.Invoke(); }
     internal void OpenDraft(FrameWindow window, Guid id)
     {
+        if (Drafts.FirstOrDefault(d => d.Id == id).Event is { Known: true } kept) { _ = FormAsync(window, kept.Before, kept.Scope); return; }
         if (Drafts.FirstOrDefault(d => d.Id == id) is { Event: { } e }) MeetingWindow.Open(window, e.Now, e.Scope, e, id, true); else Desk.Say("That draft is gone.");
     }
+    /// <summary>The changes to an event of the calendar that were kept and not sent.</summary>
+    (Guid Id, UnsavedEvent Event)? KeptOf(CalendarEvent e, SeriesScope scope) => Drafts.Where(d => d.Event.Known && d.Event.Scope == scope && EventKey.Of(d.Event.Before) == EventKey.Of(e)).Select(d => ((Guid, UnsavedEvent)?)d).FirstOrDefault();
+    /// <summary>Whether something was changed in this event that the others don't know of yet. A change to a whole series is on every date of it.</summary>
+    internal bool Unsent(CalendarEvent e) => Drafts.Any(d => d.Event.Known && (d.Event.Scope == SeriesScope.WholeSeries ? (d.Event.Before.Account, d.Event.Before.Uid) == (e.Account, e.Uid) : EventKey.Of(d.Event.Before) == EventKey.Of(e)));
     internal bool AskDiscard(FrameWindow window, Guid id)
     {
         if (Drafts.FirstOrDefault(d => d.Id == id) is not { Event: { } e }) return false;
-        if (Dialog.Warn(window, "Discard this draft?", $"“{TitleOf(e.Now)}” hasn't been sent to anyone. Its files go with it.", "Discard", "Keep the draft") != 0) return false;
+        if (e.Known ? Dialog.Warn(window, "Discard your changes?", $"“{TitleOf(e.Now)}” stays in the calendar as it is. What you changed and didn't send is gone.", "Discard", "Keep the changes") != 0
+            : Dialog.Warn(window, "Discard this draft?", $"“{TitleOf(e.Now)}” hasn't been sent to anyone. Its files go with it.", "Discard", "Keep the draft") != 0) return false;
         Desk.Windows.OfType<MeetingWindow>().FirstOrDefault(w => w.Id == id)?.Abandon();
-        DropDraft(id); Desk.Say("Draft discarded"); return true;
+        DropDraft(id); Desk.Say(e.Known ? "Changes discarded" : "Draft discarded"); return true;
     }
 }

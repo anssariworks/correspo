@@ -40,7 +40,8 @@ sealed class AccountSetup(Desk desk)
     {
         static MailServer Of(ServerAddress s) => new(s.Host, s.Port, s.Security switch { Security.Tls => Encryption.Tls, Security.StartTls => Encryption.StartTls, _ => Encryption.None }) { User = s.User, Certificate = s.Certificate };
         var usual = MailServices.Servers(a.Address, a.Service);
-        return new(Of(a.Incoming ?? usual.Incoming), Of(a.Outgoing ?? usual.Outgoing), a.Service == MailService.Google) { Advice = KnownServices.Of(a) is { } s ? new(s.Speaker ?? s.Name, s.Wrong, s.NeedsApp, s.Off, s.Away) : null };
+        var known = KnownServices.Of(a);
+        return new(Of(a.Incoming ?? usual.Incoming), Of(a.Outgoing ?? usual.Outgoing), a.Service == MailService.Google) { FilesSent = known?.FilesSent == true, Advice = known is { } s ? new(s.Speaker ?? s.Name, s.Wrong, s.NeedsApp, s.Off, s.Away) : null };
     }
 
     /// <summary>Signs in on the service's own page.</summary>

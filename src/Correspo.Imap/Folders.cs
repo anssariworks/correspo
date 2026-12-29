@@ -15,12 +15,15 @@ internal sealed class Folders(string account, bool gmail, Notes notes)
     public const string Inbox = "INBOX", All = "\\All", Trash = "\\Trash", Junk = "\\Junk", Sent = "\\Sent", Drafts = "\\Drafts";
     const StatusItems Asked = StatusItems.Count | StatusItems.UidNext | StatusItems.UidValidity | StatusItems.Unread | StatusItems.HighestModSeq;
     const string Renamed = "folder:";
-    static readonly Dictionary<string, FolderKind> Common = new(StringComparer.OrdinalIgnoreCase)
+    /// <summary>What mail programs call these folders: in English, German, French, Spanish, Italian, Dutch, Portuguese, Turkish, Polish and Arabic.</summary>
+    static readonly Dictionary<string, FolderKind> Common = new (FolderKind Kind, string Names)[]
     {
-        ["Sent"] = FolderKind.Sent, ["Sent Items"] = FolderKind.Sent, ["Sent Messages"] = FolderKind.Sent, ["Sent Mail"] = FolderKind.Sent, ["Drafts"] = FolderKind.Drafts, ["Draft"] = FolderKind.Drafts,
-        ["Trash"] = FolderKind.Deleted, ["Deleted Items"] = FolderKind.Deleted, ["Deleted Messages"] = FolderKind.Deleted, ["Bin"] = FolderKind.Deleted,
-        ["Junk"] = FolderKind.Junk, ["Spam"] = FolderKind.Junk, ["Junk Email"] = FolderKind.Junk, ["Junk E-mail"] = FolderKind.Junk, ["Bulk Mail"] = FolderKind.Junk, ["Archive"] = FolderKind.Archive, ["Archives"] = FolderKind.Archive
-    };
+        (FolderKind.Sent, "Sent|Sent Items|Sent Messages|Sent Mail|Gesendet|Gesendete Objekte|Gesendete Elemente|Envoy\u00E9s|Messages envoy\u00E9s|\u00C9l\u00E9ments envoy\u00E9s|Enviados|Elementos enviados|Mensajes enviados|Itens enviados|Inviati|Posta inviata|Verzonden|Verzonden items|G\u00F6nderilmi\u015F \u00D6\u011Feler|G\u00F6nderilenler|Wys\u0142ane|المرسل|المرسلة|البريد المرسل|العناصر المرسلة"),
+        (FolderKind.Drafts, "Drafts|Draft|Entw\u00FCrfe|Brouillons|Borradores|Rascunhos|Bozze|Concepten|Taslaklar|Szkice|المسودات|مسودات"),
+        (FolderKind.Deleted, "Trash|Deleted Items|Deleted Messages|Bin|Papierkorb|Gel\u00F6scht|Gel\u00F6schte Objekte|Gel\u00F6schte Elemente|Corbeille|\u00C9l\u00E9ments supprim\u00E9s|Messages supprim\u00E9s|Papelera|Elementos eliminados|Lixeira|Itens exclu\u00EDdos|Cestino|Posta eliminata|Prullenbak|Verwijderde items|\u00C7\u00F6p Kutusu|Silinmi\u015F \u00D6\u011Feler|Kosz|المهملات|سلة المهملات|المحذوفات|العناصر المحذوفة"),
+        (FolderKind.Junk, "Junk|Spam|Junk Email|Junk E-mail|Bulk Mail|Spamverdacht|Unerw\u00FCnscht|Ind\u00E9sirables|Courrier ind\u00E9sirable|Pourriel|Correo no deseado|Lixo eletr\u00F4nico|Posta indesiderata|Ongewenste e-mail|\u00D6nemsiz|البريد غير الهام|البريد العشوائي"),
+        (FolderKind.Archive, "Archive|Archives|Archiv|Archivo|Arquivo|Archivio|Archief|Ar\u015Fiv|Archiwum|الأرشيف|أرشيف")
+    }.SelectMany(k => k.Names.Split('|').Select(n => (Name: n, k.Kind))).ToDictionary(n => n.Name, n => n.Kind, StringComparer.OrdinalIgnoreCase);
 
     volatile IReadOnlyList<Shelf> last = [];
     /// <summary>While a rename is on its way, and until a list shows what came of it, both names lead to the same folder.</summary>
@@ -94,7 +97,7 @@ internal sealed class Folders(string account, bool gmail, Notes notes)
         foreach (var (attribute, kind) in new[] { (FolderAttributes.Sent, FolderKind.Sent), (FolderAttributes.Drafts, FolderKind.Drafts), (FolderAttributes.Trash, FolderKind.Deleted), (FolderAttributes.Junk, FolderKind.Junk), (gmail ? FolderAttributes.All : FolderAttributes.Archive, FolderKind.Archive) })
             Give(found.Find(f => f.Attributes.HasFlag(attribute)), kind);
         if (!gmail) foreach (var f in found.Where(f => !f.Attributes.HasFlag(FolderAttributes.NoSelect) && (f.ParentFolder is not { FullName.Length: > 0 } above || IsInbox(above))))
-            if (Common.TryGetValue(f.Name, out var kind)) Give(f, kind);
+            if (Common.TryGetValue(f.Name.Normalize(), out var kind)) Give(f, kind);
         return kinds;
     }
 

@@ -11,10 +11,7 @@ static class Post
 {
     public const string Sam = "sam.haddad@northline.example", Dana = "dana.whitfield@cove.example", Route = "Cove Energy | AR26 | Design route 03";
 
-    public static async Task<ComposeView> ComposedAsync(this MainWindow main, ComposeView? not = null)
-    {
-        await World.UntilAsync(() => main.Compose is { Ready: true } c && c != not && c.Editor.CoreWebView2 != null, "the composer", 20); await World.SettleAsync(60); return main.Compose!;
-    }
+    public static Task<ComposeView> ComposedAsync(this MainWindow main, ComposeView? not = null) => main.ComposerAsync(not);
     public static async Task ShownAsync(this MainWindow main, string subject, Func<MessageHeader, bool> which)
     {
         main.SubjectQuery.Text = subject; var folder = main.SubjectList.Items.Cast<SubjectItem>().First(s => s.Folder.Name == subject && !s.Holds); main.SubjectList.SelectedItem = folder;

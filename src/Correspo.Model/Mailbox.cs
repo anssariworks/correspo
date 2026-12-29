@@ -28,10 +28,21 @@ public sealed record SubjectFolder(string Id, string Name, int Count, int Unread
 public sealed record MessageRow(MessageHeader Header, string SubjectId, string SubjectName, string? Snippet = null, IReadOnlyList<MessageKey>? Copies = null)
 {
     public MessageKey Key => Header.Key;
+    /// <summary>In a search: the email doesn't say it itself, only an email quoted in it does.</summary>
+    public bool Quoted { get; init; }
 }
 
+/// <summary>Newest first. In a search, all rows that say it themselves stand before those that only quote it.</summary>
 /// <param name="Complete">False while part of the mailbox isn't indexed yet, so results may be missing. Never present such a list as final.</param>
-public sealed record MessageList(ListScope Scope, BoxFilter Filter, IReadOnlyList<MessageRow> Rows, bool Complete, string? Notice = null, string Title = "");
+public sealed record MessageList(ListScope Scope, BoxFilter Filter, IReadOnlyList<MessageRow> Rows, bool Complete, string? Notice = null, string Title = "")
+{
+    /// <summary>How many rows, from the top, say it themselves.</summary>
+    public int Own => Rows.Count(r => !r.Quoted);
+    /// <summary>How many more emails a search of all mail found in Deleted Items and Junk, which it leaves out.</summary>
+    public int Away { get; init; }
+    /// <summary>The order of every list, for rows that come from more than one answer.</summary>
+    public static IReadOnlyList<MessageRow> InOrder(IEnumerable<MessageRow> rows) => [.. rows.OrderBy(r => r.Quoted).ThenByDescending(r => r.Header.Date)];
+}
 
 public sealed record SyncStatus(Connection Connection, bool Busy, int Done, int Total, bool IndexComplete, DateTimeOffset? LastSync, string? Problem);
 
@@ -64,16 +75,16 @@ public interface IMailbox : IAsyncDisposable
     Task<MessageHeader?> HeaderAsync(MessageKey key, CancellationToken cancel);
     /// <summary>The subject folder of a message. Null when it belongs to none, which is no sign that the message is gone.</summary>
     Task<string?> SubjectOfAsync(MessageKey key, CancellationToken cancel);
-    /// <summary>
-    /// The emails of this mailbox that are quoted in this one, one answer for each header in the same order. An email names the one it answers, and that one the one before it.
-    /// What a header says has to agree, so there is no answer where it isn't certain.
-    /// </summary>
     /// <summary>The email with the number its sender gave it, wherever in the mailbox it lies now.</summary>
     Task<MessageHeader?> SameAsync(string account, string internetId, CancellationToken cancel);
     /// <summary>Whether the user has ever sent mail to this address.</summary>
     Task<bool> WrittenToAsync(string address, CancellationToken cancel) => Task.FromResult(true);
     /// <summary>Who a sender may be taken for: somebody the user writes to, when the address is new here. Null for everybody else.</summary>
     Task<Unfamiliar?> UnfamiliarAsync(MessageHeader message, CancellationToken cancel) => Task.FromResult<Unfamiliar?>(null);
+    /// <summary>
+    /// The emails of this mailbox that are quoted in this one, one answer for each header in the same order. An email names the one it answers, and that one the one before it.
+    /// What a header says has to agree, so there is no answer where it isn't certain.
+    /// </summary>
     Task<IReadOnlyList<MessageHeader?>> QuotedAsync(MessageKey key, IReadOnlyList<QuotedHead> heads, CancellationToken cancel);
     /// <summary>What a rule would find in one folder. It is looked up here, by the same meaning the service gives the rule, and nothing is changed.</summary>
     Task<RuleFind> FitsAsync(MailRule rule, string account, string folder, CancellationToken cancel);
@@ -129,6 +140,8 @@ public sealed record Draft
     public string Html { get; init; } = "";
     public BodyFormat Format { get; init; } = BodyFormat.Html;
     public IReadOnlyList<DraftAttachment> Attachments { get; init; } = [];
+    /// <summary>Names of files that were chosen for it and never arrived. They are told until its writer attaches them after all or lets them go.</summary>
+    public IReadOnlyList<string> Missing { get; init; } = [];
     public Importance Importance { get; init; }
     public Sensitivity Sensitivity { get; init; }
     public bool ReadReceipt { get; init; }
@@ -181,7 +194,8 @@ public sealed record SendCheck(IReadOnlyList<string> Blockers, IReadOnlyList<str
 
 /// <param name="Scheduled">It goes out at Due, a time its writer chose.</param>
 /// <param name="Here">Correspo holds it and has to be open at that time. Otherwise the mail service holds it and sends it whether or not Correspo is open.</param>
-public sealed record SendProgress(Guid Draft, DraftState State, string Message, bool CanCancel, DateTimeOffset? Due = null, bool Scheduled = false, bool Here = false);
+/// <param name="Open">Nobody can tell whether it went out, and nothing more is to be found out. Its writer decides, by <see cref="IOutbox.DecideAsync"/>.</param>
+public sealed record SendProgress(Guid Draft, DraftState State, string Message, bool CanCancel, DateTimeOffset? Due = null, bool Scheduled = false, bool Here = false, bool Open = false);
 
 public interface IOutbox : IDisposable
 {
@@ -194,6 +208,8 @@ public interface IOutbox : IDisposable
     /// <summary>Returns the draft to editing. False when it was already submitted.</summary>
     Task<bool> CancelAsync(Guid draft, CancellationToken cancel);
     Task RetryAsync(Guid draft, CancellationToken cancel);
+    /// <summary>Ends a doubt that nothing else can end: the message arrived and counts as sent, or it is a draft again. False when it has been settled meanwhile.</summary>
+    Task<bool> DecideAsync(Guid draft, bool went, CancellationToken cancel);
     IReadOnlyList<SendProgress> Pending { get; }
     /// <summary>Resumes queued work after a restart. Uncertain items are checked with the provider before any retry.</summary>
     Task StartAsync(CancellationToken cancel);

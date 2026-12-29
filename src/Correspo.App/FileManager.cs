@@ -29,6 +29,22 @@ internal static class FileManager
     internal static bool? AboveStand;
 #endif
 
+    /// <summary>Says that a file was saved, with the two things people do next: open it, or see where it lies.</summary>
+    /// <param name="open">Not for several files at once.</param>
+    public static void Offer(Desk desk, FrameWindow window, string text, string path, bool open = true)
+        => desk.Say(text, "Show in folder", () => _ = ShowAsync(desk, path), first: open && !Files.Blocked(path) ? ("Open", () => _ = OpenAsync(desk, window, path)) : null);
+    /// <summary>Opens a saved file in the program Windows has for it. A saved email opens in Correspo, whichever program is set for those.</summary>
+    static Task<bool> OpenAsync(Desk desk, FrameWindow window, string path) => desk.Guard(async () =>
+    {
+        if (!await Task.Run(() => File.Exists(path))) { desk.Say(Path.GetFileName(path) + " is no longer there.", problem: true); return; }
+        if (AttachedMessage.IsFile(path)) { await new AttachedMessage(desk, window).OpenAsync(path); return; }
+#if CHECKS
+        if (AttachmentStrip.Launched != null) { AttachmentStrip.Launched(path); return; }
+#endif
+        try { await Task.Run(() => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose()); }
+        catch (Win32Exception ex) { throw new MailException(MailError.NotSupported, "No app on this PC opens this file type.", ex); }
+    }, $"Could not open {Path.GetFileName(path)}.");
+
     /// <summary>Shows a folder, or the folder a file is in, and says so when that can't be done. The work happens off the UI thread.</summary>
     public static async Task<FolderResult> ShowAsync(Desk desk, string path)
     {

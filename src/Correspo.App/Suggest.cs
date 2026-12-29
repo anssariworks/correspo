@@ -27,7 +27,10 @@ sealed class SuggestCard
     public void Hide() { asked++; popup.IsOpen = false; }
     /// <summary>Asks once the caret stands where the typing left it.</summary>
     public void Soon() { if (box.IsKeyboardFocused) box.Dispatcher.BeginInvoke(DispatcherPriority.Input, () => _ = AskAsync()); }
-    public async Task AskAsync()
+    public Task AskAsync() => Last = LookAsync();
+    /// <summary>The question that was asked last. An earlier one gives way to it.</summary>
+    internal Task Last { get; private set; } = Task.CompletedTask;
+    async Task LookAsync()
     {
         int mine = ++asked; string text = box.Text; int caret = box.CaretIndex;
         var offers = await source(text, caret);

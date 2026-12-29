@@ -87,7 +87,7 @@ Invitations, answers and cancellations are recognised by what Microsoft says the
 
 ## What changes on 31 December 2026
 
-From that day Microsoft refuses programs that change certain details of a message already received or sent: subject, text, people, the request for a read receipt, and a program's own marks. Reading marks, flags and categories stay allowed. A new permission, `Mail-Advanced.ReadWrite`, would lift this. Correspo doesn't ask for it and works without it:
+From that day Microsoft refuses programs that change certain details of a message already received or sent: subject, text, people and a program's own marks. Whether the request for a read receipt is one of them, its table doesn't say. Reading marks, flags and categories stay allowed. A new permission, `Mail-Advanced.ReadWrite`, would lift this. Correspo doesn't ask for it and works without it:
 
 | What | From then on |
 |---|---|
@@ -132,7 +132,7 @@ The stand-in behaves as Microsoft's documentation says. Where the documentation 
 | Leaving rules alone when their folder is deleted | Correspo switches off rules that file mail into a folder you delete, so no mail follows it. It doesn't delete them |
 | Repeats on day 29, 30 or 31 of a month | Microsoft would move them to the last day of shorter months, so Correspo refuses and says so |
 
-Subject folders and search live on this PC, as with every account. Drafts are in the mailbox too: one begun here can be finished in Outlook or on a phone, and the other way round.
+Subject folders and search live on this PC, as with every account. Drafts are in the mailbox too once you switch that on in Preferences, Writing: one begun here can then be finished in Outlook or on a phone, and the other way round.
 
 ## Privacy and safety
 

@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using MimeKit;
@@ -16,7 +15,8 @@ sealed partial class MimeDecoder : IDisposable
 {
     sealed record File(AttachmentInfo Info, Func<byte[]> Bytes);
     /// <summary>What one part contributes to the visible message. RTF stays undecoded until the reader needs it.</summary>
-    sealed record Body(string? Html = null, string? Text = null, byte[]? Rtf = null)
+    /// <param name="Envelope">It comes out of winmail.dat, which repeats the plain text beside it in full formatting.</param>
+    sealed record Body(string? Html = null, string? Text = null, byte[]? Rtf = null, bool Envelope = false)
     {
         public bool Rich => Html != null || Rtf != null;
         public bool Empty => !Rich && Text == null;
@@ -28,18 +28,19 @@ sealed partial class MimeDecoder : IDisposable
     readonly SortedSet<string> problems = new(StringComparer.Ordinal);
     string? calendar;
 
-    [GeneratedRegex(@"cid:([^""'<>\s)]+)", RegexOptions.IgnoreCase)] private static partial Regex ContentIds();
+    /// <summary>What the bar above an email can show and answer. Any other calendar is a file.</summary>
+    [GeneratedRegex(@"^METHOD\s*[:;].*\b(?:REQUEST|CANCEL|REPLY|COUNTER)\s*$", RegexOptions.IgnoreCase | RegexOptions.Multiline)] private static partial Regex Invites();
 
     public void Dispose() { foreach (var item in open) item.Dispose(); }
 
     public static MessageContent Read(MessageKey key, byte[] mime)
     {
-        using var decoder = new MimeDecoder();
+        using var decoder = new MimeDecoder(); using var watch = Patience.Begin(mime.Length);
         var body = decoder.Walk(mime);
-        var (native, html, text) = decoder.Finish(body);
+        var (native, html, text, files) = decoder.Finish(body, []);
         return new MessageContent
         {
-            Key = key, Native = native, Html = html, Text = text, Rtf = body.Html == null ? body.Rtf : null, Attachments = Classify(decoder.files.Select(f => f.Info), html),
+            Key = key, Native = native, Html = html, Text = text, Rtf = body.Html == null ? body.Rtf : null, Attachments = files,
             InternetHeaders = Headers(mime), Calendar = decoder.calendar, Problem = decoder.problems.Count > 0 ? string.Join(" ", decoder.problems) : null
         };
     }
@@ -47,23 +48,23 @@ sealed partial class MimeDecoder : IDisposable
     /// <summary>The parts a MAPI store exposes. Its own flag says which body the author wrote, because Outlook derives the others from it.</summary>
     public static MessageContent Read(MessageKey key, RawMessage raw)
     {
-        using var decoder = new MimeDecoder();
+        using var decoder = new MimeDecoder(); using var watch = Patience.Begin((raw.Html?.Length ?? 0) + (raw.Rtf?.Length ?? 0));
         var body = new Body(raw.Html, raw.Text, raw.Rtf);
         if (raw is { Native: BodyFormat.RichText, Rtf.Length: > 0 }) body = body with { Html = null };
         else if (raw.Native == BodyFormat.PlainText && !string.IsNullOrWhiteSpace(raw.Text)) body = new(Text: raw.Text);
         else if (string.IsNullOrWhiteSpace(raw.Html)) body = body with { Html = null };
         if (body is { Html: null, Rtf.Length: > 0 }) decoder.AddPictures(body.Rtf!, "");
-        var (native, html, text) = decoder.Finish(body);
+        var (native, html, text, files) = decoder.Finish(body, raw.Attachments);
         return new MessageContent
         {
             Key = key, Native = native, Html = html, Text = text, Rtf = raw.Rtf, InternetHeaders = raw.InternetHeaders, Calendar = decoder.calendar,
-            Parted = raw.Attachments.Count > 0, Attachments = Classify(raw.Attachments.Concat(decoder.files.Select(f => f.Info)), html), Problem = decoder.problems.Count > 0 ? string.Join(" ", decoder.problems) : null
+            Parted = raw.Attachments.Count > 0, Attachments = files, Problem = decoder.problems.Count > 0 ? string.Join(" ", decoder.problems) : null
         };
     }
 
     public static byte[]? Attachment(RawMessage raw, string id)
     {
-        using var decoder = new MimeDecoder();
+        using var decoder = new MimeDecoder(); using var watch = Patience.Begin(raw.Mime?.Length ?? 0);
         if (raw.Mime != null) decoder.Walk(raw.Mime);
         else if (raw.Rtf != null) decoder.AddPictures(raw.Rtf, "");
         return decoder.files.Find(f => f.Info.Id == id) is { } file ? decoder.Safely(() => file.Bytes(), null!) : null;
@@ -71,7 +72,7 @@ sealed partial class MimeDecoder : IDisposable
 
     public static Dictionary<string, byte[]> Attachments(RawMessage raw, IReadOnlyCollection<string> ids)
     {
-        using var decoder = new MimeDecoder();
+        using var decoder = new MimeDecoder(); using var watch = Patience.Begin(raw.Mime?.Length ?? 0);
         if (raw.Mime != null) decoder.Walk(raw.Mime);
         else if (raw.Rtf != null) decoder.AddPictures(raw.Rtf, "");
         var wanted = ids.ToHashSet(); var found = new Dictionary<string, byte[]>();
@@ -79,30 +80,35 @@ sealed partial class MimeDecoder : IDisposable
         return found;
     }
 
-    (BodyFormat, string Html, string Text) Finish(Body body)
+    /// <param name="given">The files the service named, beside those found here.</param>
+    (BodyFormat, string Html, string Text, IReadOnlyList<AttachmentInfo> Files) Finish(Body body, IReadOnlyList<AttachmentInfo> given)
     {
-        if (body.Html is { } html) return (BodyFormat.Html, html, Seen(html) is { Length: > 0 } seen ? seen : PlainText.Normalise(body.Text ?? ""));
-        if (body.Rtf is { Length: > 0 } rtf)
+        AttachmentInfo[] found = [.. given, .. files.Select(f => f.Info)]; bool pictures = found.Any(a => a.Picture && a.ContentId != null);
+        // Without a look at the page every file is listed and the page stays as it came, so nothing is lost with it.
+        Sight Look(string html) { try { return Sight.Of(html, pictures); } catch (Exception e) when (e is not OutOfMemoryException) { return new(Sight.Plain(html), new HashSet<string>(), false); } }
+        var plain = PlainText.Normalise(body.Text ?? "");
+        if (body.Html is { } html)
+        {
+            var sight = Look(html);
+            if (!sight.Blank || !Sight.Words(plain)) return (BodyFormat.Html, html, sight.Text.Length > 0 ? sight.Text : plain, Placed(found, sight.Pictures));
+        }
+        else if (body.Rtf is { Length: > 0 } rtf)
         {
             RtfBody read;
             try { read = Rtf.Read(rtf); }
             catch (Exception e) when (e is not OutOfMemoryException) { read = new(BodyFormat.RichText, "", "", "The formatted text in this message is damaged and could not be read."); }
             if (read.Problem != null) problems.Add(read.Problem);
-            if (read.Html.Length > 0) return (read.Native, read.Html, read.Text);
-            if (read.Text.Length > 0) return (read.Native, PlainText.ToHtml(read.Text), read.Text);
+            if (read.Html.Length > 0) return (read.Native, read.Html, read.Text, Placed(found, pictures ? Look(read.Html).Pictures : new HashSet<string>()));
+            if (read.Text.Length > 0) return (read.Native, PlainText.ToHtml(read.Text), read.Text, Placed(found, new HashSet<string>()));
         }
-        var text = PlainText.Normalise(body.Text ?? "");
-        return (BodyFormat.PlainText, text.Length > 0 ? PlainText.ToHtml(text) : "", text);
+        return (BodyFormat.PlainText, plain.Length > 0 ? PlainText.ToHtml(plain) : "", plain, Placed(found, new HashSet<string>()));
     }
 
-    /// <summary>The words alone, for the search and for replies in plain text. Whatever goes wrong there, the email itself is complete and is shown.</summary>
-    static string Seen(string html) { try { return PlainText.FromHtml(html); } catch (Exception e) when (e is not OutOfMemoryException) { return ""; } }
-
-    /// <summary>An image the body shows by content id is inline. Everything else is a file the user must be able to see.</summary>
-    static IReadOnlyList<AttachmentInfo> Classify(IEnumerable<AttachmentInfo> found, string html)
+    /// <summary>A picture the page shows stands in the text. Everything else is a file the user must be able to see, and so is a second picture under an id that is already taken.</summary>
+    static IReadOnlyList<AttachmentInfo> Placed(IEnumerable<AttachmentInfo> found, IReadOnlySet<string> shown)
     {
-        var shown = ContentIds().Matches(html).Select(m => Urls.ContentId("cid:" + WebUtility.HtmlDecode(m.Groups[1].Value))).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return found.Select(a => a with { ContentId = a.ContentId?.Trim('<', '>', ' '), Inline = a.Kind == AttachmentKind.File && a.ContentId != null && shown.Contains(a.ContentId.Trim('<', '>', ' ')) }).ToArray();
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return [.. found.Select(a => a with { ContentId = a.ContentId?.Trim('<', '>', ' ') }).Select(a => a with { Inline = a.Picture && a.ContentId is { Length: > 0 } id && taken.Add(id) && shown.Contains(id) })];
     }
 
     static string? Headers(byte[] mime)
@@ -149,7 +155,8 @@ sealed partial class MimeDecoder : IDisposable
     {
         try { return read(); }
         // One unreadable part must not hide the rest of the message.
-        catch (Exception e) when (e is not OutOfMemoryException) { problems.Add("Part of this message is damaged and could not be read."); return otherwise; }
+        catch (Exception e) when (e is not (OutOfMemoryException or Patience.Over)) { problems.Add("Part of this message is damaged and could not be read."); return otherwise; }
+        catch (Patience.Over) { return otherwise; }
     }
 
     Body Part(MimeEntity entity, string id, bool alternative)
@@ -180,7 +187,7 @@ sealed partial class MimeDecoder : IDisposable
         bool alternative = multipart.ContentType.IsMimeType("multipart", "alternative"), related = multipart.ContentType.IsMimeType("multipart", "related");
         if (multipart.ContentType.IsMimeType("multipart", "encrypted")) problems.Add("This message is encrypted or sealed, and Correspo can't open that yet. The protected content is attached.");
         var body = new Body();
-        var located = new List<(string Location, string ContentId)>();
+        var located = new List<(string Location, string ContentId)>(); var forms = new List<(Body Body, string Id, MimePart? Part)>(); string first = "";
         for (int i = 0; i < multipart.Count; i++)
         {
             var child = multipart[i];
@@ -193,18 +200,58 @@ sealed partial class MimeDecoder : IDisposable
                 located.Add((location.OriginalString, given));
             }
             if (part.Empty) continue;
-            if (alternative)
-                // Senders order alternatives from plainest to richest, so the last readable one of each kind is the best.
-                body = new(part.Html ?? body.Html, body.Text ?? part.Text, part.Rtf ?? body.Rtf);
-            else if (body.Empty) body = part;
-            // winmail.dat repeats the plain text beside it in full formatting.
-            else if (!body.Rich && part.Rtf != null) body = part with { Text = part.Text ?? body.Text };
-            else if (body.Rtf != null && body.Html == null) AddText(part, childId);
-            else body = !body.Rich && !part.Rich ? new(Text: body.Text + "\n\n" + part.Text) : new(AsHtml(body) + AsHtml(part), body.Text);
+            if (alternative) forms.Add((part, childId, child as MimePart));
+            else if (body.Empty) (body, first) = (part, childId);
+            else body = Joined(body, part, first, childId);
         }
+        if (alternative) body = Chosen(forms);
         foreach (var (location, contentId) in located)
-            if (body.Html is { } html) body = body with { Html = html.Replace("\"" + location + "\"", "\"cid:" + contentId + "\"", StringComparison.Ordinal).Replace("'" + location + "'", "'cid:" + contentId + "'", StringComparison.Ordinal) };
+            if (body.Html is { } html && !Patience.Spent) body = body with { Html = html.Replace("\"" + location + "\"", "\"cid:" + contentId + "\"", StringComparison.Ordinal).Replace("'" + location + "'", "'cid:" + contentId + "'", StringComparison.Ordinal) };
         return body;
+    }
+
+    /// <summary>
+    /// The form of the text that is shown. Senders order them from plainest to richest, so the last readable one of each kind is the best, and one with a name of its own comes after all the others.
+    /// Each kind stands for the same words. A second one of a kind may hold others, and then it is offered as a file.
+    /// </summary>
+    Body Chosen(List<(Body Body, string Id, MimePart? Part)> forms)
+    {
+        static bool Named(MimePart? part) => part != null && (part.IsAttachment || FileName(part) != null);
+        var ordered = forms.Where(f => !Named(f.Part)).Reverse().Concat(forms.Where(f => Named(f.Part)).Reverse()).ToList();
+        int html = ordered.FindIndex(f => f.Body.Html != null), rtf = ordered.FindIndex(f => f.Body.Rtf != null), text = ordered.FindLastIndex(f => f.Body.Text != null && !Named(f.Part)); if (text < 0) text = ordered.FindIndex(f => f.Body.Text != null);
+        var body = new Body(html < 0 ? null : ordered[html].Body.Html, text < 0 ? null : ordered[text].Body.Text, rtf < 0 ? null : ordered[rtf].Body.Rtf); string? said = null;
+        foreach (var (other, id, part) in forms)
+        {
+            int at = ordered.FindIndex(f => f.Id == id); if (at == html || at == rtf || at == text || other.Html == null && other.Text == null) continue;
+            if (!(part?.IsAttachment ?? false) && Known(other)) continue;
+            if (Named(part)) AddFile(part!, id); else AddText(other, id);
+        }
+        return body;
+
+        bool Known(Body other)
+        {
+            try { said ??= Said(body) + "\n" + body.Text; return Sight.Says(said, Said(other)); } catch (Patience.Over) { return false; }
+        }
+    }
+    static string Said(Body body) => body.Html is { } html ? PlainText.FromHtml(html) : body.Text ?? "";
+
+    /// <summary>Two parts of an email that stand one after the other.</summary>
+    Body Joined(Body body, Body part, string bodyId, string partId)
+    {
+        if (!part.Rich && !Sight.Words(part.Text ?? "")) return body;
+        if (!body.Rich && !Sight.Words(body.Text ?? "")) return part;
+        // Beside a page, formatted text is turned into one as well.
+        if (body.Html != null && part is { Html: null, Rtf: { } rtf } && Safely(() => Rtf.Read(rtf), null!) is { Html.Length: > 0 } read) part = part with { Html = read.Html, Text = read.Text, Rtf = null };
+        if (!body.Rich && part.Rtf != null && part.Html == null)
+        {
+            if (part.Envelope) return part with { Text = part.Text ?? body.Text };
+            AddText(body, bodyId); return part;
+        }
+        if (body.Rtf != null && body.Html == null) { AddText(part, partId); return body; }
+        // What winmail.dat holds and the copy beside it are one text, whatever form each of them has.
+        if (body.Envelope != part.Envelope && Safely(() => Sight.Same(Said(body), Said(part)), false)) return body.Rich || !part.Rich ? body with { Text = body.Text ?? part.Text } : part with { Text = part.Text ?? body.Text };
+        var text = body.Text == null || part.Text == null ? body.Text ?? part.Text : body.Text + "\n\n" + part.Text;
+        return body.Rich || part.Rich ? new(AsHtml(body) + AsHtml(part), text) : new(Text: text);
     }
 
     static string AsHtml(Body body) => body.Html ?? PlainText.ToHtml(body.Text ?? "");
@@ -222,8 +269,9 @@ sealed partial class MimeDecoder : IDisposable
         var type = part.ContentType;
         if (type.IsMimeType("text", "calendar"))
         {
-            calendar ??= Charsets.Decode(Bytes(part), type.Charset, false);
-            if (!alternative && (part.IsAttachment || FileName(part) != null)) AddFile(part, id);
+            var said = Charsets.Decode(Bytes(part), type.Charset, false); bool another = calendar != null && calendar.Trim().ReplaceLineEndings() != said.Trim().ReplaceLineEndings();
+            calendar ??= said;
+            if (another || !Invites().IsMatch(said) || !alternative && (part.IsAttachment || FileName(part) != null)) AddFile(part, id);
             return new();
         }
         bool shown = type.MediaSubtype.ToLowerInvariant() is "plain" or "html" or "enriched" or "richtext" or "rtf";
@@ -256,13 +304,12 @@ sealed partial class MimeDecoder : IDisposable
 
     static string? FileName(MimePart part) => string.IsNullOrWhiteSpace(part.FileName) ? null : part.FileName;
 
-    /// <summary>Keeps the last path segment only, and removes direction overrides that can disguise an extension.</summary>
+    /// <summary>Keeps the last path segment only. What else a name may hold is the same for every file.</summary>
     internal static string Name(string? name, string contentType, int number)
     {
-        name = new string((name ?? "").Where(c => !char.IsControl(c) && c is not (>= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069')).ToArray());
+        name = FileNames.Readable(name);
         name = name[(name.LastIndexOfAny(['/', '\\']) + 1)..].Trim(' ', '.');
-        if (name.Length > 200) name = Path.GetFileNameWithoutExtension(name)[..150] + (Path.GetExtension(name) is { Length: < 20 } extension ? extension : "");
-        return name.Length > 0 ? name : $"attachment {number}{(MimeTypes.TryGetExtension(contentType, out var known) ? known : ".bin")}";
+        return name.Length > 0 ? FileNames.Cut(name, FileNames.Longest) : $"attachment {number}{(MimeTypes.TryGetExtension(contentType, out var known) ? known : ".bin")}";
     }
 
     void AddFile(MimePart part, string id)
@@ -358,7 +405,7 @@ sealed partial class MimeDecoder : IDisposable
         }, null);
         if (string.IsNullOrWhiteSpace(html)) html = null;
         if (html == null && rtf is { Length: > 0 }) AddPictures(rtf, id + "-");
-        return new(html, text, html == null && rtf is { Length: > 0 } ? rtf : null);
+        return new(html, text, html == null && rtf is { Length: > 0 } ? rtf : null, Envelope: true);
     }
 
     void AddTnef(TnefAttachment attachment, string id)

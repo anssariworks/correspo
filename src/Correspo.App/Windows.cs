@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Windows.Automation;
 using Correspo.Surface;
 
 namespace Correspo.Shell;
@@ -20,10 +21,10 @@ public sealed class MessageWindow : FrameWindow
         Shown = row.Key; desk.Windows.Add(this);
         caption = Caption(Heading(row));
         reader = new ReaderView(desk, this) { Searched = () => words };
-        void Add(string hint, string caption, UIElement icon, MailCommand c) { var b = Tool(hint, icon, () => { if (reader.Row != null) _ = Commands.RunAsync(this, c, [reader.Row]); }, caption); b.MinHeight = Metric.Command; if (c == MailCommand.Delete) b.Red(); strip.Children.Add(b); }
+        void Add(string hint, string caption, UIElement icon, MailCommand c) { var b = Tool(hint, icon, () => { if (reader.Row != null) _ = RunAsync(c, reader.Row); }, caption); b.MinHeight = Metric.Command; if (c == MailCommand.Delete) b.Red(); strip.Children.Add(b); }
         Add("Delete  Delete", "Delete", Symbol("\uE74D"), MailCommand.Delete); Add("Archive", "Archive", Symbol("\uE7B8", "ArchiveGreen"), MailCommand.Archive); Add("Move  Ctrl+Shift+V", "Move", Symbol("\uE8DE"), MailCommand.Move);
         Add("Flag  Insert", "Flag", FlagOf(FlagShape.Drawn, 16), MailCommand.ToggleFlag); Add("Print  Ctrl+P", "Print", Symbol("\uE749"), MailCommand.Print);
-        Root.DockIn(strip, Dock.Top);
+        Root.DockIn(strip, Dock.Top); Root.DockIn(told, Dock.Top);
         Root.DockIn(new Border { Child = reader }.Tint("Paper"));
         Restyle();
         reader.OpenAnswer += r => Open(desk, r);
@@ -31,11 +32,11 @@ public sealed class MessageWindow : FrameWindow
         // Drawing it again, for example with its pictures, doesn't undo the user's "Mark as unread".
         bool read = false;
         reader.Displayed += r => { if (!read && r.Header.Unread && Pref.MarkRead != MarkRead.Never) _ = desk.SetUnreadAsync([r], false, true); read = true; };
-        reader.SurfaceKey += (_, e) => { if (Press(e.Key, e.Modifiers)) e.Handled = true; };
-        PreviewKeyDown += (_, e) => { if (Keyboard.FocusedElement is TextBox) return; if (Press(e.Key == Key.System ? e.SystemKey : e.Key, With(e))) e.Handled = true; };
-        desk.Work.Mailbox.Changed += OnChanged;
+        reader.SurfaceKey += (_, e) => { if (Press(e.Key, e.Modifiers, e.Repeat)) e.Handled = true; };
+        PreviewKeyDown += (_, e) => { if (Keyboard.FocusedElement is TextBox) return; if (Press(e.Key == Key.System ? e.SystemKey : e.Key, With(e), e.IsRepeat)) e.Handled = true; };
+        desk.Noticed += OnNotice; desk.Work.Mailbox.Changed += OnChanged;
         Loaded += (_, _) => _ = reader.ShowAsync(row);
-        Closed += (_, _) => { desk.Windows.Remove(this); desk.Work.Mailbox.Changed -= OnChanged; reader.Dispose(); };
+        Closed += (_, _) => { desk.Windows.Remove(this); desk.Noticed -= OnNotice; desk.Work.Mailbox.Changed -= OnChanged; reader.Dispose(); };
     }
     static string Heading(MessageRow row) => SubjectText.Display(row.Header.Subject) is { Length: > 0 } s ? s : "(No subject)";
     void OnChanged(MailboxChange change)
@@ -56,13 +57,17 @@ public sealed class MessageWindow : FrameWindow
         foreach (FrameworkElement b in strip.Children) b.MinHeight = Metric.Command;
         reader.Restyle();
     }
-    internal bool Press(Key key, ModifierKeys mods)
+    readonly ToldBar told = new(); int acting;
+    /// <summary>What went wrong with a command from this window is said here. The main window may be behind it or on another screen.</summary>
+    void OnNotice(Notice n) { if (acting > 0) told.Say(n.Problem || n.Run == null ? n : null); }
+    async Task RunAsync(MailCommand command, MessageRow row) { acting++; try { await Commands.RunAsync(this, command, [row]); } finally { acting--; } }
+    internal bool Press(Key key, ModifierKeys mods, bool again = false)
     {
         if (reader.Row is not { } row) return false;
         if (key == Key.Escape && mods == 0 || key == Key.W && mods == ModifierKeys.Control) { Dispatcher.InvokeAsync(Close); return true; }
         if (key == Key.F && mods == ModifierKeys.Control || key == Key.F4 && mods == 0) { Dispatcher.InvokeAsync(reader.OpenFind); return true; }
         if (Shortcuts.For(key, mods, true) is not { } command) return false;
-        Dispatcher.InvokeAsync(() => _ = Commands.RunAsync(this, command, [row]));
+        if (!again) Dispatcher.InvokeAsync(() => _ = RunAsync(command, row));
         return true;
     }
     /// <summary>Closes when a command from this window really took the message out of its folder. A cancelled question or a refusal leaves it open.</summary>
@@ -106,6 +111,17 @@ public static class Shortcuts
     }
 }
 
+/// <summary>Something a window has to say, over what it shows. The main window says such things in its lowest line, where nobody looks who works in another window.</summary>
+sealed class ToldBar : StackPanel
+{
+    public void Say(Notice? n)
+    {
+        Children.Clear(); if (n == null) return;
+        List<(string, Action)> ways = []; if (n is { Run: { } run, Label: { } label }) ways.Add((label, () => { Children.Clear(); run(); })); ways.Add(("Close", Children.Clear));
+        var bar = ReaderView.Bar(n.Problem ? "\uE7BA" : "\uE946", n.Text, n.Problem, [.. ways]).Id("Told"); bar.Margin = new(Metric.ReaderSide, Space.X2, Metric.ReaderSide, Space.X2); AutomationProperties.SetLiveSetting(bar, AutomationLiveSetting.Assertive); Children.Add(bar);
+    }
+}
+
 /// <summary>A draft in its own window. Closing it keeps the draft.</summary>
 public sealed class DraftWindow : FrameWindow
 {
@@ -121,6 +137,8 @@ public sealed class DraftWindow : FrameWindow
         compose.TitleChanged += t => { caption.Text = t; Title = t; };
         compose.Finished += () => { closing = true; Close(); };
         compose.CloseRequested += Close;
+        // What goes wrong while somebody writes here is said here, and stays until it is read.
+        var told = new ToldBar(); Root.DockIn(told, Dock.Top); void OnNotice(Notice n) { if (n.Problem && (IsActive || compose.Speaking)) told.Say(n); } desk.Noticed += OnNotice; Closed += (_, _) => desk.Noticed -= OnNotice;
         Root.DockIn(new Border { Child = compose }.Tint("Paper"));
         PreviewKeyDown += (_, e) => { if (compose.Press(e.Key == Key.System ? e.SystemKey : e.Key, With(e)) || Leaves(e.Key, With(e))) e.Handled = true; };
         compose.SurfaceKey += (_, e) => { if (Leaves(e.Key, e.Modifiers)) e.Handled = true; }; bool Leaves(Key key, ModifierKeys held) { if (key != Key.W || held != ModifierKeys.Control) return false; Dispatcher.InvokeAsync(Close); return true; }
@@ -160,7 +178,7 @@ public sealed class PrintWindow : FrameWindow
         var print = Tool("Print", "\uE749", () => _ = desk.Guard(view.PrintAsync, "Could not print."), "Print");
         var pdf = Tool("Save as PDF", "\uEA90", async () =>
         {
-            if (FilePick.Save(this, "Save as PDF", Files.Titled(row.Header.Subject, ".pdf"), "PDF (*.pdf)|*.pdf", Naming.Of(row.Header, desk.Pref)) is { } path) await desk.Guard(async () => desk.Say(await view.SavePdfAsync(path) ? "Saved " + Path.GetFileName(path) : "The PDF could not be saved."), "Could not save the PDF.");
+            if (FilePick.Save(this, "Save as PDF", Files.Titled(row.Header.Subject, ".pdf"), "PDF (*.pdf)|*.pdf", Naming.Of(row.Header, desk.Pref)) is { } path) await desk.Guard(async () => { if (await view.SavePdfAsync(path)) FileManager.Offer(desk, this, "Saved " + Path.GetFileName(path), path); else desk.Say("The PDF could not be saved.", problem: true); }, "Could not save the PDF.");
         }, "Save as PDF");
         var strip = Line(print, pdf); strip.Margin = new(Space.X3, Space.X1, Space.X3, Space.X2);
         Root.DockIn(strip, Dock.Top); Root.DockIn(view);

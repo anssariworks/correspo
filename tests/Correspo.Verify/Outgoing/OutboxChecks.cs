@@ -505,7 +505,10 @@ public sealed class OutboxChecks : IChecks
             bool held = i % 2 == 1; var hold = TimeSpan.FromSeconds(30); await world.Outbox.QueueAsync(draft.Id, held ? hold : TimeSpan.Zero, default);
             if (!held && i % 8 > 0) await Task.Delay(TimeSpan.FromMilliseconds(i % 8 * 2));
             var due = held && i % 4 == 3 ? Task.Run(() => world.Clock.Advance(hold)) : Task.CompletedTask;
-            var cancel = world.Outbox.CancelAsync(draft.Id, default); if (held && i % 4 == 1) world.Clock.Advance(hold); await due;
+            var cancel = world.Outbox.CancelAsync(draft.Id, default);
+            // On a busy PC the message was always faster. So the cancelling gets a growing lead, up to one that is enough everywhere.
+            if (held && i % 4 == 1) { if (i % 32 == 29) await Task.WhenAny(cancel, Task.Delay(2000)); else await Task.Delay(i % 32 / 4 * 2); world.Clock.Advance(hold); }
+            await due;
             if (await cancel)
             {
                 cancelled++;
@@ -519,7 +522,7 @@ public sealed class OutboxChecks : IChecks
                 if (world.Provider.Delivered.Length != earlier + 1 || await world.Stored(draft.Id) != null) wrong++;
             }
         }
-        suite.Check(wrong == 0 && cancelled > 0 && sent > 0, "Cancel racing submission: either cancelled and never sent, or sent exactly once", $"{cancelled} cancelled, {sent} sent, {wrong} wrong");
+        suite.Check(wrong == 0 && cancelled > 0 && sent > 0, "Cancel racing submission: either cancelled and never sent, or sent exactly once", $"{cancelled} cancelled, {sent} sent, {wrong} wrong"); suite.Metric("cancelled and sent in the race", $"{cancelled} and {sent}");
 
         // Queueing against cancelling
         int apart = 0;

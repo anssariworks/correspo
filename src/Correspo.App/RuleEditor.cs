@@ -95,6 +95,8 @@ sealed class RuleEditor : FormDialog
     public MailRule? Saved { get; private set; }
     internal string SummaryText => summary.Text;
     protected override bool Changed => Build() != start;
+    /// <summary>Whether the mailbox was asked to store it. Even when it then refused, a part may have been taken.</summary>
+    public bool Tried { get; private set; }
     internal ClauseList When => when;
     internal ClauseList Then => then;
     internal ClauseList Except => except;
@@ -329,8 +331,10 @@ sealed class RuleEditor : FormDialog
         if (Desk.Obstacle(Capability.Rules, account.Id) is { } why) return why;
         if (Desk.Work.Provider is not IMailRules service) return "This mailbox doesn't support rules.";
         if (!Agree(this, rule, account.Address, "Save rule")) return "";
-        Saved = await service.SaveRuleAsync(account.Id, rule, Desk.Work.Life);
-        return null;
+        // A part nobody touched here may still read a little different once it went through the form.
+        if (original is { } was) rule = rule with { When = rule.When == start.When ? was.When : rule.When, Except = rule.Except == start.Except ? was.Except : rule.Except, Then = rule.Then == start.Then ? was.Then : rule.Then };
+        Tried = true;
+        return await ClashDialog.StoreAsync(this, Phrases.Quote(rule.Name) + " was", rule, original, async (r, opened) => Saved = await service.SaveRuleAsync(account.Id, r, Desk.Work.Life, opened)) ? null : "";
     }
     /// <summary>Asks before a rule touches every message, deletes for good or sends mail out of the organisation by itself.</summary>
     internal static bool Agree(FrameWindow owner, MailRule rule, MailAddress account, string accept)

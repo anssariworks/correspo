@@ -77,5 +77,13 @@ internal static class Schema
         DELETE FROM words WHERE rowid IN (SELECT id FROM body WHERE octet_length(text) > 1000000);
         DELETE FROM body WHERE octet_length(text) > 1000000;
         """,
+        """
+        -- Since 1.3 the words an email says itself are kept apart from those it only quotes, so that a search can put it first when it says them itself.
+        -- own holds them for emails that quote others. quoted is 1 for those, 0 where all of the text is the email's own, and -1 until somebody has looked.
+        -- Mail from before this step is looked at in the background, from the text that is here. Until then it counts as saying everything itself.
+        ALTER TABLE message ADD COLUMN quoted INTEGER NOT NULL DEFAULT -1;
+        CREATE INDEX message_undivided ON message(date) WHERE quoted < 0 AND indexed = 1;
+        CREATE VIRTUAL TABLE own USING fts5(body, content='', contentless_delete=1, prefix='1 2 3', tokenize='unicode61 remove_diacritics 0');
+        """,
     ];
 }

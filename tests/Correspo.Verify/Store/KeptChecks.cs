@@ -174,7 +174,7 @@ public sealed class KeptChecks : IChecks
     {
         await using var w = new StoreWorld(suite, "kept-upgrade"); var fine = w.Mail("Fine", Nora, body: "marble"); var broken = w.Mail("Broken", Nora, body: "granite"); await Open(suite, w); await Close(w);
         // As 0.7 left it: no kept mail, and one long chain that was stored as the letters of its pictures.
-        Alter(w, "DROP TABLE kept; DROP TABLE picture; DROP TABLE shown; PRAGMA user_version=3; UPDATE body SET text = replace(hex(zeroblob(3000000)), '0', 'QUJD') WHERE id = (SELECT id FROM message WHERE subject_text IS NOT NULL ORDER BY id DESC LIMIT 1)".Replace("subject_text IS NOT NULL", "1", StringComparison.Ordinal));
+        Alter(w, StoreWorld.Undivided + "DROP TABLE kept; DROP TABLE picture; DROP TABLE shown; PRAGMA user_version=3; UPDATE body SET text = replace(hex(zeroblob(3000000)), '0', 'QUJD') WHERE id = (SELECT id FROM message WHERE subject_text IS NOT NULL ORDER BY id DESC LIMIT 1)".Replace("subject_text IS NOT NULL", "1", StringComparison.Ordinal));
         long before = new FileInfo(Path.Combine(w.Directory, "index.db")).Length; await Open(suite, w);
         suite.Check(w.Provider.Fetched.Count + w.Provider.TextsAsked.Count > 0 && w.Provider.TextsAsked.All(k => k == broken.Key), "only the chain that was stored as raw letters is read again", string.Join(", ", w.Provider.TextsAsked));
         suite.Equal($"{fine.Key.Id} {broken.Key.Id}", await w.Find("marble") + " " + await w.Find("granite"), "both are found by their words");

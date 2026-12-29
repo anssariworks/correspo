@@ -40,7 +40,7 @@ sealed class AccountStripChecks : IChecks
         suite.Check(mine.Contains("Mum's birthday on Saturday") && mine.Contains("Flat 7: the lift") && !mine.Any(s => s.Contains("Cove")), "the subjects are those of the account", string.Join(", ", mine));
         suite.Equal("Search Personal", World.All<TextBlock>(main).First(t => t.IsVisible && t.Text.StartsWith("Search ") && t.Text != "Search subjects" && t.Text != "Search").Text, "the search says that it looks in this account");
         await World.ShotAsync(main, Path.Combine(suite.Evidence, "accounts-personal-light.png"));
-        main.Query.Focus(); main.Query.Text = "Cove"; await World.SettleAsync(900); suite.Equal(0, main.Rows.Count, "a search in one account finds nothing from another");
+        main.Query.Focus(); main.Query.Text = "Cove"; await World.SettleAsync(900); suite.Equal(0, main.Rows.Count, "a search in one account finds nothing from another"); suite.Check(main.ListSummary.StartsWith("No matches in Personal", StringComparison.Ordinal), "and says which account it searched", main.ListSummary);
         main.Query.Text = ""; await World.SettleAsync(700);
         suite.Check(main.Viewed == Personal && Held().SetEquals([Personal]), "after the search the account is still the one shown");
 

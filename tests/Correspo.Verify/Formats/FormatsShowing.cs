@@ -25,7 +25,7 @@ public sealed class FormatsShowingChecks : IChecks
         ("handler after a slash", "ok<img/src=cid:a/onerror=pwn()><svg/onload=pwn()>"),
         ("javascript link", "ok<a href='javascript:pwn()'>x</a>"),
         ("javascript link with entities and control characters", "ok<a href='&#106;ava&#9;scr&#10;ipt&colon;pwn()'>x</a><a href=' \u0001javascript:pwn()'>y</a>"),
-        ("vbscript and file links", "ok<a href='vbscript:pwn()'>x</a><a href='file://host/pwn'>y</a><a href='ms-word:ofe|u|https://x.example/pwn'>z</a>"),
+        ("vbscript link", "ok<a href='vbscript:pwn()'>x</a><a href='VBScript&colon;pwn()'>y</a>"),
         ("data HTML link", "ok<a href='data:text/html,pwn'>x</a><a href='data:text/html;base64,cHduKCk='>y</a>"),
         ("data SVG image", "ok<img src='data:image/svg+xml;base64,cHdu'><img src=\"data:image/svg+xml,<svg onload=pwn()>\">"),
         ("iframe and srcdoc", "ok<iframe src='https://x.example/pwn' srcdoc='<b>pwn</b>'>pwn</iframe>"),
@@ -78,6 +78,9 @@ public sealed class FormatsShowingChecks : IChecks
             var bad = Danger(once) ?? Danger(body) ?? (once != Samples.Formats.Sanitise(once) ? "changes when cleaned again" : null) ?? (once.StartsWith("ok") ? null : "lost the text before it");
             s.Check(bad == null, "blocked: " + name, bad + " in " + once);
         }
+        // A click in the reader never leads to a file or another program. What is written or quoted keeps such an address, which was lost until 1.2.
+        const string offices = "ok<a href='file://host/pwn'>y</a><a href='ms-word:ofe|u|https://x.example/pwn'>z</a>"; string opened = Samples.Formats.Render(Samples.Html(offices), new()).Html;
+        s.Check(Danger(opened[(opened.IndexOf("<body>", StringComparison.Ordinal) + 6)..]) == null && !opened.Contains("pwn") && Samples.Formats.Sanitise(offices).Contains("file://host/pwn"), "blocked in the reader: links to files and programs", opened);
         var tame = Corpus.Where(c => Danger(c.Html) == null).Select(c => c.Name).ToArray();
         // These hide inside comments, attributes or templates until something rewrites them, so they look harmless unprocessed.
         s.Check(tame.Length <= 4, "the detector recognises the attacks before cleaning", string.Join("; ", tame));
@@ -272,7 +275,8 @@ public sealed class FormatsShowingChecks : IChecks
         s.Check(again?.GetAttribute("style")?.Contains("#E1E1E1") == true && again.QuerySelectorAll("b").Length == 5, "marker, border and labels survive sanitising", again?.OuterHtml);
         s.Check(Samples.Formats.PlainText(quote).StartsWith("From: Lina Haddad <lina@studio.example>\nSent: "), "quote reads properly as text", Samples.Formats.PlainText(quote));
         var second = Samples.Formats.Quote(header, Samples.Html("<p>Reply</p>" + quote));
-        s.Equal(2, Samples.Dom(second).QuerySelectorAll("div.correspo-quote").Length, "earlier history stays inside newer history");
+        // The mark on the earlier one came from somebody else's email, so it means nothing here. Its line and its header stay, and by those it is known.
+        s.Check(Samples.Dom(second).QuerySelectorAll("div.correspo-quote").Length == 1 && Regex.Count(Samples.Dom(second).Body!.TextContent, "From: Lina Haddad") == 2 && Regex.Count(second, "border-top:\\s*(?:solid #E1E1E1 1.0pt|1pt solid #E1E1E1)") == 2, "earlier history stays inside newer history", second);
         var delegated = Samples.Formats.Quote(header with { Sender = new("Desk", "desk@studio.example"), Sent = default, Received = default }, content);
         s.Check(delegated.Contains("Desk &lt;desk@studio.example&gt; on behalf of Lina Haddad") && !delegated.Contains("Sent:"), "a delegate is named and a missing date is left out", delegated);
     }

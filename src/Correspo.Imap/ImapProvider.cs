@@ -51,7 +51,7 @@ public sealed class ImapProvider : IMailProvider, IDraftFolder
         where = new(clock);
         reader = new(reading, folders, mapping, where, gmail);
         changes = gmail ? new GmailChanges(reading, folders, mapping, notes, reader, labels, where) : new Changes(reading, folders, mapping, notes, reader);
-        sending = new(account, settings, signIn, journal, new(directory, account, gmail, syncing, folders, reader, clock, Announce), Locked);
+        sending = new(account, settings, signIn, journal, new(directory, account, gmail, settings.FilesSent, syncing, folders, reader, clock, Announce), Locked);
         replies = new(account, gmail, reading, folders, reader, where, notes, sending, clock);
         drafts = new(gmail, reading, folders, reader, mapping, clock);
         watcher = new(listening, folders, clock, Announce, Alive);
@@ -219,10 +219,11 @@ public sealed class ImapProvider : IMailProvider, IDraftFolder
         if (state == SubmissionState.Accepted) Errand(sending.ResumeAsync);
         return state;
     });
+    public Task DecideAsync(string account, string token, bool went, CancellationToken cancel) => AskAsync(account, async () => { await sending.DecideAsync(token, went, cancel).ConfigureAwait(false); return true; });
     /// <summary>Nothing is ever scheduled with the service, so a message that was handed over is out.</summary>
     public Task<bool> CancelDeferredAsync(string account, string token, CancellationToken cancel) => AskAsync(account, () => Task.FromResult(false));
 
-    public Task<(OnlineDraft? Draft, bool Kept)> DraftAsync(string account, string? id, string mark, CancellationToken cancel) => AskAsync(account, () => drafts.FindAsync(id, mark, cancel));
+    public Task<(OnlineDraft? Draft, DraftFate Fate)> DraftAsync(string account, string? id, string mark, CancellationToken cancel) => AskAsync(account, () => drafts.FindAsync(id, mark, cancel));
     public bool Replaces => false;
     public Task<OnlineDraft> PutDraftAsync(Submission draft, string? over, CancellationToken cancel) => AskAsync(draft.Account, () => drafts.PutAsync(draft, cancel));
 

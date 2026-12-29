@@ -97,7 +97,7 @@ public sealed class MeetingAvailability : StackPanel
             if (Suggestion == null) note.Text += " There is no shared free time in the next two weeks.";
         }
         next.Show(Suggestion != null);
-        if (Suggestion is { } s) { var text = (blind.Count > 0 ? "Next free time: " : "Next time everyone is free: ") + CalendarTime.Range(s.Start, s.End, false, book.Today); ((TextBlock)next.Content).Text = text; next.Named(text + ". Use this time"); }
+        if (Suggestion is { } s) { var text = (blind.Count > 0 ? "Next free time: " : "Next time everyone is free: ") + CalendarTime.Range(s.Start, s.End, false, book.Today, CalendarTime.Clock24); ((TextBlock)next.Content).Text = text; next.Named(text + ". Use this time"); }
     }
     // ---- The chosen time ---------------------------------------------------------------------------------------------
 
@@ -189,7 +189,7 @@ public sealed class MeetingAvailability : StackPanel
             if (status is ResponseStatus.Accepted or ResponseStatus.Tentative or ResponseStatus.Declined) { var s = MeetingBar.Mark(status, Type.Caption); s.Margin = new(Space.X1, 0, 0, 0); s.ToolTip = CalendarBook.Done(status); line.DockIn(s, Dock.Right); }
             var name = LabelText("", "Ink", Type.Secondary); name.Bidi(i == 0 && book.Work.AccountOf(asked.Account) != null ? "You" : p.Display); name.ToolTip = p.ToString(); line.DockIn(name);
             var track = Lined(new Track(slots, slide, false) { Cursor = Cursors.Hand });
-            string said = slots == null ? "no information" : string.Join(", ", slots.Where(s => s.Start < day.AddDays(1) && s.End > day && s.Status != BusyStatus.Free).Select(s => $"{EventBlock.ShowAs(s.Status).ToLowerInvariant()} {CalendarTime.Clock(s.Start)}–{CalendarTime.Clock(s.End)}")) is { Length: > 0 } t ? t : "free all day";
+            string said = slots == null ? "no information" : string.Join(", ", slots.Where(s => s.Start < day.AddDays(1) && s.End > day && s.Status != BusyStatus.Free).Select(s => $"{EventBlock.ShowAs(s.Status).ToLowerInvariant()} {CalendarTime.Clock24(s.Start)}–{CalendarTime.Clock24(s.End)}")) is { Length: > 0 } t ? t : "free all day";
             track.Named($"{name.Text}: {said}"); track.ToolTip = $"{name.Text}: {said}";
             track.MouseLeftButtonUp += (_, e) => { var at = When(e.GetPosition(track).X); at = at.Date + half * Math.Floor(at.TimeOfDay / half); Picked?.Invoke(at, at + (b - a)); };
             rows.Children.Add(line.At(i + 1)); rows.Children.Add(track.At(i + 1, 1));
@@ -233,7 +233,7 @@ public sealed class MeetingAvailability : StackPanel
             double from = of.X(of.a), to = of.X(of.b), width = ActualWidth; if (width <= 0) return; glide &= of.Motion && start.IsVisible;
             whole.Move(Math.Clamp(from, 0, width), Math.Max(0, Math.Clamp(to, 0, width) - Math.Clamp(from, 0, width)), glide); start.Move(from - Handle.Reach, 1, glide); end.Move(to - Handle.Reach, 1, glide);
             start.Show(from >= -.5 && from <= width + .5); end.Show(to >= -.5 && to <= width + .5);
-            string keys = ". Left and right arrow keys change it by half an hour"; start.Named("Start of the meeting, " + CalendarTime.Clock(of.a) + keys); end.Named("End of the meeting, " + CalendarTime.Clock(of.b) + keys); whole.Named($"Time of the meeting, {CalendarTime.Range(of.a, of.b, false, of.book.Today)}. Left and right arrow keys move it by half an hour");
+            string keys = ". Left and right arrow keys change it by half an hour"; start.Named("Start of the meeting, " + CalendarTime.Clock24(of.a) + keys); end.Named("End of the meeting, " + CalendarTime.Clock24(of.b) + keys); whole.Named($"Time of the meeting, {CalendarTime.Range(of.a, of.b, false, of.book.Today, CalendarTime.Clock24)}. Left and right arrow keys move it by half an hour");
         }
     }
     /// <summary>A line at one end, wide enough to be caught with ease, or the band between both. It only ever moves and stretches as a drawing, so nothing around it is laid out again.</summary>
@@ -291,11 +291,11 @@ public sealed class MeetingAvailability : StackPanel
                 double X(DateTime t) => Math.Clamp((t - Left).TotalHours, -1, Hours + 1) * hour; var first = Left.Date.AddHours(Math.Ceiling(Left.TimeOfDay.TotalHours) - 1); int step = (int)Math.Max(1, Math.Ceiling(46 / hour));
                 if (names)
                 {
-                    var face = new Typeface(Type.Small, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal); double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip; bool plain = CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern.Contains('H');
+                    var face = new Typeface(Type.Small, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal); double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
                     for (var t = first; t < Left.AddHours(Hours + 1); t = t.AddHours(1))
                     {
                         if (t.Hour % step != 0) continue;
-                        var text = new FormattedText(t.Hour == 0 ? CalendarTime.Day(t.Date) : t.ToString(plain ? "HH:mm" : "h tt", CultureInfo.CurrentCulture), CultureInfo.CurrentCulture, FlowDirection.LeftToRight, face, 11, Res("Sub"), dpi); if (X(t) + text.Width <= w || t > Left.AddHours(Hours)) dc.DrawText(text, new((t - Left).TotalHours * hour, 2));
+                        var text = new FormattedText(t.Hour == 0 ? CalendarTime.Day(t.Date) : CalendarTime.Clock24(t), CultureInfo.CurrentCulture, FlowDirection.LeftToRight, face, 11, Res("Sub"), dpi); if (X(t) + text.Width <= w || t > Left.AddHours(Hours)) dc.DrawText(text, new((t - Left).TotalHours * hour, 2));
                     }
                     return;
                 }

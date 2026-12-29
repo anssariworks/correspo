@@ -47,7 +47,7 @@ internal class Changes(Line line, Folders folders, Mapping mapping, Notes notes,
     {
         MailChange.SetUnread c => WithAsync(shelf, validity, items, false, results, (folder, found, t) => FlagAsync(folder, found, !c.Unread, MessageFlags.Seen, t), cancel),
         MailChange.SetFlag c => WithAsync(shelf, validity, items, true, results, (folder, found, t) => FollowAsync(folder, found, items, c.Flag, t), cancel),
-        MailChange.SetCategories c => WithAsync(shelf, validity, items, false, results, (folder, found, t) => SortAsync(folder, found, c.Categories, t), cancel),
+        MailChange.SetCategories c => WithAsync(shelf, validity, items, false, results, (folder, found, t) => SortAsync(folder, found, c, t), cancel),
         MailChange.Move c => CarryAsync(shelf, validity, items, folders.Find(c.FolderId), true, results, cancel),
         MailChange.Copy c => CarryAsync(shelf, validity, items, folders.Find(c.FolderId), false, results, cancel),
         MailChange.Purge => PurgeAsync(shelf, validity, items, results, cancel),
@@ -94,10 +94,19 @@ internal class Changes(Line line, Folders folders, Mapping mapping, Notes notes,
         catch { notes.Write(before, keys.Values); throw; }
     }
 
-    static async Task SortAsync(ImapFolder folder, IReadOnlyList<IMessageSummary> found, IReadOnlyList<string> categories, CancellationToken cancel)
+    static async Task SortAsync(ImapFolder folder, IReadOnlyList<IMessageSummary> found, MailChange.SetCategories change, CancellationToken cancel)
     {
-        string[] wanted = [.. categories.Select(Mapping.Categories.Keyword).Distinct(StringComparer.OrdinalIgnoreCase)];
-        await KeywordsAsync(folder, found, wanted, cancel).ConfigureAwait(false);
+        foreach (var (wanted, some) in Sorted(change, found, Mapping.Marked))
+            await KeywordsAsync(folder, some, [.. wanted.Select(Mapping.Categories.Keyword).Distinct(StringComparer.OrdinalIgnoreCase)], cancel).ConfigureAwait(false);
+    }
+    /// <summary>What each message is to carry afterwards, starting from what it carries now. Those that end up with the same go together.</summary>
+    protected static IEnumerable<(IReadOnlyList<string> Wanted, IReadOnlyList<IMessageSummary> Found)> Sorted(MailChange.SetCategories change, IReadOnlyList<IMessageSummary> found, Func<IMessageSummary, IEnumerable<string>> now) =>
+        found.GroupBy(m => change.Onto([.. now(m)]), Alike.One).Select(g => (g.Key, (IReadOnlyList<IMessageSummary>)[.. g]));
+    sealed class Alike : IEqualityComparer<IReadOnlyList<string>>
+    {
+        public static readonly Alike One = new();
+        public bool Equals(IReadOnlyList<string>? a, IReadOnlyList<string>? b) => a!.SequenceEqual(b!);
+        public int GetHashCode(IReadOnlyList<string> all) => all.Count;
     }
     protected static async Task KeywordsAsync(ImapFolder folder, IReadOnlyList<IMessageSummary> found, string[] wanted, CancellationToken cancel)
     {

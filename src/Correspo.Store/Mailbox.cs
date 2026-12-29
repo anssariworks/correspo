@@ -141,7 +141,7 @@ public sealed partial class Mailbox : IMailbox
     async Task<T> AskAsync<T>(Func<IndexReader, Db, DraftSet, CancellationToken, T> question, CancellationToken cancel)
     {
         var database = Store;
-        var reader = new IndexReader(headers, new(clock.GetUtcNow(), clock.LocalTimeZone, CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek));
+        var reader = new IndexReader(headers, new(clock.GetUtcNow(), clock.LocalTimeZone, CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek, DateWords.MonthFirst(CultureInfo.CurrentCulture)), formats.Unquoted);
         var local = await drafts!.CurrentAsync(cancel).ConfigureAwait(false);
         return await database.ReadAsync((db, token) => question(reader, db, local, token), cancel).ConfigureAwait(false);
     }

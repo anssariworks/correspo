@@ -19,6 +19,8 @@ sealed record Traits
     public bool Utf8Mail { get; init; } = true;
     public int SizeLimit { get; init; } = 25_000_000;
     public string Trash { get; init; } = "Trash";
+    /// <summary>What an ordinary server calls Drafts, Sent, Junk and Archive.</summary>
+    public string[] Names { get; init; } = ["Drafts", "Sent", "Junk", "Archive"];
     /// <summary>Names of Gmail's own folders in another language.</summary>
     public string AllMail { get; init; } = "All Mail";
     public string Hidden { get; init; } = "";
@@ -86,7 +88,7 @@ sealed class StandInStore
                 if (traits.Hidden != use) Boxes.Add(new() { Name = "[Gmail]/" + name, Use = use });
         }
         else
-            foreach (var (name, use) in new[] { ("Drafts", "\\Drafts"), ("Sent", "\\Sent"), (traits.Trash, "\\Trash"), ("Junk", "\\Junk"), ("Archive", "\\Archive") })
+            foreach (var (name, use) in new[] { (traits.Names[0], "\\Drafts"), (traits.Names[1], "\\Sent"), (traits.Trash, "\\Trash"), (traits.Names[2], "\\Junk"), (traits.Names[3], "\\Archive") })
                 Boxes.Add(new() { Name = traits.Prefix + name, Use = use });
     }
 

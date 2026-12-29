@@ -75,6 +75,25 @@ public sealed class Suite(string workspace, string evidence)
         }
     }
 
+    static readonly List<string> unheard = [], hidden = [], late = [];
+    /// <summary>What went wrong while a test world was put away. Said beside the reason a check stopped, never in its place.</summary>
+    internal static void Late(string what) { lock (late) late.Add(what); }
+    /// <summary>A button that nobody can see was pressed. A person couldn't have done that, so the check proves less than it says.</summary>
+    internal static void Hidden(string button, string by) { button += " by " + by; lock (hidden) if (!hidden.Contains(button)) hidden.Add(button); }
+    internal static void Listen() => TaskScheduler.UnobservedTaskException += (_, e) => { lock (unheard) foreach (var ex in e.Exception.InnerExceptions) unheard.Add(ex.GetType().Name + ": " + ex.Message + " " + string.Join(" < ", (ex.StackTrace ?? "").Split('\n').Where(l => l.Contains("Correspo", StringComparison.Ordinal)).Take(5).Select(l => l.Trim()))); };
+    /// <summary>What went wrong without any check noticing: errors that nobody waited for, and buttons pressed that weren't there to be pressed.</summary>
+    void Overlooked(string area)
+    {
+        // An error that nobody waits for is only told when its task is cleared away.
+        for (int i = 0; i < 2; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+        Say(unheard, "no error goes unheard"); Say(hidden, "only buttons that can be seen are pressed"); Say(late, "everything closes at the end");
+        void Say(List<string> what, string id)
+        {
+            string detail; lock (what) { if (what.Count == 0) return; detail = $"{what.Count}: {string.Join("; ", what.Distinct().Take(12))}"; what.Clear(); }
+            lock (outcomes) outcomes.Add(new(area, id, "FAIL", detail, 0)); Console.WriteLine($"FAIL  {area} · {id}  — {detail}");
+        }
+    }
+
     internal async Task<int> RunAsync(IReadOnlyList<IChecks> areas)
     {
         var total = Stopwatch.StartNew();
@@ -88,6 +107,7 @@ public sealed class Suite(string workspace, string evidence)
                 lock (outcomes) outcomes.Add(new(item.Area, "completes", "FAIL", ex.ToString(), 0));
                 Console.WriteLine($"FAIL  {item.Area} · stopped early — {ex}");
             }
+            Overlooked(item.Area);
             int counted = Outcomes.Skip(before).Count(o => o.State != "UNTESTED");
             if (counted < item.Minimum)
             {
@@ -147,7 +167,7 @@ public static class Program
         if (areas.Length == 0) { Console.Error.WriteLine("No checks selected"); return 2; }
         // Checks that count mail were written for two accounts. The third has an area of its own.
         Correspo.Controlled.PracticeWorld.WithPersonal = false;
-        var suite = new Suite(workspace, evidence);
+        var suite = new Suite(workspace, evidence); Suite.Listen();
         return Host.Run(() => suite.RunAsync(areas));
     }
 }

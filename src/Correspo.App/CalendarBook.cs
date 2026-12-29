@@ -34,24 +34,22 @@ sealed class CalendarState
     /// <summary>Reminders already dealt with: dismissed ones wait for ever, snoozed ones until their time.</summary>
     public Dictionary<string, Mark> Reminders { get; set; } = [];
     public DateTimeOffset Checked { get; set; }
+    /// <summary>The file is there and couldn't be read. Nothing is written over it then.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool Locked { get; private set; }
 
     static readonly JsonSerializerOptions json = new() { WriteIndented = true };
     public static CalendarState Load(string file)
     {
-        try
-        {
-            var state = JsonSerializer.Deserialize<CalendarState>(File.ReadAllText(file), json) ?? new();
-            state.Hidden ??= []; state.Reminders ??= []; state.People = [.. (state.People ?? []).Where(p => p is { Account: not null, Name: not null, Address: not null })];
-            if (!Enum.IsDefined(state.View)) state.View = CalendarMode.WorkWeek;
-            if (!Enum.IsDefined(state.Week)) state.Week = WeekChoice.Automatic;
-            return state;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException) { return new(); }
+        var state = SafeFile.Read<CalendarState>(file, json, out bool held) ?? new(); state.Locked = held;
+        state.Hidden ??= []; state.Reminders ??= []; state.People = [.. (state.People ?? []).Where(p => p is { Account: not null, Name: not null, Address: not null })];
+        if (!Enum.IsDefined(state.View)) state.View = CalendarMode.WorkWeek;
+        if (!Enum.IsDefined(state.Week)) state.Week = WeekChoice.Automatic;
+        return state;
     }
     public void Save(string file)
     {
-        var temporary = file + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(this, json)); File.Move(temporary, file, true);
+        if (Locked) throw new IOException("Another program held the file with the choices for the calendar when it was opened, so Correspo leaves it as it is.");
+        SafeFile.Write(file, this, json);
     }
 }
 
@@ -92,7 +90,8 @@ public sealed partial class CalendarBook
         var ui = Dispatcher.CurrentDispatcher;
         void Heard(string account) => ui.InvokeAsync(() => { if (!Work.Life.IsCancellationRequested && !settle.IsEnabled) settle.Start(); });
         Work.Provider.Changed += Heard;
-        Work.Life.Register(() => { Work.Provider.Changed -= Heard; ui.InvokeAsync(() => { settle.Stop(); Reminders.Stop(); }); });
+        void Moved() => ui.InvokeAsync(() => { Edition++; Changed?.Invoke(); }); CalendarTime.ZoneChanged += Moved;
+        Work.Life.Register(() => { CalendarTime.ZoneChanged -= Moved; Work.Provider.Changed -= Heard; ui.InvokeAsync(() => { settle.Stop(); Reminders.Stop(); }); });
         Reminders.Start();
     }
 
@@ -138,7 +137,8 @@ public sealed partial class CalendarBook
     static bool One(CalendarEvent e) => e.RecurrenceRule != null && e.Occurrence != null;
     /// <summary>Null when the event itself can be changed, otherwise the reason it can't.</summary>
     public string? Fixed(CalendarEvent e) => Obstacle ?? (OfOthers(e) ? $"This is in the calendar of {e.Organizer.Display}, where nothing can be changed from here." : e.Cancelled ? "This meeting was cancelled." : Mine(e) ? null : e.AllowProposals ? OrganiserOnly : Theirs);
-    public string When(CalendarItem i) => CalendarTime.Range(i.Start, i.End, i.Event.AllDay, Today);
+    /// <param name="clock">Another clock than that of Windows, for the windows of invitations.</param>
+    public string When(CalendarItem i, Func<DateTime, string>? clock = null) => CalendarTime.Range(i.Start, i.End, i.Event.AllDay, Today, clock);
     /// <summary>Outlook writes "Canceled:" before the title of a meeting that was called off. Correspo says so itself, and once is enough.</summary>
     public static string TitleOf(CalendarEvent e) => (e.Cancelled ? CalledOff().Replace(e.Title.Trim(), "") : e.Title.Trim()) is { Length: > 0 } t ? t : "(No title)";
     [System.Text.RegularExpressions.GeneratedRegex(@"^(?:(?:cancell?ed|ملغى|ملغاة|تم الإلغاء)\s*:\s*)+", System.Text.RegularExpressions.RegexOptions.IgnoreCase)] private static partial System.Text.RegularExpressions.Regex CalledOff();
@@ -191,8 +191,10 @@ public sealed partial class CalendarBook
             e = await SettledAsync(e); var occurrence = scope == SeriesScope.WholeSeries && Repeats(e) ? null : e.Occurrence;
             var fresh = Provider == null ? null : await Provider.EventByUidAsync(e.Account, e.Uid, occurrence, Work.Life);
             if (fresh == null) throw new MailException(MailError.NotFound, "It is no longer in the calendar.");
-            var form = MeetingWindow.Open(window, fresh, scope); if (moved != null) form.MoveTo(moved);
+            // Changes that were kept and not sent are still wanted.
+            var form = KeptOf(fresh, scope) is { } kept && kept.Event.On(fresh) is var again ? MeetingWindow.Open(window, again.Now, scope, again, kept.Id, true) : MeetingWindow.Open(window, fresh, scope); if (moved != null) form.MoveTo(moved);
         }, "Could not open the event.");
+    internal Task ReopenAsync(FrameWindow window, CalendarEvent e, SeriesScope scope) => FormAsync(window, e, scope);
     public MainWindow? Main => Application.Current.Windows.OfType<MainWindow>().FirstOrDefault(m => m.Desk == Desk);
     public void Reveal(CalendarEvent e)
     {
@@ -225,6 +227,17 @@ public sealed partial class CalendarBook
         finally { if (shown != null) End(shown, done); else Changed?.Invoke(); }
         return done;
     }
+    /// <summary>Stores what is different in the second, and asks when the same was changed elsewhere. Backing out counts as stopped, so what the calendar shows goes back.</summary>
+    async Task StoreAsync(FrameWindow window, ICalendar calendar, CalendarEvent opened, CalendarEvent next, SeriesScope scope, bool notify)
+    {
+        for (;;)
+            try { await calendar.SaveEventAsync(next, scope, notify, Work.Life, opened: opened); return; }
+            catch (EventClash clash)
+            {
+                var choice = ClashDialog.Ask(window, this, clash, "Cancel"); if (choice == ClashDialog.Choice.Back) throw new OperationCanceledException();
+                (next, opened) = (choice == ClashDialog.Choice.Mine ? clash.Mine : clash.Theirs, clash.Now); if (EventChanges.Between(opened, next) == EventPart.None) throw new OperationCanceledException();
+            }
+    }
     static SeriesScope ScopeOf(CalendarEvent e) => One(e) ? SeriesScope.ThisOccurrence : SeriesScope.WholeSeries;
     static Waiting Going(CalendarEvent e, DateTimeOffset? occurrence) => new(e.Account, e.Uid, occurrence);
 
@@ -251,11 +264,11 @@ public sealed partial class CalendarBook
             var ready = SettledAsync(e);
             return ActAsync(window, async calendar =>
             {
-                var there = await ready; await calendar.SaveEventAsync(next with { Id = there.Id, Uid = there.Uid }, scope, false, Work.Life);
-                Desk.Say((One(e) ? "Moved this occurrence to " : "Moved to ") + when, "Undo", () => { e = e with { Id = there.Id, Uid = there.Uid }; _ = Back(); });
+                var there = await ready; await StoreAsync(window, calendar, e with { Id = there.Id, Uid = there.Uid }, next with { Id = there.Id, Uid = there.Uid }, scope, false);
+                Desk.Say((One(e) ? "Moved this occurrence to " : "Moved to ") + when, "Undo", () => { (e, next) = (e with { Id = there.Id, Uid = there.Uid }, next with { Id = there.Id, Uid = there.Uid }); _ = Back(); });
             }, "Could not change the event.", new(e.Account, e.Uid, e.Occurrence) { Next = next }, Go);
         }
-        Task<bool> Back() => ActAsync(window, async c => { await c.SaveEventAsync(e, scope, false, Work.Life); Desk.Say("Moved back"); }, "Could not move the event back.", new(e.Account, e.Uid, e.Occurrence) { Next = e }, Back);
+        Task<bool> Back() => ActAsync(window, async c => { await StoreAsync(window, c, next, e, scope, false); Desk.Say("Moved back"); }, "Could not move the event back.", new(e.Account, e.Uid, e.Occurrence) { Next = e }, Back);
     }
     CalendarEvent Moved(CalendarEvent e, CalendarItem item, DateTime start, DateTime end)
     {
@@ -316,9 +329,16 @@ public sealed partial class CalendarBook
     }
 
     /// <summary>Answers an invitation. Null when the user backed out or the answer didn't go through.</summary>
-    public async Task<CalendarEvent?> RespondAsync(FrameWindow window, CalendarEvent e, ResponseStatus response, ReplyMode mode)
+    /// <param name="decided">What the answer is for. Without it, a date of a series is asked about.</param>
+    public async Task<CalendarEvent?> RespondAsync(FrameWindow window, CalendarEvent e, ResponseStatus response, ReplyMode mode, SeriesScope? decided = null)
     {
         if (Obstacle is { } why) { Desk.Say(why); return null; }
+        if (decided == null && One(e))
+        {
+            int choice = Dialog.Ask(window, "Answer a repeating meeting", $"“{TitleOf(e)}” is one of a series. What is your answer for?", "This occurrence", "The whole series", "Cancel");
+            if (choice is not (0 or 1)) return null;
+            if (choice == 1) e = e with { Occurrence = null };
+        }
         string? comment = null; string verb = Verb(response);
         if (mode == ReplyMode.Comment)
         {
@@ -355,21 +375,27 @@ public sealed partial class CalendarBook
         var place = Place(e);
         if (ProposeDialog.Ask(window, this, e, start ?? place.Start, end ?? place.End) is not { } answer) return null;
         return await AnswerAsync(window, e, answer.Response, answer.Comment, true, (CalendarTime.At(answer.Start, Zone), CalendarTime.At(answer.End, Zone)),
-            $"Proposed {CalendarTime.Range(answer.Start, answer.End, false, Today)}. Your response was sent to {e.Organizer.Display}.", "The new time was not proposed.");
+            $"Proposed {CalendarTime.Range(answer.Start, answer.End, false, Today, CalendarTime.Clock24)}. Your response was sent to {e.Organizer.Display}.", "The new time was not proposed.");
     }
     /// <summary>The organiser agrees to somebody's proposal: the meeting moves and everyone gets the update.</summary>
     public async Task<bool> AcceptProposalAsync(FrameWindow window, CalendarEvent e, DateTimeOffset start, DateTimeOffset end)
     {
         if (Fixed(e) is { } why) { Desk.Say(why); return false; }
-        string when = CalendarTime.Range(CalendarTime.In(start, Zone).DateTime, CalendarTime.In(end, Zone).DateTime, false, Today);
+        string when = CalendarTime.Range(CalendarTime.In(start, Zone).DateTime, CalendarTime.In(end, Zone).DateTime, false, Today, CalendarTime.Clock24);
         if (Dialog.Ask(window, "Move the meeting?", $"“{TitleOf(e)}” moves to {when}. An update goes to {People(e)}, who will be asked to answer again.", "Send update", "Cancel") != 0) return false;
         var next = e with { Start = start, End = end }; return await Go();
-        Task<bool> Go() => ActAsync(window, async c => { await c.SaveEventAsync(next, ScopeOf(e), true, Work.Life); Desk.Say($"Moved to {when}. The update was sent."); }, "Could not move the meeting.", new(e.Account, e.Uid, e.Occurrence) { Next = next }, Go);
+        Task<bool> Go() => ActAsync(window, async c => { await StoreAsync(window, c, e, next, ScopeOf(e), true); Desk.Say($"Moved to {when}. The update was sent."); }, "Could not move the meeting.", new(e.Account, e.Uid, e.Occurrence) { Next = next }, Go);
     }
     /// <summary>What is the user's own on an event: how the time looks to others, and its categories. Nobody is told.</summary>
     Task<bool> OwnAsync(FrameWindow window, CalendarEvent e, Func<CalendarEvent, CalendarEvent> change, string said, string failed) =>
         ActAsync(window, Saving(SettledAsync(e), change, said), failed, new(e.Account, e.Uid, e.Occurrence) { Change = change }, () => OwnAsync(window, e, change, said, failed));
-    Func<ICalendar, Task> Saving(Task<CalendarEvent> ready, Func<CalendarEvent, CalendarEvent> change, string said) => async c => { var e = change(await ready); await c.SaveEventAsync(e, ScopeOf(e), false, Work.Life); Desk.Say(said); };
+    Func<ICalendar, Task> Saving(Task<CalendarEvent> ready, Func<CalendarEvent, CalendarEvent> change, string said) => async c =>
+    {
+        var e = await ready;
+        // Chosen by name a moment ago, so it holds whatever was chosen elsewhere before.
+        try { await c.SaveEventAsync(change(e), ScopeOf(e), false, Work.Life, opened: e); } catch (EventClash clash) { await c.SaveEventAsync(clash.Mine, ScopeOf(e), false, Work.Life, opened: clash.Now); }
+        Desk.Say(said);
+    };
     public Task ShowAsAsync(FrameWindow window, CalendarEvent e, BusyStatus value) => OwnAsync(window, e, x => x with { ShowAs = value }, $"Shown as {EventBlock.ShowAs(value).ToLowerInvariant()}", "Could not change how the time is shown.");
     public Task CategoriseAsync(FrameWindow window, CalendarEvent e, string name, bool on)
     {

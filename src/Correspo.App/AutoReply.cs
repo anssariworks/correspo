@@ -9,12 +9,14 @@ static class AutoReply
         AutoReplyMode.Scheduled when r.Start <= now && now < r.End => (true, r.End),
         _ => (false, null)
     };
+    /// <summary>With the same clock as the fields under it.</summary>
+    static string Long(DateTimeOffset at) { var t = at.ToLocalTime().DateTime; return $"{When.Day(t)}, {CalendarTime.Clock24(t)}"; }
     public static string Statement(AutomaticReplies r, DateTimeOffset now) => r.Mode switch
     {
         AutoReplyMode.On => "Automatic replies are on until you turn them off.",
         AutoReplyMode.Scheduled when r.Start is { } start && r.End is { } end =>
-            now < start ? $"Automatic replies are scheduled from {When.Long(start)} to {When.Long(end)}." :
-            now < end ? $"Automatic replies are on until {When.Long(end)}." : $"The schedule ended {When.Long(end)}. No automatic replies are being sent.",
+            now < start ? $"Automatic replies are scheduled from {Long(start)} to {Long(end)}." :
+            now < end ? $"Automatic replies are on until {Long(end)}." : $"The schedule ended {Long(end)}. No automatic replies are being sent.",
         _ => "Automatic replies are off."
     };
     /// <summary>Who hears from the mailbox. An empty text is never sent, which is worth saying before someone relies on it.</summary>

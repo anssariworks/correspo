@@ -136,7 +136,9 @@ sealed class KeptSettings(Desk desk)
         var lines = k.Accounts.Select(b => "•  " + b.Address + (Foreign(b) is { } server ? $", on the server{(server.Contains(' ') ? "s" : "")} {server}" : ""));
         return $"{all}, from {k.Written.LocalDateTime:d MMMM yyyy}{(k.Pc.Length > 0 && k.Pc != Environment.MachineName ? $" on the PC {k.Pc}" : "")}.\n\n{string.Join("\n", lines)}\n\nPasswords are not in the file, so each account asks you to sign in once.";
     }
-    static string? Foreign(Box b) => b.Browser || b.Incoming == null || KnownServices.Of(Made(b, b.Id)) != null ? null : string.Join(" and ", new[] { b.Incoming.Host, b.Outgoing?.Host }.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase));
+    /// <summary>A name proves nothing: only the servers themselves say whether they are those of a service Correspo knows.</summary>
+    static string? Foreign(Box b) => b.Browser || b.Incoming == null || KnownServices.Of(Made(b, b.Id)) is { Incoming: { } a, Outgoing: { } z } && Same(a, b.Incoming) && (b.Outgoing == null || Same(z, b.Outgoing)) ? null : string.Join(" and ", new[] { b.Incoming.Host, b.Outgoing?.Host }.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase));
+    static bool Same(ServerAddress known, ServerAddress named) => known.Host.Equals(named.Host, StringComparison.OrdinalIgnoreCase) && (named.Security != Security.None || known.Security == Security.None);
     static MailAccount Made(Box b, string id) => new(id, b.Service, b.Address, b.Name, b.User, b.Browser) { Brand = b.Brand, Incoming = b.Incoming, Outgoing = b.Outgoing, Also = b.Also ?? [] };
 
     /// <summary>Takes over what is in the file. The accounts come without a sign-in, and what belongs into the mailbox itself waits until that is open.</summary>
@@ -159,23 +161,31 @@ sealed class KeptSettings(Desk desk)
         var next = Settings.Of(kept.Settings.ToJsonString()) ?? new(); next.FileId = kept.Id; next.Welcomed = desk.Accounts.All.Count > 0 || desk.Pref.Welcomed; desk.Adopt(next);
         return desk.Accounts.All is { Count: > 0 } all ? all.Count > 1 ? Workspace.Together : Workspace.KindOf(all[0].Id) : null;
     }
-    /// <summary>Puts the signatures and the choices of the calendar into the mailbox they belong to, once it is open.</summary>
-    internal async Task TakeInAsync(Workspace work)
+    /// <summary>Puts the signatures and the choices of the calendar into the mailbox they belong to, once it is open. Whatever goes wrong here, that mailbox opens.</summary>
+    /// <returns>What could not be brought, in words for the user, or null.</returns>
+    internal async Task<string?> TakeInAsync(Workspace work)
     {
-        if (!work.Own || !File.Exists(Aside)) return;
+        if (!work.Own || !File.Exists(Aside)) return null;
         try
         {
+            int left = 0; var mine = await work.Drafts.SignaturesAsync(work.Life);
             var kept = await ReadAsync(Aside); string calendar = Path.Combine(work.Root, "calendar.json"); if (kept.Calendar is { } state && !File.Exists(calendar)) state.Save(calendar);
             foreach (var s in kept.Signatures)
             {
                 var images = new List<DraftAttachment>();
                 foreach (var p in (s.Pictures ?? []).Take(40)) if (p?.Bytes is { Length: > 0 and <= SignatureImport.LargestPicture } b && SignatureImport.Kind(b) is { } type) images.Add(await work.Drafts.AttachBytesAsync(Files.SafeName(p.Name ?? "picture"), type, b, true, p.ContentId ?? SignatureImport.NewId(), work.Life));
-                string html = await Task.Run(() => SignatureImport.Clean(work.Formats, s.Html)); await work.Drafts.SaveSignatureAsync(new(s.Id, s.Name.Length > 80 ? s.Name[..80] : s.Name, html, SignatureImport.Used(html, images)), work.Life);
+                left += (s.Pictures?.Count ?? 0) - images.Count;
+                string html = await Task.Run(() => SignatureImport.Clean(work.Formats, s.Html)), name = s.Name.Length > 80 ? s.Name[..80] : s.Name, id = s.Id;
+                // One that was changed here since then stays as it is, and the one from the file stands beside it.
+                if (mine.FirstOrDefault(m => m.Id == s.Id) is { } here) { if (here.Html == html) continue; id = Guid.NewGuid().ToString("N"); name = $"{(name.Length > 60 ? name[..60] : name)} (from the file)"; if (mine.Any(m => m.Name == name && m.Html == html)) continue; }
+                await work.Drafts.SaveSignatureAsync(new(id, name, html, SignatureImport.Used(html, images)), work.Life);
             }
-            File.Delete(Aside);
+            File.Delete(Aside); return left > 0 ? $"{Plural(left, "picture")} of a signature could not be used." : null;
         }
+        // A disk that is full or a file that is held says nothing against what is in it. It is tried again at the next start.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or MailException { Error: not (MailError.Invalid or MailError.TooLarge) }) { desk.Record(ex); return "The signatures could not be stored yet. Correspo tries it again when you start it the next time."; }
         // A file that can't be used would be tried again at every start.
-        catch (MailException ex) { desk.Record(ex); try { File.Move(Aside, Aside + ".unreadable", true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { desk.Record(e); } }
+        catch (MailException ex) { desk.Record(ex); try { File.Move(Aside, Aside + ".unreadable", true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { desk.Record(e); } return "The signatures in the file could not be used."; }
     }
 
     /// <summary>The question on a first start, when there is a file. True when the settings are back.</summary>

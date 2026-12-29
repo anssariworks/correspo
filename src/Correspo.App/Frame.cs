@@ -25,7 +25,7 @@ public abstract class FrameWindow : Window
     protected FrameWindow(Desk desk, string title, double width, double height, double minWidth = 620, double minHeight = 410, bool resizable = true)
     {
         Desk = desk; Title = title; least = minWidth; low = minHeight;
-        var area = SystemParameters.WorkArea;
+        var area = Area;
         Width = Math.Min(width, area.Width); Height = Math.Min(height, area.Height);
         MinWidth = Math.Min(minWidth, area.Width); MinHeight = Math.Min(minHeight, area.Height);
         Type.Set(this); UseLayoutRounding = true;
@@ -49,6 +49,8 @@ public abstract class FrameWindow : Window
     }
     /// <summary>The windows in the order they were last used.</summary>
     static readonly List<FrameWindow> used = [];
+    /// <summary>The room on this window's screen. Before it is shown, that is the screen of the window it is opened from.</summary>
+    protected Rect Area => Screens.Room(PresentationSource.FromVisual(this) != null ? this : Owner ?? used.LastOrDefault(w => w != this && w.IsVisible));
     /// <summary>
     /// When a window without an owner closes, Windows brings forward whatever lies next on the screen. After a question over that window, that is often another program, and
     /// Correspo seems to have gone. So the window used before it comes forward first, while Correspo still has the right to do that.
@@ -174,7 +176,7 @@ public abstract class FrameWindow : Window
         TextScale = ForcedTextScale ?? Math.Clamp(Convert.ToDouble(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Accessibility", "TextScaleFactor", 100) ?? 100) / 100, 1, 2.25);
         FitCaption();
         Root.LayoutTransform = TextScale == 1 ? Transform.Identity : new ScaleTransform(TextScale, TextScale);
-        var area = SystemParameters.WorkArea;
+        var area = Area;
         MinWidth = Math.Min(area.Width, Math.Max(least, least * .75 * TextScale));
         // Narrow, a window puts parts aside and shortens labels. Low, it can only cut them off, so the least height grows with the text
         // and every part keeps the room it has at the normal size, as far as the screen goes.
@@ -184,6 +186,7 @@ public abstract class FrameWindow : Window
     nint Hook(nint window, int message, nint w, nint l, ref bool handled)
     {
         if (message == 0x1a) Dispatcher.InvokeAsync(() => { ApplyTextScale(); Restyle(); Desk.SystemThemeChanged(); });
+        if (message == 0x1e) CalendarTime.LookAtZone();
         // The request for the window menu that Alt, Alt+Space or F10 ends in, by whatever route it arrives.
         if (message == 0x112 && ((int)w & 0xFFF0) == 0xF100)
         {
@@ -200,7 +203,8 @@ public abstract class FrameWindow : Window
 public class Dialog : FrameWindow
 {
     protected readonly StackPanel Body = new() { Margin = new(Space.X6, Space.X4, Space.X6, Space.X2) };
-    readonly StackPanel buttons = Line();
+    /// <summary>Beside each other, and under each other where large text leaves no room for that.</summary>
+    readonly WrapPanel buttons = new();
     /// <summary>The width and height asked for, in the sizes the layout is written in. The window is this times the text size.</summary>
     double wide; readonly double tall;
     double fitted;
@@ -213,9 +217,9 @@ public class Dialog : FrameWindow
         wide = width; tall = height;
         Band.Tint("Paper"); Root.Tint("Paper"); this.Tint("Paper");
         var label = LabelText(title, "Ink", Type.Title, true); label.Margin = new(Space.X6, Space.X2, Space.X6, 0); Band.DockIn(label);
-        buttons.HorizontalAlignment = HorizontalAlignment.Right; buttons.Margin = new(Space.X6, Space.X4, Space.X6, Space.X6);
+        buttons.HorizontalAlignment = HorizontalAlignment.Right; buttons.Margin = new(Space.X6, Space.X2, Space.X6, Space.X6);
         Root.DockIn(buttons, Dock.Bottom);
-        if (double.IsNaN(height)) { SizeToContent = SizeToContent.Height; MaxHeight = SystemParameters.WorkArea.Height; Root.DockIn(Body); }
+        if (double.IsNaN(height)) { SizeToContent = SizeToContent.Height; MaxHeight = Area.Height; Root.DockIn(Body); }
         else Root.DockIn(new ScrollViewer { Content = Body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && !e.Handled) { e.Handled = true; Close(); } };
         FitText(); Whole(Band, WidestTitle);
@@ -224,7 +228,7 @@ public class Dialog : FrameWindow
     void FitText()
     {
         if (fitted == TextScale) return;
-        fitted = TextScale; var area = SystemParameters.WorkArea;
+        fitted = TextScale; var area = Area;
         Width = Math.Min(wide * TextScale, area.Width); if (!double.IsNaN(tall)) Height = Math.Min(tall * TextScale, area.Height);
     }
     /// <summary>Widens the dialog until a row of it is whole: a title or a button that is cut short can't be read.</summary>
@@ -240,7 +244,7 @@ public class Dialog : FrameWindow
     public Button Add(string text, int choice, Func<bool>? valid = null, bool primary = false)
     {
         var b = Btn(text, text, () => { if (valid?.Invoke() != false) { Choice = choice; if (IsLoaded) DialogResult = choice >= 0; } }, primary ? "Primary" : "Action").Id("Dialog." + text);
-        b.MinWidth = 96; b.MinHeight = Metric.Command; b.Margin = new(Space.X2, 0, 0, 0); b.ToolTip = null;
+        b.MinWidth = 96; b.MinHeight = Metric.Command; b.Margin = new(Space.X2, Space.X2, 0, 0); b.ToolTip = null;
         if (!primary) b.Tint("Field");
         if (buttons.Children.Count == 0) b.IsDefault = true;
         buttons.Children.Add(b); Whole(buttons);

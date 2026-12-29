@@ -102,6 +102,17 @@ sealed class MailNotice : FrameWindow
     [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern nint GetWindowLongPtr(nint window, int index);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern nint SetWindowLongPtr(nint window, int index, nint value);
+    /// <summary>The PC is locked or somebody else is signed in, so there is nobody to see a notice.</summary>
+    internal static bool Away
+    {
+        get
+        {
+#if CHECKS
+            if (State != null) return State() == 1;
+#endif
+            return SHQueryUserNotificationState(out int state) == 0 && state == 1;
+        }
+    }
     /// <summary>False during full-screen programs, games, presentations, quiet time and while the PC is locked.</summary>
     static bool Welcome
     {

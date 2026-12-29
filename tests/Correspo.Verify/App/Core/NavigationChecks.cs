@@ -115,13 +115,13 @@ sealed class NavigationChecks : IChecks
         main.SubjectQuery.Text = "";
         await main.NavigateAsync(new Place(ListScope.Latest)); await World.SettleAsync(80);
         var read = main.Rows[9]; await main.OpenAsync(read); main.List.ScrollTo(300); await main.Reader.Body.ScrollToAsync(60); await World.SettleAsync(80);
-        var top = main.Rows[(int)(main.List.Offset / 80)].Key; int count = main.Rows.Count;
+        int first = main.List.IndexAt(main.List.Offset); var top = main.Rows[first].Key; double into = main.List.Offset - main.List.TopOf(first); int count = main.Rows.Count;
         await w.DeliverAsync(Mail.Tom, Mail.Sam, "A new subject while reading", "<p>Hello Sam</p>");
         await World.UntilAsync(() => main.Rows.Any(r => r.Header.Subject == "A new subject while reading"), "the new message", 20);
         await World.SettleAsync(150);
         suite.Equal(count + 1, main.Rows.Count, "incoming mail joins the list");
         suite.Equal(read.Key, main.Reader.Row!.Key, "the open email stays");
-        suite.Equal(top, main.Rows[(int)(main.List.Offset / 80)].Key, "and the rows under my eyes stay");
+        first = main.List.IndexAt(main.List.Offset); suite.Check(top == main.Rows[first].Key && Math.Abs(main.List.Offset - main.List.TopOf(first) - into) < 1.5, "and the rows under my eyes stay", $"{main.Rows[first].Key} for {top}, {main.List.Offset - main.List.TopOf(first):0.#} into it for {into:0.#}");
         await World.SettleAsync(400);
         suite.Check(main.SubjectList.Items.Cast<SubjectItem>().First().Folder.Name == "A new subject while reading", "its subject moves to the top of Latest activity");
         await main.SetOrderAsync(SubjectOrder.Alphabetical);

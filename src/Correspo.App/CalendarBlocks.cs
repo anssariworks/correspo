@@ -32,12 +32,12 @@ public sealed class EventBlock : ContentControl
     {
         Item = item; this.shape = shape;
         var e = item.Event; Focusable = true; FocusVisualStyle = null; Cursor = Cursors.Arrow; HorizontalContentAlignment = HorizontalAlignment.Stretch; VerticalContentAlignment = VerticalAlignment.Stretch;
-        bool open = e.MyResponse == ResponseStatus.NotResponded && !e.Cancelled, draft = CalendarBook.DraftOf(e) != null; rounded = book.Desk.Pref.Rounded;
+        bool open = e.MyResponse == ResponseStatus.NotResponded && !e.Cancelled, draft = CalendarBook.DraftOf(e) != null, unsent = book.Unsent(e); rounded = book.Desk.Pref.Rounded;
         ground = open && !draft ? "Stripes" : draft || e.Cancelled || e.ShowAs is BusyStatus.Free or BusyStatus.Tentative ? "EventSoft" : e.ShowAs == BusyStatus.OutOfOffice ? "Chosen" : "Pick";
         string ink = draft || e.Cancelled ? "Sub" : "Ink";
 
         bool row = shape == BlockShape.Row;
-        title = LabelText("", ink, row ? Type.Body : Type.Secondary, shape != BlockShape.Line); title.Bidi((draft ? "Draft: " : e.Cancelled ? "Cancelled: " : "") + CalendarBook.TitleOf(e));
+        title = LabelText("", ink, row ? Type.Body : Type.Secondary, shape != BlockShape.Line); title.Bidi((draft ? "Draft: " : e.Cancelled ? "Cancelled: " : unsent ? "Not sent: " : "") + CalendarBook.TitleOf(e));
         if (e.Cancelled) title.TextDecorations = TextDecorations.Strikethrough;
         detail = LabelText("", ink == "Ink" && row ? "Sub" : ink, row ? Type.Secondary : Type.Caption); detail.VerticalAlignment = VerticalAlignment.Top;
         var place = e.Location.Trim();
@@ -81,7 +81,7 @@ public sealed class EventBlock : ContentControl
         string when = book.When(item);
         var said = new List<string> { CalendarBook.TitleOf(e), when };
         if (place.Length > 0) said.Add(place);
-        if (draft) said.Add("Draft, not sent to anyone"); else if (going) said.Add("Being saved");
+        if (draft) said.Add("Draft, not sent to anyone"); else if (going) said.Add("Being saved"); if (unsent) said.Add("Your changes to it were not sent yet");
         if (e.Cancelled) said.Add("Cancelled"); else if (open) said.Add("Not answered yet"); else if (e.MyResponse is ResponseStatus.Accepted or ResponseStatus.Tentative) said.Add(CalendarBook.Done(e.MyResponse));
         if (person == null && book.Several) said.Add("In " + book.NameOf(e.Account));
         if (who.Length > 0) said.Add((person != null ? "Calendar of " : "Organised by ") + who);

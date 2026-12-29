@@ -17,10 +17,12 @@ internal sealed class GraphMailChanges(GraphClient client, GraphMailFolders tree
             MailChange.SetUnread { Unread: true } => await UnreadAsync(keys, false, cancel).ConfigureAwait(false),
             MailChange.SetUnread => await ReadAsync(keys, cancel).ConfigureAwait(false),
             MailChange.SetFlag c => await FlagAsync(keys, c.Flag, cancel).ConfigureAwait(false),
-            MailChange.SetCategories c => await PatchAsync(keys, _ => new() { ["categories"] = new JsonArray([.. c.Categories.Select(n => n.Trim()).Where(n => n.Length > 0).Distinct(StringComparer.CurrentCultureIgnoreCase).Select(n => (JsonNode)n)]) }, cancel).ConfigureAwait(false),
+            MailChange.SetCategories { Opened: null } c => await PatchAsync(keys, _ => Sorted(c.Categories), cancel).ConfigureAwait(false),
+            // What is known here can be minutes old, and the service takes only whole lists.
+            MailChange.SetCategories c => await ThenAsync(keys, await AskAsync(keys, "$select=categories", cancel).ConfigureAwait(false), (known, now) => PatchAsync(known, i => Sorted(c.Onto([.. List(now[i], "categories").Select(n => n.GetString() ?? "")])), cancel)).ConfigureAwait(false),
             MailChange.Move c => await PlaceAsync(keys, c.FolderId, true, cancel).ConfigureAwait(false),
             MailChange.Copy c => await PlaceAsync(keys, c.FolderId, false, cancel).ConfigureAwait(false),
-            MailChange.Purge => await PurgeAsync(keys, cancel).ConfigureAwait(false),
+            MailChange.Purge c => await PurgeAsync(keys, c.Where, cancel).ConfigureAwait(false),
             MailChange.AnswerReceipt c => await AnswerAsync(keys, c.Send, cancel).ConfigureAwait(false),
             _ => [.. keys.Select(k => new ItemResult(k, false, MailError.NotSupported, "Correspo can't make that change in Microsoft 365."))]
         };
@@ -31,6 +33,7 @@ internal sealed class GraphMailChanges(GraphClient client, GraphMailFolders tree
     static ItemResult Result(MessageKey key, GraphException? problem) => problem == null ? new(key, true)
         : new(key, false, problem.Error, problem.Error == MailError.NotFound ? "That message is no longer there. It may have been moved or deleted somewhere else." : problem.Message);
     static ItemResult[] Results(IEnumerable<MessageKey> keys, IEnumerable<Reply> replies) => [.. keys.Zip(replies, (k, r) => Result(k, r.Problem))];
+    static JsonObject Sorted(IEnumerable<string> categories) => new() { ["categories"] = new JsonArray([.. categories.Select(n => n.Trim()).Where(n => n.Length > 0).Distinct(StringComparer.CurrentCultureIgnoreCase).Select(n => (JsonNode)n)]) };
     static string Path(MessageKey key) => "me/messages/" + Id(key.Id);
 
     async Task<ItemResult[]> PatchAsync(MessageKey[] keys, Func<int, JsonObject> set, CancellationToken cancel) =>
@@ -60,7 +63,7 @@ internal sealed class GraphMailChanges(GraphClient client, GraphMailFolders tree
 
     // Read marks and receipts
 
-    static readonly string receiptState = "$select=id,isRead,isDraft,isReadReceiptRequested&" + Extra.Expand(Extra.Receipt);
+    static readonly string receiptState = "$select=id,isRead,isDraft,isReadReceiptRequested,parentFolderId&" + Extra.Expand(Extra.Receipt);
 
     static bool Asking(JsonElement m) => Yes(m, "isReadReceiptRequested") && !Yes(m, "isRead") && !Yes(m, "isDraft");
 
@@ -99,13 +102,44 @@ internal sealed class GraphMailChanges(GraphClient client, GraphMailFolders tree
             return await AfterAsync(some, failed.Concat(here), free => PatchAsync(free, _ => new() { ["isRead"] = true }, cancel)).ConfigureAwait(false);
         }).ConfigureAwait(false);
 
-    async Task<ItemResult[]> PurgeAsync(MessageKey[] keys, CancellationToken cancel) =>
-        await ThenAsync(keys, await AskAsync(keys, receiptState, cancel).ConfigureAwait(false), async (some, state) =>
+    async Task<ItemResult[]> PurgeAsync(MessageKey[] keys, IReadOnlyDictionary<MessageKey, string>? where, CancellationToken cancel)
+    {
+        return await ThenAsync(keys, await AskAsync(keys, receiptState, cancel).ConfigureAwait(false), async (all, states) =>
+        {
+            // A message keeps its id when it moves. One that was brought back on the phone a moment ago would be gone for good, and this PC may not have heard of that yet.
+            var moved = all.Where((k, i) => where?.GetValueOrDefault(k) is { } chosen && Text(states[i], "parentFolderId") is { Length: > 0 } now && now != chosen).ToHashSet();
+            var some = all.Where(k => !moved.Contains(k)).ToArray(); var state = states.Where((_, i) => !moved.Contains(all[i])).ToArray();
+            var gone = some.Length == 0 ? [] : await EraseAsync(some, state).ConfigureAwait(false); var results = gone.ToDictionary(r => r.Key);
+            return [.. all.Select(k => results.TryGetValue(k, out var r) ? r : new(k, false, MailError.Conflict, "This message was moved on another device in the meantime, so it was not deleted."))];
+        }).ConfigureAwait(false);
+        async Task<ItemResult[]> EraseAsync(MessageKey[] some, JsonElement[] state)
         {
             var (failed, loud) = await QuietAsync(some, state, cancel).ConfigureAwait(false);
             var kept = loud.Select(k => new ItemResult(k, false, MailError.NotSupported, "This message asks for a read receipt. Microsoft 365 would tell its sender that it was deleted without being read, and doesn't let Correspo prevent that, so it wasn't deleted."));
-            return await AfterAsync(some, failed.Concat(kept), async free => Results(free, await tree.EraseAsync([.. free.Select(k => k.Id)], cancel).ConfigureAwait(false))).ConfigureAwait(false);
-        }).ConfigureAwait(false);
+            var stays = await SetAsideAsync([.. some.Zip(state).Where(p => Yes(p.Second, "isDraft")).Select(p => (p.First, Text(p.Second, "parentFolderId")))], cancel).ConfigureAwait(false);
+            return await AfterAsync(some, failed.Concat(kept).Concat(stays), async free => Results(free, await tree.EraseAsync([.. free.Select(k => k.Id)], cancel).ConfigureAwait(false))).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// A draft keeps its id when it is sent. One that the phone sends between the look at it and its deletion would vanish from Sent Items for good, and the service can't be asked to delete it only while it is a draft. So it
+    /// goes to Deleted Items first. The answer says what it is by then, and what was sent goes back where it belongs.
+    /// </summary>
+    /// <returns>The ones that must not be deleted.</returns>
+    async Task<ItemResult[]> SetAsideAsync((MessageKey Key, string Place)[] drafts, CancellationToken cancel)
+    {
+        if (drafts.Length == 0 || await tree.StandardAsync(FolderKind.Deleted, cancel).ConfigureAwait(false) is not { } bin) return [];
+        MessageKey[] there = [.. drafts.Where(d => d.Place != bin).Select(d => d.Key)]; if (there.Length == 0) return [];
+        Task<Reply[]> Put(MessageKey[] keys, string folder) => client.BatchAsync([.. keys.Select(k => new Call(HttpMethod.Post, Path(k) + "/move", new JsonObject { ["destinationId"] = folder }))], cancel);
+        var said = await Put(there, bin).ConfigureAwait(false);
+        // A refusal can also mean that an earlier attempt had already moved it.
+        int[] open = [.. Enumerable.Range(0, there.Length).Where(i => said[i].Problem is { Error: not (MailError.Offline or MailError.SignInRequired) } || said[i].Problem == null && Part(said[i].Body, "isDraft") == null)];
+        foreach (var (i, reply) in open.Zip(await AskAsync([.. open.Select(i => there[i])], "$select=id,isDraft,parentFolderId", cancel).ConfigureAwait(false))) if (reply.Problem != null || Text(reply.Body, "parentFolderId") == bin) said[i] = reply;
+        MessageKey[] sent = [.. there.Where((_, i) => said[i].Problem == null && !GraphMailSending.IsDraft(said[i].Body))];
+        if (sent.Length > 0 && await tree.StandardAsync(FolderKind.Sent, cancel).ConfigureAwait(false) is { } home) await Put(sent, home).ConfigureAwait(false);
+        // One that isn't there any more is told by the deletion itself.
+        return [.. there.Select((k, i) => sent.Contains(k) ? new(k, false, MailError.Conflict, "This email was sent on another device in the meantime, so it was not deleted.") : said[i] is { Problem: { } problem, Missing: false } ? Result(k, problem) : null).OfType<ItemResult>()];
+    }
 
     /// <summary>How many messages of each folder Microsoft 365 still counts as unread although they were read here.</summary>
     public async Task<IReadOnlyDictionary<string, int>> ReadHereAsync(CancellationToken cancel)
@@ -135,7 +169,14 @@ internal sealed class GraphMailChanges(GraphClient client, GraphMailFolders tree
         {
             MessageKey[] dated = [.. some.Where((_, i) => Part(state[i], "flag") is { } old && Part(old, "dueDateTime") != null)];
             var bare = await SetAsync(dated, FollowUp.None, cancel).ConfigureAwait(false);
-            return await AfterAsync(some, bare.Where(r => !r.Ok), free => SetAsync(free, flag, cancel)).ConfigureAwait(false);
+            return await AfterAsync(some, bare.Where(r => !r.Ok), async free =>
+            {
+                var set = await SetAsync(free, flag, cancel).ConfigureAwait(false);
+                // By now the old flag is gone. Before this counts as failed, and the message is left without any, it is tried once more.
+                MessageKey[] open = [.. free.Where((k, i) => !set[i].Ok && dated.Contains(k))]; if (open.Length == 0) return set;
+                await Task.Delay(TimeSpan.FromSeconds(1), cancel).ConfigureAwait(false);
+                var again = await SetAsync(open, flag, cancel).ConfigureAwait(false); return [.. set.Select((r, i) => Array.IndexOf(open, free[i]) is >= 0 and var at ? again[at] : r)];
+            }).ConfigureAwait(false);
         }).ConfigureAwait(false);
     }
 

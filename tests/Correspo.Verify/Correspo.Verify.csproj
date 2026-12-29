@@ -28,6 +28,10 @@
     <ProjectReference Include="..\..\src\Correspo.Outgoing\Correspo.Outgoing.csproj" />
     <ProjectReference Include="..\..\src\Correspo.Formats\Correspo.Formats.csproj" />
   </ItemGroup>
+  <!-- What is marked in an open email is checked with the words as the index reads them. -->
+  <ItemGroup Condition="'$(Only)' == 'Surface'">
+    <ProjectReference Include="..\..\src\Correspo.Store\Correspo.Store.csproj" />
+  </ItemGroup>
   <ItemGroup Condition="'$(Only)' == ''">
     <Compile Include="*\**\*.cs" Exclude="bin\**;obj\**" />
     <ProjectReference Include="..\..\src\Correspo.App\Correspo.App.csproj" />

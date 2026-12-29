@@ -15,6 +15,8 @@ public sealed record KnownService(string Id, string Name, MailService Kind = Mai
     public IReadOnlyList<string> Domains { get; init; } = [];
     public ServerAddress? Incoming { get; init; }
     public ServerAddress? Outgoing { get; init; }
+    /// <summary>It puts a copy of what was sent into Sent by itself.</summary>
+    public bool FilesSent { get; init; }
     /// <summary>The servers know people by what stands before the @. iCloud's outgoing one wants the whole address all the same.</summary>
     public bool ByName { get; init; }
     public bool SendsByAddress { get; init; }
@@ -85,6 +87,7 @@ public static class KnownServices
     };
     static readonly KnownService yahoo = new("yahoo", "Yahoo")
     {
+        FilesSent = true,
         Domains = [.. Ends("yahoo", "com ae at be ca cl cz de dk ee es fi fr gr hr hu ie in it lt lv nl no ph pl pt ro se sg sk co.id co.il co.in co.kr co.nz co.th co.uk co.za com.ar com.au com.br com.co com.hk com.mx com.my com.pe com.ph com.sg com.tr com.tw com.ua com.ve com.vn"), "ymail.com", "rocketmail.com", "myyahoo.com"],
         Incoming = Tls("imap.mail.yahoo.com", 993), Outgoing = Tls("smtp.mail.yahoo.com", 465),
         Lead = "Yahoo lets a mail program in with an app password only. Yahoo makes it for one program, so your real one stays with you.",
@@ -113,6 +116,7 @@ public static class KnownServices
     };
     static readonly KnownService aol = new("aol", "AOL")
     {
+        FilesSent = true,
         Domains = [.. Ends("aol", "com de it fr es se co.uk co.nz com.au com.ar com.br com.mx"), "aim.com", "netscape.net", "compuserve.com", "cs.com", "wmconnect.com"],
         Incoming = Tls("imap.aol.com", 993), Outgoing = Tls("smtp.aol.com", 465),
         Lead = "AOL lets a mail program in with an app password only. AOL makes it for one program, so your real one stays with you.",
@@ -180,6 +184,7 @@ public static class KnownServices
     };
     static readonly KnownService zoho = new("zoho", "Zoho")
     {
+        FilesSent = true,
         Domains = [.. Ends("zohomail", "com eu in jp com.au"), "zoho.com"], Incoming = Tls("imap.zoho.com", 993), Outgoing = Tls("smtp.zoho.com", 465), Secret = "Password", Made = false,
         Places = [("United States, zoho.com", "zoho.com"), ("Europe, zoho.eu", "zoho.eu"), ("India, zoho.in", "zoho.in"), ("Australia, zoho.com.au", "zoho.com.au"), ("Japan, zoho.jp", "zoho.jp")],
         Lead = "Zoho lets a mail program in once you have switched that on. Newer free plans don’t have the switch.",

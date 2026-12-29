@@ -30,6 +30,8 @@ public sealed partial class MailEditorView : Grid, IDisposable
         public string Token { get; } = Guid.NewGuid().ToString("N");
         public string Images => $"{Origin}/{Token}/cid/";
         public string Html { get; set; } = Document.Html;
+        /// <summary>How many changes of this page were told so far.</summary>
+        public int Edits { get; set; }
         /// <summary>The page colours now, which follow the theme while the draft is open.</summary>
         public (string Back, string Text) Paper { get; set; } = (Document.Background, Document.Foreground);
     }
@@ -98,19 +100,22 @@ public sealed partial class MailEditorView : Grid, IDisposable
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(image);
         ObjectDisposedException.ThrowIf(pane.Disposed, this);
-        await OpenAsync(new Session(document, image));
+        try { await OpenAsync(new Session(document, image)); }
+        // The page ended while it opened. By now it is opening once more with the same text, and that is what counts.
+        catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException && !pane.Disposed && ReferenceEquals(session?.Document, document) && returning is { } again) { await again; }
     }
 
     async Task OpenAsync(Session next)
     {
         if (session is { } old) host.Unshare(old.Token);
         session = next;
-        Ready = suggesting = false;
+        Ready = suggesting = false; reading = 0; State = new(); // what was marked, and what could be undone, was in the text before
         try { await (page ??= OpenPageAsync()); }
         catch { page = null; throw; }
         Current(next);
         var d = next.Document;
         host.Share(next.Token, next.Image);
+        next.Edits = 0;
         await pane.ScriptAsync($"correspo.load({Pane.Literal(new
         {
             html = next.Html, images = next.Images, token = next.Token, rightToLeft = d.RightToLeft, readOnly = d.ReadOnly, fontFamily = d.FontFamily, fontSize = d.FontSize,
@@ -154,7 +159,7 @@ public sealed partial class MailEditorView : Grid, IDisposable
         try
         {
             core.Navigate(Page);
-            if (!await done.Task.WaitAsync(pane.Life)) throw new InvalidOperationException("The editor page did not load.");
+            if (!await pane.AnswerAsync(done.Task)) throw new InvalidOperationException("The editor page did not load.");
         }
         finally { if (!pane.Disposed) { core.NavigationStarting -= Starting; core.NavigationCompleted -= Completed; } }
     }
@@ -306,7 +311,7 @@ public sealed partial class MailEditorView : Grid, IDisposable
         switch (m.Type)
         {
             case "state" when m.State != null: State = m.State; StateChanged?.Invoke(m.State); break;
-            case "changed": Changed?.Invoke(); break;
+            case "changed": Heard(now, m.Ticket); break;
             case "leave": pane.Raise(new SurfaceKeyEventArgs(Key.Tab, ModifierKeys.Shift)); break;
             case "link" when Pane.Link(m.Href) is { } link: Later(() => LinkActivated?.Invoke(link)); break;
             case "paste": Paste(() => PasteHtmlAsync(now, m.Html ?? "", m.Text ?? "", m.Ticket)); break;
@@ -321,7 +326,8 @@ public sealed partial class MailEditorView : Grid, IDisposable
             case "ghost": suggesting = true; break;
             case "gone": suggesting = false; if (m.Words is { Length: > 0 } words) Suggested?.Invoke(m.Text ?? "", words, m.Taken); break;
             case "crop": Paste(() => CropAsync(now, m)); break;
-            case "file" when m.Data != null: Paste(() => TakeFileAsync(now, m)); break;
+            case "coming": reading += m.Taken; break;
+            case "file": if (m.Data != null) Paste(() => TakeFileAsync(now, m)); else Later(() => FileLost?.Invoke(m.Name ?? "")); reading = Math.Max(0, reading - 1); break;
         }
     }
 
@@ -347,9 +353,11 @@ public sealed partial class MailEditorView : Grid, IDisposable
         if (ReferenceEquals(session, now) && !pane.Disposed) await pane.ScriptAsync($"correspo.people({m.Ticket},{Pane.Literal(people.Select(p => new { name = p.Name, address = p.Address }))})");
     }
 
-    int pasting;
+    int pasting, reading;
     /// <summary>True while something pasted or dropped is still being prepared, so it isn't part of <see cref="HtmlAsync"/> yet.</summary>
-    public bool Pasting => pasting > 0;
+    public bool Pasting => pasting + reading > 0;
+    /// <summary>A file without a path of its own, such as a copied picture, couldn't be read. Its name, or nothing.</summary>
+    public event Action<string>? FileLost;
     void Paste(Func<Task> work) => Run(async () => { pasting++; try { await work(); } finally { pasting--; } });
 
     async Task TakeFileAsync(Session now, Message m)
@@ -401,7 +409,7 @@ public sealed partial class MailEditorView : Grid, IDisposable
     /// <summary>A picture copied from a message or another draft arrives as that page's private address. The draft needs its own copy.</summary>
     async Task<string> ImportImagesAsync(Session now, string html)
     {
-        Dictionary<string, string> local = [];
+        html = await ImportOfficeAsync(html); Dictionary<string, string> local = [];
         foreach (var address in PrivateImage().Matches(html).DistinctBy(m => m.Value))
         {
             var id = Uri.UnescapeDataString(address.Groups[3].Value);
@@ -418,6 +426,31 @@ public sealed partial class MailEditorView : Grid, IDisposable
         }
         return local.Count == 0 ? html : PrivateImage().Replace(html, m => local.TryGetValue(m.Value, out var own) ? System.Net.WebUtility.HtmlEncode(own) : m.Value);
     }
+
+    /// <summary>Word, Outlook and OneNote put the pictures of a copied text into a folder of their own and only name them.</summary>
+    async Task<string> ImportOfficeAsync(string html)
+    {
+        if (ImagePasted is not { } store || !html.Contains("file:///", StringComparison.OrdinalIgnoreCase)) return html;
+        Dictionary<string, string> own = [];
+        foreach (var address in OfficePicture().Matches(html).Select(m => m.Groups[2].Value).Distinct())
+        {
+            if (OfficeFile(address) is not { } file) continue;
+            try { if (await store(new DroppedImage(Path.GetFileName(file), pictures[Path.GetExtension(file)], await Task.Run(() => File.ReadAllBytesAsync(file)))) is { Length: > 0 } id) own[address] = "cid:" + id; }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { } // that one picture is lost, not the paste
+        }
+        return own.Count == 0 ? html : OfficePicture().Replace(html, m => own.TryGetValue(m.Groups[2].Value, out var id) ? m.Groups[1].Value + id : m.Value);
+    }
+    static readonly Dictionary<string, string> pictures = new(StringComparer.OrdinalIgnoreCase) { [".png"] = "image/png", [".jpg"] = "image/jpeg", [".jpeg"] = "image/jpeg", [".gif"] = "image/gif" };
+    /// <summary>Only what Office itself put there for this copy. A web page could name any file of this PC in a text it has you copy, and none of those is read.</summary>
+    static string? OfficeFile(string address)
+    {
+        if (!Uri.TryCreate(System.Net.WebUtility.HtmlDecode(address), UriKind.Absolute, out var u) || !u.IsFile || u.IsUnc) return null;
+        string path; try { path = Path.GetFullPath(u.LocalPath); } catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+        var places = new[] { Path.GetTempPath(), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Temp") }.Select(p => Path.TrimEndingDirectorySeparator(Path.GetFullPath(p)) + Path.DirectorySeparatorChar + "msohtmlclip");
+        return places.Any(p => path.StartsWith(p, StringComparison.OrdinalIgnoreCase)) && pictures.ContainsKey(Path.GetExtension(path)) && File.Exists(path) ? path : null;
+    }
+    [GeneratedRegex("""(<img\b[^>]*?\ssrc\s*=\s*["']?)(file:///[^"'>\s]+)""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OfficePicture();
 
     /// <summary>What the clipboard holds, in the forms a draft can take.</summary>
     internal sealed record Pasted(string Html = "", string Text = "", string[]? Paths = null, BitmapSource? Picture = null);
@@ -491,6 +524,19 @@ public sealed partial class MailEditorView : Grid, IDisposable
         return now.Html = html;
     }
 
+    /// <summary>The page reports typing a moment after it happens. Whoever saves asks here first, so the last words before a click are known as a change as well.</summary>
+    public async Task CatchUpAsync()
+    {
+        if (!Ready || pane.Disposed || session is not { } now) return;
+        int edits;
+        // A page that hangs may not keep a window open for ever. The page ended or doesn't answer, and whoever saves hears of that when they ask for the text.
+        try { edits = JsonSerializer.Deserialize<int>(await pane.ScriptAsync("correspo.edits()").LetGo().WaitAsync(Answers)); }
+        catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException or TimeoutException) { return; }
+        if (ReferenceEquals(session, now)) Heard(now, edits);
+    }
+    static readonly TimeSpan Answers = TimeSpan.FromSeconds(2);
+    void Heard(Session now, int edits) { if (edits <= now.Edits) return; now.Edits = edits; Changed?.Invoke(); }
+
     Session Open() => Ready && !pane.Disposed && session is { } now ? now : throw new InvalidOperationException("The editor has no document yet.");
 
     /// <summary>
@@ -505,7 +551,7 @@ public sealed partial class MailEditorView : Grid, IDisposable
             case EditorCommand.Paste or EditorCommand.PasteText: await PasteClipboardAsync(now, command == EditorCommand.PasteText, value); break;
             // Only a user gesture may write the clipboard, and a toolbar click in the application isn't one the page can see.
             case EditorCommand.Cut or EditorCommand.Copy:
-                await pane.Core!.CallDevToolsProtocolMethodAsync("Runtime.evaluate", Pane.Literal(new { expression = $"correspo.exec({Verb(command)})", userGesture = true })).WaitAsync(pane.Life);
+                await pane.Core!.CallDevToolsProtocolMethodAsync("Runtime.evaluate", Pane.Literal(new { expression = $"correspo.exec({Verb(command)})", userGesture = true })).LetGo().WaitAsync(pane.Life);
                 break;
             default: await pane.ScriptAsync($"correspo.exec({Verb(command)},{Pane.Literal(value)})"); break;
         }
@@ -538,10 +584,37 @@ public sealed partial class MailEditorView : Grid, IDisposable
     /// <summary>The page crashed. Everything up to the last <see cref="HtmlAsync"/> comes back; <see cref="Ready"/> is false until it has.</summary>
     void Recover()
     {
-        page = null;
+        page = null; reading = 0;
         Ready = false;
-        if (session is { } lost) Run(() => OpenAsync(new Session(lost.Document, lost.Image) { Html = lost.Html, Paper = lost.Paper }));
+        if (session is not { } lost) return;
+        Ended?.Invoke();
+        var again = returning = OpenAsync(new Session(lost.Document, lost.Image) { Html = lost.Html, Paper = lost.Paper });
+        Run(async () =>
+        {
+            bool back = false;
+            try { await again; back = true; }
+            // It ended once more, or another text was opened meanwhile. Whoever did that says how it went.
+            catch (Exception) when (pane.Disposed || !ReferenceEquals(returning, again)) { return; }
+            catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException or ExternalException) { }
+            Returned?.Invoke(back);
+        });
     }
+    Task? returning;
+    /// <summary>The page is gone. What was typed since the last <see cref="HtmlAsync"/> is gone with it.</summary>
+    public event Action? Ended;
+    /// <summary>The page is there again with the text of the last <see cref="HtmlAsync"/>, or it couldn't be opened.</summary>
+    public event Action<bool>? Returned;
+    /// <summary>Another try after <see cref="Returned"/> said that it couldn't be opened.</summary>
+    public void Reopen() { if (!Ready && !pane.Disposed) Recover(); }
+    /// <summary>Waits for a page that ended, and tries once more when it couldn't be opened. False when there still is none.</summary>
+    public async Task<bool> BackAsync()
+    {
+        if (!Ready && returning is { IsCompleted: true }) Reopen();
+        if (!Ready && returning is { } again) try { await again; } catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException or ExternalException) { }
+        return Ready;
+    }
+    /// <summary>What a writer is told when the page came back without the last words.</summary>
+    public const string Torn = "The page you write on had to be opened again. Please look at your last sentence, some words may be missing.", Stuck = "The page you write on had to be closed and could not be opened again. Try once more in a moment.";
 
     public void Dispose()
     {

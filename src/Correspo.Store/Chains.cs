@@ -6,6 +6,9 @@ namespace Correspo;
 /// Decides which subject folder a message belongs to. Every message leaves evidence behind: the message ids it carries, its conversation
 /// and its correspondents. A new message joins the folders with the same subject whose evidence it shares, and merges them when
 /// there are several. Evidence outlives the message, so a folder keeps its id when mail is moved, removed or delivered again.
+/// Two clients who write under one title stay apart, whoever in the own company sees both, because folders that were merged can't be parted again:
+/// a link to a known message decides alone. Without one, mail with somebody outside joins only by the people outside. Mail among colleagues joins by the
+/// colleague, unless it names a message that isn't here yet, which will say more, or unless the colleague is known from several outside chains.
 /// </summary>
 internal static class Chains
 {
@@ -71,11 +74,18 @@ internal static class Chains
                 Find(db.All("SELECT DISTINCT coalesce(s.target, s.id) FROM message m JOIN subject s ON s.id = m.subject WHERE m.mid=$1 AND m.notice=0 ORDER BY 1", r => r.GetInt64(0), id));
                 if (found.Count > 0) break;
             }
-        int linked = 0;
-        foreach (var (kind, value) in lookups)
+        foreach (var (kind, value) in lookups.Where(l => l.Kind is Id or Conversation)) Find(Known(topic, kind, value, letter));
+        int linked = found.Count;
+        // A folder that holds only this message itself, as when a draft is sent, is no link to another one.
+        if (notice || !found.Any(folder => db.Number("SELECT EXISTS(SELECT 1 FROM message WHERE subject=$1 AND mid<>$2)", folder, Identity(h)) > 0))
         {
-            Find(Known(topic, kind, value, letter));
-            if (kind is Id or Conversation) linked = found.Count;
+            var people = lookups.Where(l => l.Kind is not (Id or Conversation)).SelectMany(l => Known(topic, l.Kind, l.Value, letter)).Distinct().ToList();
+            if (!notice && people.Count > 0 && !lookups.Any(l => l.Kind is Outside or Alone))
+            {
+                var inside = people.Where(folder => db.Number("SELECT EXISTS(SELECT 1 FROM evidence e JOIN subject s ON s.id = e.subject WHERE e.topic=$1 AND e.kind=$2 AND coalesce(s.target, s.id)=$3)", topic, Outside, folder) == 0).ToList();
+                people = Named(h).Length > 0 ? [] : inside.Count > 0 ? inside : people.Count == 1 ? people : [];
+            }
+            Find(people);
         }
 
         // An unsent draft goes to its best match. It must not glue two folders together before it's sent.
@@ -123,13 +133,16 @@ internal static class Chains
         if (empty.Length > 0) db.Run($"DELETE FROM evidence WHERE subject IN ({string.Join(',', empty)})");
     }
 
+    /// <summary>The messages this one says it answers or passes on.</summary>
+    static string[] Named(MessageHeader h) => [.. h.References.Prepend(h.InReplyTo ?? "").SelectMany(r => (r ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        .Select(CleanId).Where(id => id.Length > 0).Distinct(StringComparer.Ordinal)];
+
     /// <param name="filing">Mail leaves its correspondents behind and is looked up by them. A notice from somebody's mailbox is looked up by them and leaves none.</param>
     static (IReadOnlyList<(string Kind, string Value)> Own, IReadOnlyList<(string Kind, string Value)> Lookups) Evidence(MessageHeader h, Account owner, Filing filing)
     {
         // The item's own identity comes first. Strong links are looked up before correspondents.
         List<(string, string)> links = [(Id, Identity(h))], people = [], lookups = [];
-        var ids = h.References.Prepend(h.InReplyTo ?? "").SelectMany(r => (r ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-            .Select(CleanId).Where(id => id.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
+        var ids = Named(h);
         // A runaway References header keeps its two informative ends: where the chain began and what was answered.
         if (ids.Length > 100) ids = [.. ids[..50], .. ids[^50..]];
         links.AddRange(ids.Select(id => (Id, id)));
@@ -144,7 +157,7 @@ internal static class Chains
         {
             string address = person.Address.Trim().ToLowerInvariant();
             people.Add((outside.Length > 0 ? External : Inside, address));
-            lookups.Add((Inside, address));
+            if (outside.Length == 0 || filing != Filing.Mail) lookups.Add((Inside, address));
             if (outside.Length == 0) lookups.Add((External, address));
         }
         foreach (var person in outside)

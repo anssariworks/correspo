@@ -1,3 +1,22 @@
+# 1.3.0
+## Added
+- Today, Yesterday and Older in the list
+- Bring back a deleted email
+- Paste a picture as an attachment
+- Open a file right after you save it
+- Ctrl+Z brings back a draft you deleted
+- A question before the same email goes out twice
+- Emails that say it come first, then those that only quote it
+## Changed
+- A draft stays one draft, and goes when it is sent
+- A draft you only open isn't saved
+- A search finds your words side by side
+- Meetings use the 24-hour clock
+- The time of a meeting no longer empties itself
+- Changes made on another device are kept
+- A flagged email stays yellow under the pointer
+- No numbers in the little red circle
+- More room between attachments and text
 # 1.2.0
 ## Added
 - Attach a file you just worked on

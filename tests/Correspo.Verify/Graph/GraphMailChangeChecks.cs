@@ -19,7 +19,7 @@ public sealed class GraphMailChangeChecks : IChecks
         await PurgeAsync(suite);
         await ReceiptsAsync(suite);
         await ReceiptTroubleAsync(suite);
-        foreach (var guard in new[] { (403, "ErrorAccessDenied"), (400, "ErrorInvalidPropertySet") }) await GuardedAsync(suite, guard);
+        foreach (var guard in new[] { (403, "ErrorAccessDenied"), (400, "ErrorInvalidPropertySet"), (405, "ErrorMethodNotAllowed"), (409, "ErrorIrresolvableConflict"), (422, "ErrorUnprocessable"), (501, "NotImplemented") }) await GuardedAsync(suite, guard);
         await LoudAsync(suite);
         await GuardedTroubleAsync(suite);
     }
@@ -44,12 +44,22 @@ public sealed class GraphMailChangeChecks : IChecks
             await world.SyncAsync();
             suite.Check(result.All(r => r.Ok) && world.Seen(items[1])!.Flag == flag && world.Seen(items[2])!.Flag == flag, $"A flag comes back as it was set: {flag.State}{(flag.Due != null ? ", due" : "")}{(flag.Reminder != null ? ", reminder" : "")}", world.Seen(items[1])!.Flag.ToString());
         }
+        // Taking the old flag off works, and putting the new one on is refused at first.
+        await world.ApplyAsync(new MailChange.SetFlag([keys[2]], new(FlagState.Flagged, due))); int refusals = 0; var plain = new FollowUp(FlagState.Flagged);
+        world.Graph.Trouble = a => a.Method == "PATCH" && a.Body?["flag"]?["flagStatus"]?.ToString() == "flagged" && refusals++ == 0 ? new(Status: 409) : null;
+        var second = await world.ApplyAsync(new MailChange.SetFlag([keys[2]], plain)); world.Graph.Trouble = _ => null; await world.SyncAsync();
+        suite.Check(second.All(r => r.Ok) && refusals == 2 && world.Seen(items[2])!.Flag == plain, "A flag that gets a new date never ends without any flag because of one refusal", $"{refusals}, {world.Seen(items[2])!.Flag}");
         await world.ApplyAsync(new MailChange.SetCategories([keys[1]], ["Client", " Site ", "client", ""]));
         await world.SyncAsync();
         suite.Check(world.Seen(items[1])!.Categories.SequenceEqual(["Client", "Site"]), "Categories are set once each");
         await world.ApplyAsync(new MailChange.SetCategories([keys[1]], []));
         await world.SyncAsync();
         suite.Check(world.Seen(items[1])!.Categories.Count == 0, "Categories can be taken off again");
+        // Given elsewhere since this device last looked.
+        items[1].Fields["categories"] = new JsonArray("Client", "Proofs"); await world.ApplyAsync(new MailChange.SetCategories([keys[1]], ["Client", "Site"], ["Client"])); await world.SyncAsync();
+        suite.Equal("Client, Proofs, Site", string.Join(", ", world.Seen(items[1])!.Categories.Order()), "A category given here leaves the one that was given elsewhere");
+        await world.ApplyAsync(new MailChange.SetCategories([keys[1]], ["Site"], ["Client", "Site"])); await world.SyncAsync();
+        suite.Equal("Proofs, Site", string.Join(", ", world.Seen(items[1])!.Categories.Order()), "And taking one off takes off only that");
         suite.Check(world.Graph.Offences.Count == 0, "Every request kept to the rules", string.Join("; ", world.Graph.Offences.Distinct()));
     }
 
@@ -163,6 +173,10 @@ public sealed class GraphMailChangeChecks : IChecks
             suite.Check(results.Count(r => r.Ok) == 21 && results[7] is { Error: MailError.NotFound } && world.View.Count == 0 && world.Graph.In("deleteditems").Length == 0, $"Deleting for good leaves nothing behind{(toBin ? ", also when the service puts it into Deleted Items first" : "")}", world.Wrong());
             suite.Equal(0, world.Graph.OwnReceipts, $"Throwing away an unread message sends no receipt{(toBin ? " either way" : "")}");
         }
+        // The phone took one out of Deleted Items after this PC had last heard from the mailbox.
+        await using var two = new World(); var stays = two.Mail("Brought back on the phone", "deleteditems"); var goes = two.Mail("Really gone", "deleteditems"); await two.SyncAsync(); string bin = two.Seen(goes)!.FolderId; two.Graph.Shift(stays, "inbox");
+        MessageKey[] both = [two.Key(stays), two.Key(goes)]; var done = await two.ApplyAsync(new MailChange.Purge(both, both.ToDictionary(k => k, _ => bin)));
+        suite.Check(done is [{ Ok: false, Error: MailError.Conflict, Message: { } why }, { Ok: true }] && why.Contains("moved on another device", StringComparison.Ordinal) && two.Graph.In("inbox").Length == 1 && two.Graph.In("deleteditems").Length == 0, "What was taken out of the folder on another device isn't deleted for good, and the rest is", string.Join(", ", done.Select(r => $"{r.Ok} {r.Message}")));
     }
 
     static Item Asking(World world, string subject = "Please confirm", string folder = "inbox", string to = "Receipts <receipts@beacon.example>") => world.Mail(subject, folder, mime: m => { m.Headers.Add(HeaderId.DispositionNotificationTo, to); m.MessageId = "asks@post.example"; });

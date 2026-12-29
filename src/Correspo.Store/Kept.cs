@@ -10,7 +10,7 @@ namespace Correspo;
 internal static partial class Kept
 {
     /// <summary>Goes up when emails are read in a better way than before. What was kept in an older form is fetched again.</summary>
-    const int Form = 1;
+    const int Form = 2;
     public const long Budget = 600L << 20;
     /// <summary>A picture beyond this is a file in all but name.</summary>
     public const int LargestPicture = 6 << 20;
@@ -145,7 +145,7 @@ internal sealed class Shared<TKey, T> where TKey : notnull
             if (!runs.TryGetValue(key, out run!) || run.Stop.IsCancellationRequested) { var stop = new CancellationTokenSource(); runs[key] = run = new() { Stop = stop, Task = Task.Run(() => work(stop.Token), CancellationToken.None) }; }
             run.Waiting++;
         }
-        try { return await run.Task.WaitAsync(cancel).ConfigureAwait(false); }
+        try { return await run.Task.LetGo().WaitAsync(cancel).ConfigureAwait(false); }
         finally
         {
             bool last; lock (runs) { last = --run.Waiting == 0; if (last && runs.TryGetValue(key, out var now) && now == run) runs.Remove(key); }

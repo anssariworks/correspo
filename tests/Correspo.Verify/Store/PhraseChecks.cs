@@ -55,7 +55,8 @@ public sealed class PhraseChecks : IChecks
         var formats = new MessageFormats();
         suite.Equal("Thanks, that works.", formats.Unquoted("Thanks, that works.\n\nFrom: Nora Haddad <nora@cove.example>\nSent: Tuesday, 3 March 2026 10:12\nTo: Sara Mansour\nSubject: Proof\n\nPlease check page nine."), "an Outlook header ends what somebody wrote");
         suite.Equal("Agreed.", formats.Unquoted("Agreed.\n\nOn Tue, 3 Mar 2026 at 10:12, Nora Haddad <nora@cove.example> wrote:\n> Shall we?"), "an 'On … wrote' line ends it");
-        suite.Equal("Agreed.", formats.Unquoted("Agreed.\n________________________________\nسطر"), "the line above a quoted email ends it");
+        suite.Equal("Agreed.", formats.Unquoted("Agreed.\n________________________________\nFrom: Nora Haddad\nSent: Tuesday, 3 March 2026 10:12\nSubject: Proof\n\nسطر"), "the line above a quoted email goes with it");
+        suite.Equal("Agreed.\n________________________________\nسطر", formats.Unquoted("Agreed.\n________________________________\nسطر"), "a line that somebody drew quotes nobody");
         suite.Equal("Agreed.", formats.Unquoted("Agreed.\n-----Original Message-----\nHello"), "'Original Message' ends it");
         suite.Equal("A line.\n\nFrom: here on we wait.", formats.Unquoted("A line.\n\nFrom: here on we wait."), "a sentence that only begins like a header stays");
         var own = PhraseText.Own("Hi Nora,\nThe proof is ready.\n\nKind regards,\nSara Mansour\nHead of Studio\nBeacon", Me, new HashSet<string>());

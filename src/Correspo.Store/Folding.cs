@@ -62,7 +62,7 @@ internal static class Folding
     {
         var category = CharUnicodeInfo.GetUnicodeCategory(c);
         if (char.IsSurrogate(c) || char.IsControl(c) || char.IsWhiteSpace(c) || category == UnicodeCategory.OtherNotAssigned) return " ";
-        if (IsInvisible(c) || (category == UnicodeCategory.NonSpacingMark && c < 0x900)) return "";
+        if (IsSilent(c)) return "";
         if (CharUnicodeInfo.GetDecimalDigitValue(c) is >= 0 and var digit) return digit.ToString(CultureInfo.InvariantCulture);
         switch (c)
         {
@@ -89,8 +89,19 @@ internal static class Folding
     public static bool IsInvisible(char c) =>
         c == '\u0640' || (c >= 128 && CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.Format);
 
+    /// <summary>What folds to nothing: invisible marks, and the accents and tashkeel that lie on the letter before them.</summary>
+    static bool IsSilent(char c) => IsInvisible(c) || (c is >= '\u0300' and < '\u0900' && CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark);
+
+    /// <summary>The place behind the letter at <paramref name="at"/>, with all that belongs to it.</summary>
+    public static int After(string text, int at)
+    {
+        at += char.IsHighSurrogate(text[at]) && at + 1 < text.Length ? 2 : 1;
+        while (at < text.Length && IsSilent(text[at])) at++;
+        return at;
+    }
+
     /// <summary>The same word characters as the FTS5 unicode61 tokeniser: letters, numbers and private use.</summary>
-    static bool IsWord(string text, int i)
+    internal static bool IsWord(string text, int i)
     {
         if (char.IsLowSurrogate(text[i]) && i > 0 && char.IsHighSurrogate(text[i - 1])) i--;
         return CharUnicodeInfo.GetUnicodeCategory(text, i) is <= UnicodeCategory.OtherLetter
@@ -110,26 +121,23 @@ internal static class Folding
         return [.. words];
     }
 
-    /// <summary>Finds consecutive words the way an FTS5 phrase does, whatever punctuation lies between them.</summary>
-    /// <param name="prefix">The last word may be only the start of a word in the text.</param>
-    public static (int Start, int End)? Find(string folded, string[] words, bool prefix)
+    /// <summary>Finds words side by side the way an FTS5 phrase does, whatever white space or punctuation lies between them.</summary>
+    /// <param name="open">The last word may be only the start of a word in the text.</param>
+    public static (int Start, int End)? Find(string folded, Stem[] words, bool open, int from = 0)
     {
-        for (int from = 0; from < folded.Length;)
+        for (int at = from; (at = folded.IndexOf(words[0].Core, at, StringComparison.Ordinal)) >= 0; at++)
         {
-            int start = folded.IndexOf(words[0], from, StringComparison.Ordinal);
-            if (start < 0) return null;
-            from = start + 1;
+            int start = at;
+            if (words[0].Varies) while (start > from && IsWord(folded, start - 1)) start--;
             if (start > 0 && IsWord(folded, start - 1)) continue;
-            int end = start + words[0].Length;
-            bool matched = true;
-            for (int n = 1; n < words.Length && matched; n++)
+            int end = words[0].Ends(folded, start, open && words.Length == 1);
+            for (int n = 1; n < words.Length && end >= 0; n++)
             {
                 int next = end;
                 while (next < folded.Length && !IsWord(folded, next)) next++;
-                matched = next > end && string.CompareOrdinal(folded, next, words[n], 0, words[n].Length) == 0;
-                end = next + words[n].Length;
+                end = next < folded.Length ? words[n].Ends(folded, next, open && n == words.Length - 1) : -1;
             }
-            if (matched && (prefix || end >= folded.Length || !IsWord(folded, end))) return (start, end);
+            if (end >= 0) return (start, end);
         }
         return null;
     }

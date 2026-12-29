@@ -8,7 +8,7 @@ using MimeKit;
 namespace Correspo.Imap;
 
 /// <summary>How far a message got. The word is on the disk before the step it stands for begins.</summary>
-internal enum Trace { None, Began, Finishing, Accepted, Stored, Refused }
+internal enum Trace { None, Looking, Began, Finishing, Accepted, Stored, Refused }
 
 /// <summary>
 /// Hands a message over by SMTP, to all of its recipients or to none. SMTP has one weak moment: once the final dot is out, a lost connection leaves open whether the server took the message. The journal
@@ -60,12 +60,14 @@ internal sealed class Sending(Account account, ImapSettings settings, SignIn sig
         string digest = Notes.Digest(s.Token);
         var trace = TraceOf(digest);
         if (trace is Trace.Accepted or Trace.Stored) return new(SubmitOutcome.Accepted);
-        if (trace == Trace.Finishing || trace == Trace.None && journal.Incomplete)
+        // With a new journal the mailbox is searched before anything is sent. That this message only got as far as the search is noted first: if the search fails, or Correspo is closed, nothing has gone out.
+        if (trace == Trace.None && journal.Incomplete) Note(digest, trace = Trace.Looking);
+        if (trace is Trace.Finishing or Trace.Looking)
         {
             bool found = false;
             try { found = await copies.FindAsync(s.Token, cancel).ConfigureAwait(false); }
             // Not being able to look must not sound like a refusal, or the user would send it again.
-            catch (Exception ex) when (trace == Trace.None && (ex is MailException or ImapCommandException or UnreadableException)) { throw Failures.Offline(Name); }
+            catch (Exception ex) when (trace == Trace.Looking && (ex is MailException or ImapCommandException or UnreadableException)) { throw Failures.Offline(Name); }
             catch (Exception ex) when (ex is MailException or ImapCommandException or UnreadableException) { }
             if (found) { Note(digest, Trace.Accepted); return new(SubmitOutcome.Accepted); }
             if (trace == Trace.Finishing) return new(SubmitOutcome.Unknown);
@@ -166,9 +168,18 @@ internal sealed class Sending(Account account, ImapSettings settings, SignIn sig
             // The notes from before are gone, and this question shows that the message may have been on its way.
             case Trace.None: Note(digest, Trace.Finishing); break;
         }
-        if (!await copies.FindAsync(token, cancel).ConfigureAwait(false)) return SubmissionState.Pending;
+        bool looking = TraceOf(digest) == Trace.Looking;
+        if (!await copies.FindAsync(token, cancel).ConfigureAwait(false)) return looking ? SubmissionState.NotFound : SubmissionState.Pending;
         Note(digest, Trace.Accepted);
         return SubmissionState.Accepted;
+    }
+
+    /// <summary>The writer has decided about a message nobody can tell about. One that arrived gets its copy in Sent.</summary>
+    public async Task DecideAsync(string token, bool went, CancellationToken cancel)
+    {
+        string digest = Notes.Digest(token); if (underway.ContainsKey(token) || TraceOf(digest) is Trace.Accepted or Trace.Stored or Trace.Refused) return;
+        Note(digest, went ? Trace.Accepted : Trace.Refused);
+        if (went) await copies.KeepAsync(digest, () => Note(digest, Trace.Stored)).WaitAsync(cancel).ConfigureAwait(false); else copies.Discard(digest);
     }
 
     /// <summary>Gives messages that may already be with the server a moment to hear about it before the app closes.</summary>

@@ -38,15 +38,15 @@ sealed record RulePlan(MailFolder Folder, RuleFind Found, IReadOnlyList<MessageH
 public sealed partial class Desk
 {
     /// <summary>Does by hand what a rule does to mail that arrives. The messages are the ones that were counted, whatever has arrived since.</summary>
-    internal Task RunRuleAsync(MailRule rule, RulePlan plan) => Guard(async () =>
+    internal Task RunRuleAsync(MailRule rule, RulePlan plan) => StepAsync("Run rule", null, async step =>
     {
         const string Failed = "Run rule.";
-        var changed = new HashSet<MessageKey>(); var now = new Dictionary<MessageKey, MessageKey>(); var back = new List<Func<IEnumerable<MailChange>>>(); int before = refused;
+        var changed = new HashSet<MessageKey>(); var now = new Dictionary<MessageKey, MessageKey>(); var back = new List<Func<IEnumerable<MailChange>>>();
         MessageKey Now(MessageHeader h) => now.GetValueOrDefault(h.Key, h.Key);
         async Task<List<MessageHeader>> Do(IReadOnlyList<MessageHeader> some, IEnumerable<MailChange> changes)
         {
             if (some.Count == 0) return [];
-            var done = await ApplyAsync(changes, Failed); foreach (var r in done) { changed.Add(r.Key); if (r.NewKey is { } key) now[r.Key] = key; }
+            var done = await ApplyAsync(changes, Failed, step); foreach (var r in done) { changed.Add(r.Key); if (r.NewKey is { } key) now[r.Key] = key; }
             var keys = done.Select(r => r.Key).ToHashSet(); return [.. some.Where(h => keys.Contains(h.Key))];
         }
         static MessageKey[] Of(IEnumerable<MessageHeader> some) => [.. some.Select(h => h.Key)];
@@ -54,8 +54,8 @@ public sealed partial class Desk
         if (await Do(plan.Flag, [new MailChange.SetFlag(Of(plan.Flag), new(FlagState.Flagged))]) is { Count: > 0 } flagged) back.Add(() => flagged.GroupBy(h => h.Flag).Select(g => new MailChange.SetFlag([.. g.Select(Now)], g.Key)));
         // Most messages carry the same categories, so they go together and not one by one.
         static string Same(IEnumerable<string> categories) => string.Join('\n', categories);
-        if (await Do(plan.Categorise, plan.Categorise.GroupBy(h => Same(h.Categories)).Select(g => new MailChange.SetCategories(Of(g), RulePlan.Categories(rule, g.First())))) is { Count: > 0 } sorted)
-            back.Add(() => sorted.GroupBy(h => Same(h.Categories)).Select(g => new MailChange.SetCategories([.. g.Select(Now)], g.First().Categories)));
+        if (await Do(plan.Categorise, plan.Categorise.GroupBy(h => Same(h.Categories)).Select(g => new MailChange.SetCategories(Of(g), RulePlan.Categories(rule, g.First()), g.First().Categories))) is { Count: > 0 } sorted)
+            back.Add(() => sorted.GroupBy(h => Same(h.Categories)).Select(g => new MailChange.SetCategories([.. g.Select(Now)], g.First().Categories, RulePlan.Categories(rule, g.First()))));
         // A message that moves gets a new key, so moving comes last.
         if (plan.Copy.Count > 0) await Do(plan.Copy, [new MailChange.Copy(Of(plan.Copy), rule.Then.CopyTo!)]);
         if (plan.Move.Count > 0)
@@ -64,8 +64,8 @@ public sealed partial class Desk
             if (await Do(plan.Move, [new MailChange.Move(Of(plan.Move), plan.Target!)]) is { Count: > 0 } moved) back.Add(() => [new MailChange.Move([.. moved.Select(Now)], plan.Folder.Id)]);
         }
         if (changed.Count == 0) return;
-        string text = $"{Phrases.Quote(rule.Name)} changed {Plural(changed.Count, "message")} in {Phrases.Isolate(plan.Folder.Name)}." + (refused > before ? " Some of it did not work." : "");
-        if (back.Count > 0) Offer(text, "Run rule", () => ApplyAsync(back.SelectMany(b => b()), "Undo.")); else Say(text);
+        string text = $"{Phrases.Quote(rule.Name)} changed {Plural(changed.Count, "message")} in {Phrases.Isolate(plan.Folder.Name)}.";
+        if (back.Count > 0) Offer(step, text, "Run rule", () => ApplyAsync(back.SelectMany(b => b()), "Undo.")); else Say(text);
     }, "The rule did not finish.");
 }
 

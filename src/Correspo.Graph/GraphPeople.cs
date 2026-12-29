@@ -83,7 +83,7 @@ internal sealed class GraphPeople(GraphClient client, Account account, TimeProvi
     static IEnumerable<(string Field, string Number)> Phones(JsonElement e) =>
         new[] { ("mobilePhone", Known(e, "mobilePhone") ?? "") }.Concat(new[] { "businessPhones", "homePhones" }.SelectMany(f => List(e, f).Select(p => (f, p.ValueKind == JsonValueKind.String ? p.GetString()!.Trim() : "")))).Where(p => p.Item2.Length > 0);
 
-    public Task<Person> SaveContactAsync(string asked, Person person, CancellationToken cancel) => Told(async () =>
+    public Task<Person> SaveContactAsync(string asked, Person person, CancellationToken cancel, Person? opened = null) => Told(async () =>
     {
         Meant(account.Id, asked);
         if (string.IsNullOrWhiteSpace(person.Address.Address) && string.IsNullOrWhiteSpace(person.Address.Name)) throw new MailException(MailError.Invalid, "Give the contact a name or an address.");
@@ -102,6 +102,7 @@ internal sealed class GraphPeople(GraphClient client, Account account, TimeProvi
         }
         var path = "me/contacts/" + Id(person.Id);
         var now = await Find(() => client.GetAsync(path + "?" + ContactFields, cancel)).ConfigureAwait(false) ?? throw new MailException(MailError.NotFound, Missing);
+        if (opened != null) person = FieldChanges.Onto(opened, person, Contact(now), FieldChanges.Contact);
         var changes = Differences(person, now);
         return changes.Count == 0 ? Contact(now) : Contact(await client.PatchAsync(path, changes, cancel).ConfigureAwait(false));
     });

@@ -27,7 +27,7 @@ public sealed partial class MeetingWindow
         bool done = await Desk.Guard(async () =>
         {
             var there = await book.Provider!.EventFilesAsync(before, book.Work.Life); if (gone) return;
-            files.InsertRange(0, there.Select(f => (f, (KeptFile?)null))); filesKnown = true; ShowFiles();
+            before = before with { Files = there }; files.InsertRange(0, there.Select(f => (f, (KeptFile?)null))); filesKnown = true; ShowFiles();
         }, "The files on this event could not be loaded.");
         if (!done && !gone) { arriving.Children.Clear(); arriving.Children.Add(ReaderView.Bar(Icons.Warning, "The files on this event could not be loaded.", true, ("Try again", () => { arriving.Children.Clear(); _ = LoadFilesAsync(); }))); Rows(); }
     }
@@ -174,23 +174,26 @@ public sealed partial class MeetingWindow
             var said = LabelText(told, "Sub", Type.Secondary); said.Margin = new(Space.X3, 0, 0, 0); var row = new DockPanel { Margin = new(0, 0, 0, Space.X1) }; row.DockIn(mark); row.DockIn(name); row.DockIn(said); row.Named($"{name.Text}, {told}"); row.Id("Event.Response"); responses.Children.Add(row);
             if (a.Proposed is not { } wish) continue;
             DateTime from = CalendarTime.In(wish.Start, book.Zone).DateTime, to = CalendarTime.In(wish.End, book.Zone).DateTime; bool taken = Start == wish.Start && End == wish.End;
-            var asked = Wrapped($"Proposes {CalendarTime.Range(from, to, false, book.Today)}" + (taken ? ". Send the update to move the meeting." : ""), "Ink", Type.Secondary); asked.VerticalAlignment = VerticalAlignment.Center; var line = new WrapPanel { Margin = new(Space.X5, -Space.X1, 0, Space.X1) }; line.Children.Add(asked);
+            var asked = Wrapped($"Proposes {CalendarTime.Range(from, to, false, book.Today, CalendarTime.Clock24)}" + (taken ? ". Send the update to move the meeting." : ""), "Ink", Type.Secondary); asked.VerticalAlignment = VerticalAlignment.Center; var line = new WrapPanel { Margin = new(Space.X5, -Space.X1, 0, Space.X1) }; line.Children.Add(asked);
             if (!taken && book.Obstacle == null) { var use = Btn("Use this time", LabelText("Use this time", "Accent", Type.Secondary), () => { Set(CalendarTime.In(wish.Start, zone).DateTime, CalendarTime.In(wish.End, zone).DateTime); Touch(); }).Id("Event.UseTime"); use.Named($"Use the time {name.Text} proposes"); use.ToolTip = null; use.Padding = new(Space.X2, Space.X1, Space.X2, Space.X1); use.Margin = new(Space.X1, 0, 0, 0); line.Children.Add(use); }
             responses.Children.Add(line);
         }
     }
-    string Stamp(DateTimeOffset at) { var t = CalendarTime.In(at, book.Zone).DateTime; return t.Date == book.Today ? CalendarTime.Clock(t) : CalendarTime.Day(t) + ", " + CalendarTime.Clock(t); }
+    string Stamp(DateTimeOffset at) { var t = CalendarTime.In(at, book.Zone).DateTime; return t.Date == book.Today ? CalendarTime.Clock24(t) : CalendarTime.Day(t) + ", " + CalendarTime.Clock24(t); }
 
     // ---- Drafts ------------------------------------------------------------------------------------------------------
 
     bool drafted;
     UnsavedEvent Snapshot() => new(before, Current(), scope, required.Unresolved, optional.Unresolved, book.Work.Now) { Rooms = rooms.Unresolved, Added = [.. files.Select(f => f.Kept).OfType<KeptFile>()] };
     /// <summary>Whether a new event has anything in it that wasn't there when it was opened.</summary>
-    bool Entered { get { var now = Current(); return Shared(before, now) || (now.ReminderMinutes, now.ShowAs, now.Private) != (before.ReminderMinutes, before.ShowAs, before.Private) || now.Categories.Count > 0 || bodyTouched || required.Unresolved.Length + optional.Unresolved.Length + rooms.Unresolved.Length > 0; } }
-    /// <summary>Keeps the event on this PC as it stands. Nobody hears of it.</summary>
+    bool Entered { get { var now = Current(); return EventChanges.Between(before, now) != EventPart.None || bodyTouched || required.Unresolved.Length + optional.Unresolved.Length + rooms.Unresolved.Length > 0; } }
+    /// <summary>Keeps the event on this PC as it stands, or what was changed in one that is in the calendar already. Nobody hears of it.</summary>
     internal async Task<bool> SaveDraftAsync()
     {
-        if (busy) return false; bars.Children.Clear();
+        if (busy) return false;
+        // The last words may not have been heard of yet, and they are a change like any other.
+        if (!fresh && !dirty) { if (editor != null && Ready) await editor.CatchUpAsync(); if (gone || !dirty) return true; if (busy) return false; }
+        bars.Children.Clear();
         if (allDay.IsChecked != true && (!start.Take() || !end.Take())) { Block("Enter times such as 9:30 or 14:00."); return false; }
         try
         {
@@ -198,6 +201,8 @@ public sealed partial class MeetingWindow
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { Desk.Record(ex); dirty = true; Block("The draft could not be saved. " + Desk.Explain(ex)); return false; }
     }
+    /// <summary>Lets go of the changes that were kept, and shows the event as the calendar has it.</summary>
+    async Task StartOverAsync() { var (e, owner) = (before, Owner as FrameWindow ?? book.Main); book.DropDraft(id); Abandon(); if (owner != null) await book.ReopenAsync(owner, e, scope); }
     /// <summary>Closes without a question, because the draft in it was thrown away.</summary>
     internal void Abandon() { closing = true; dirty = false; if (!gone) Close(); }
 
@@ -207,12 +212,12 @@ public sealed partial class MeetingWindow
     // Out of sight it has no window to bring forward any more, and whoever closes it may be somewhere else by now.
     protected override bool Returns => !away;
     /// <summary>What this change looks like until the calendar has it.</summary>
-    Waiting Going(CalendarEvent next)
+    Waiting Going(CalendarEvent next, CalendarEvent opened)
     {
         if (fresh) return new(next.Account, next.Uid, null) { Next = next with { MyResponse = next.Attendees.Count > 0 ? ResponseStatus.Organizer : ResponseStatus.None }, New = true, Draft = id };
-        bool one = scope == SeriesScope.ThisOccurrence || before.RecurrenceRule == null && next.RecurrenceRule == null; var occurrence = one ? before.Occurrence : null;
-        if (one || (before.Start, before.End, before.AllDay, before.TimeZone, before.RecurrenceRule) != (next.Start, next.End, next.AllDay, next.TimeZone, next.RecurrenceRule)) return new(before.Account, before.Uid, occurrence) { Next = next with { Occurrence = occurrence } };
-        return new(before.Account, before.Uid, null) { Change = e => e.IsException ? e : next with { Id = e.Id, Start = e.Start, End = e.End, Occurrence = e.Occurrence, MyResponse = e.MyResponse } };
+        bool one = scope == SeriesScope.ThisOccurrence || opened.RecurrenceRule == null && next.RecurrenceRule == null; var occurrence = one ? opened.Occurrence : null;
+        if (one || (EventChanges.Between(opened, next) & EventPart.Time) != 0) return new(opened.Account, opened.Uid, occurrence) { Next = next with { Occurrence = occurrence } };
+        return new(opened.Account, opened.Uid, null) { Change = e => e.IsException ? e : next with { Id = e.Id, Start = e.Start, End = e.End, Occurrence = e.Occurrence, MyResponse = e.MyResponse } };
     }
     /// <summary>The change shows in the calendar already, so there is nothing to watch here while the service answers.</summary>
     internal void Leave()
@@ -244,7 +249,7 @@ sealed class ForwardDialog : ToolDialog
     bool ready, checking;
     ForwardDialog(FrameWindow owner, CalendarBook book, CalendarEvent e) : base(owner, "Forward the invitation", 520)
     {
-        Put(Wrapped($"“{CalendarBook.TitleOf(e)}”, {book.When(book.Place(e))}." + (CalendarBook.Mine(e) ? "" : $" {e.Organizer.Display} is told who else is invited."), "Ink", Type.Body));
+        Put(Wrapped($"“{CalendarBook.TitleOf(e)}”, {book.When(book.Place(e), CalendarTime.Clock24)}." + (CalendarBook.Mine(e) ? "" : $" {e.Organizer.Display} is told who else is invited."), "Ink", Type.Body));
         To = new RecipientBox(owner.Desk, "To") { Account = e.Account }; To.Id("Forward.To"); To.Group = () => [To]; To.Changed += () => error.Text = ""; var label = Put(Tools.FieldLabel("To"), Space.X4); label.HorizontalAlignment = HorizontalAlignment.Left;
         Put(To, Space.X1);
         var words = Put(Tools.FieldLabel("Comment (optional)"), Space.X4); words.HorizontalAlignment = HorizontalAlignment.Left; Comment = Put(MeetingForms.Directed(MeetingForms.Lines("Comment").Id("Dialog.Comment")), Space.X1 + 2); Put(error, Space.X1 + 2);

@@ -19,7 +19,9 @@ interface IStoredFiles
 /// <param name="Files">The files that lie with it, and whatever else only a new copy can change.</param>
 /// <param name="Next">The mark of one that was on its way. After a crash or a lost line nobody knows whether it arrived.</param>
 /// <param name="Old">One that a newer copy replaced and that is still to be taken away.</param>
-sealed record OnlineCopy(Guid Draft, string Account, string? Id = null, string Mark = "", string Stamp = "", string Words = "", int Revision = 0, string Print = "", string Files = "", string? Next = null, string? NextPrint = null, string? Old = null);
+/// <param name="Put">What was handed over the last time, said the same way as <paramref name="Words"/>.</param>
+/// <param name="Held">What stood for the files there when both were last the same (<see cref="OnlineDraft.Files"/>), and with <paramref name="Parts"/> what is in them.</param>
+sealed record OnlineCopy(Guid Draft, string Account, string? Id = null, string Mark = "", string Stamp = "", string Words = "", int Revision = 0, string Print = "", string Files = "", string? Next = null, string? NextPrint = null, string? Old = null, string Put = "", string Held = "", string Parts = "");
 
 /// <summary>Drafts, the recoverable bin and signatures in one SQLite file, with attachment bytes beside it.</summary>
 public sealed class DraftStore : IDraftStore, IStoredFiles
@@ -38,6 +40,7 @@ public sealed class DraftStore : IDraftStore, IStoredFiles
         CREATE INDEX IF NOT EXISTS uses_sha ON uses(sha);
         CREATE TABLE IF NOT EXISTS blobs(sha TEXT PRIMARY KEY, released INTEGER NOT NULL) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS online(draft TEXT PRIMARY KEY, json TEXT NOT NULL) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS said(draft TEXT PRIMARY KEY, turn TEXT NOT NULL, seen INTEGER NOT NULL) WITHOUT ROWID;
         """;
 
     readonly TimeProvider clock;
@@ -69,7 +72,8 @@ public sealed class DraftStore : IDraftStore, IStoredFiles
 
     public Task<Draft> SaveAsync(Draft draft, CancellationToken cancel) => SaveAsync(draft, null, cancel);
     /// <param name="link">What is known of its copy in the mailbox, noted together with the draft or not at all.</param>
-    internal async Task<Draft> SaveAsync(Draft draft, Func<Draft, OnlineCopy>? link, CancellationToken cancel)
+    /// <param name="written">When it was written, if that was before now and somewhere else.</param>
+    internal async Task<Draft> SaveAsync(Draft draft, Func<Draft, OnlineCopy>? link, CancellationToken cancel, DateTimeOffset? written = null)
     {
         ArgumentNullException.ThrowIfNull(draft);
         if (draft.Id == Guid.Empty) throw new MailException(MailError.Invalid, "A draft needs an identity before it can be saved.");
@@ -81,7 +85,7 @@ public sealed class DraftStore : IDraftStore, IStoredFiles
             if (stored is [var revision] ? revision != draft.Revision : draft.Revision != 0 || s.Any("SELECT 1 FROM bin WHERE id=$id", id))
                 throw new MailException(MailError.Conflict, stored.Count > 0
                     ? "This draft was changed somewhere else since it was opened." : "This draft was already sent or discarded.");
-            var next = Write(s, draft);
+            var next = Write(s, draft, written);
             if (link != null) Note(s, link(next));
             return next;
         }, cancel).ConfigureAwait(false);
@@ -90,9 +94,9 @@ public sealed class DraftStore : IDraftStore, IStoredFiles
         return saved;
     }
 
-    Draft Write(Session s, Draft draft)
+    Draft Write(Session s, Draft draft, DateTimeOffset? written = null)
     {
-        var now = clock.GetUtcNow();
+        var now = clock.GetUtcNow(); if (written is { Year: > 1990 } at && at < now) now = at;
         var next = draft with { Revision = draft.Revision + 1, Updated = now, Created = draft.Created == default ? now : draft.Created };
         s.Execute("""
             INSERT INTO drafts(id, revision, updated, state, json) VALUES($id, $revision, $updated, $state, $json)
@@ -164,6 +168,7 @@ public sealed class DraftStore : IDraftStore, IStoredFiles
             if (d.State == DraftState.Sent || await GetAsync(d.Id, cancel).ConfigureAwait(false) != null) continue;
             await FilesAsync(d.Attachments).ConfigureAwait(false);
             var next = d with { Revision = 0, Token = null }; if (d.State is not (DraftState.Editing or DraftState.Failed)) next = next with { State = DraftState.Failed, Problem = held };
+            if (await other.SaidAsync(d.Id, cancel).ConfigureAwait(false) is { } said) await SayAsync(d.Id, said.Turn, said.Seen, cancel).ConfigureAwait(false);
             try { await SaveAsync(next, copies.GetValueOrDefault(d.Id) is { } copy ? _ => copy with { Revision = 0 } : null, cancel).ConfigureAwait(false); } catch (MailException ex) when (ex.Error == MailError.Conflict) { }
         }
     }
@@ -177,6 +182,24 @@ public sealed class DraftStore : IDraftStore, IStoredFiles
         foreach (var copy in Copies(s).Where(c => c.Account == account)) s.Execute("DELETE FROM online WHERE draft=$draft", ("$draft", Name(copy.Draft)));
         return true;
     }, cancel);
+
+    // What happened to a draft on another device, until it is sent or thrown away
+
+    /// <returns>Whether that is news. That it was sent, or may have been, stays said, whatever happens to it afterwards.</returns>
+    internal Task<bool> SayAsync(Guid draft, DraftTurn turn, bool seen, CancellationToken cancel) => db.RunAsync(s =>
+    {
+        if (s.Query("SELECT turn FROM said WHERE draft=$draft", r => r.GetString(0), ("$draft", Name(draft))) is [var before])
+        {
+            if (before == turn.ToString() && turn != DraftTurn.Both) return false;
+            if (turn != DraftTurn.Sent && before is nameof(DraftTurn.Sent) or nameof(DraftTurn.Missing)) return true;
+        }
+        s.Execute("INSERT OR REPLACE INTO said(draft, turn, seen) VALUES($draft, $turn, $seen)", ("$draft", Name(draft)), ("$turn", turn.ToString()), ("$seen", seen)); return true;
+    }, cancel);
+    internal Task<(DraftTurn Turn, bool Seen)?> SaidAsync(Guid draft, CancellationToken cancel) => db.RunAsync<(DraftTurn, bool)?>(s =>
+        s.Query("SELECT turn, seen FROM said WHERE draft=$draft", r => (r.GetString(0), r.GetInt64(1) != 0), ("$draft", Name(draft))) is [var (turn, seen)] && Enum.TryParse<DraftTurn>(turn, out var known) ? (known, seen) : null, cancel);
+    internal Task SeenAsync(Guid draft, CancellationToken cancel) => db.RunAsync(s => { s.Execute("UPDATE said SET seen=1 WHERE draft=$draft", ("$draft", Name(draft))); return true; }, cancel);
+    internal Task UnsayAsync(Guid draft, CancellationToken cancel) => db.RunAsync(s => { s.Execute("DELETE FROM said WHERE draft=$draft", ("$draft", Name(draft))); return true; }, cancel);
+    internal Task TidySaidAsync(CancellationToken cancel) => db.RunAsync(s => { s.Execute("DELETE FROM said WHERE draft NOT IN (SELECT id FROM drafts) AND draft NOT IN (SELECT id FROM bin WHERE json IS NOT NULL)"); return true; }, cancel);
 
     // The copies in the mailbox
 

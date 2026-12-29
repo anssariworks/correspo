@@ -287,6 +287,8 @@ sealed class SignaturePage : DockPanel, IPreferencePage, IDisposable
         await gate.WaitAsync();
         try
         {
+            if (!disposed && current != null) await editor.CatchUpAsync();
+            autosave.Stop();
             if (disposed || !Dirty || current is not { } was) return true;
             Dirty = false;
             string label = Problem(name.Text) == null ? name.Text.Trim() : was.Name, html = await editor.HtmlAsync(); var formats = desk.Work.Formats;

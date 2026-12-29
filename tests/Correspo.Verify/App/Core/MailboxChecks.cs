@@ -31,12 +31,21 @@ sealed class AttachmentChecks : IChecks
         suite.Equal("Report v7 FINAL.docx|Report v7 FINAL (1).docx|Report v7 FINAL.docx", string.Join("|", view.Files.Items.Take(3).Select(i => i.Name)), "under its own full name");
         suite.Check(AttachmentStrip.Shown(sources[^1].Split('\\')[^1]).EndsWith("tail v12.pdf", StringComparison.Ordinal), "a long name is cut in the middle, so its version stays visible");
         await view.AttachAsync([sources[0]]); suite.Equal(sources.Count, view.Files.Items.Count, "the same file isn't attached twice");
-        await view.AttachAsync([Path.Combine(folder, "not there.pdf")]);
-        suite.Check(view.Files.Items.Count == sources.Count && main.StatusText.StartsWith("Could not attach not there.pdf", StringComparison.Ordinal), "a missing file is reported and nothing is attached", main.StatusText);
+        string Lost() => string.Join(" | ", World.All<TextBlock>(World.ById<Border>(view, "Compose.Enclosed")).Where(t => t.IsVisible && t.Text.StartsWith("Could not attach", StringComparison.Ordinal)).Select(t => t.Text));
+        Button Choice(string label) => World.All<Button>(World.ById<Border>(view, "Compose.Enclosed")).Last(b => b.IsVisible && World.All<TextBlock>(b).Any(t => t.Text == label) || b.Content as string == label);
+        await view.AttachAsync([Path.Combine(folder, "not there.pdf")]); await World.SettleAsync(150);
+        suite.Check(view.Files.Items.Count == sources.Count && Lost().StartsWith("Could not attach not there.pdf", StringComparison.Ordinal), "a missing file is reported beside the files, and nothing is attached", Lost());
+        await Task.Delay(6500); suite.Check(Lost().Length > 0, "and it still says so later"); await World.ShotAsync(main, Path.Combine(suite.Evidence, "file missing.png"));
+        // It isn't sent without the file unless its writer says so.
+        string question = ""; Dialog.Answer = (title, _) => { question = title; return 0; };
+        try { World.Click(view.SendButton); suite.Check(await World.SoonAsync(() => question == "A file is missing"), "Send asks about it first", question); await World.SettleAsync(300); suite.Check(w.Received(Mail.Dana, "All kinds of files").Count == 0 && view.SendButton.IsEnabled, "and nothing leaves while its writer goes on writing"); }
+        finally { Dialog.Answer = null; }
+        World.Click(Choice("Leave it out")); await World.SettleAsync(150); suite.Equal("", Lost(), "left out on purpose, it is no longer mentioned");
         var busy = Make(folder, "open elsewhere.xlsx", 5_000, 9);
         using (new FileStream(busy, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) await view.AttachAsync([busy]);
-        suite.Check(view.Files.Items.Count == sources.Count && main.StatusText.Contains("open elsewhere.xlsx", StringComparison.Ordinal), "so is a file another program holds", main.StatusText);
-        await view.AttachAsync([busy]); view.Files.Items.Last().Remove!(); suite.Equal(sources.Count, view.Files.Items.Count, "a file can be removed again");
+        await World.SettleAsync(150); suite.Check(view.Files.Items.Count == sources.Count && Lost().Contains("open elsewhere.xlsx", StringComparison.Ordinal), "so is a file another program holds", Lost());
+        World.Click(Choice("Try again")); suite.Check(await World.SoonAsync(() => view.Files.Items.Count == sources.Count + 1 && Lost() == ""), "tried again once it is free, it is attached and the note goes", $"{view.Files.Items.Count - sources.Count} more, {Lost()}");
+        view.Files.Items.Last().Remove!(); suite.Equal(sources.Count, view.Files.Items.Count, "a file can be removed again");
 
         // What was chosen is what is sent, whatever happens to the originals.
         await view.SaveAsync(); foreach (var s in sources.Take(2)) File.Delete(s); File.WriteAllText(sources[3], "changed after attaching");
@@ -150,7 +159,7 @@ sealed class MailboxActionChecks : IChecks
         suite.Check(!main.Reader.IsVisible && World.All<TextBlock>(main).Any(t => t.IsVisible && t.Text == "3 messages selected"), "several selected messages show a summary, not one of them");
         faults.FailChange(three[1].Key.Id, MailError.Conflict); await Run(MailCommand.Archive, three);
         suite.Equal("Archive,Inbox,Archive", string.Join(",", await Task.WhenAll(three.Select(async t => Kind((await Now(t.Header))!)))), "a partly refused archive moves the others");
-        suite.Check(main.StatusText.Contains("1 of 3 messages", StringComparison.Ordinal) || w.Desk.UndoTitle == "Archived", "and says how many stayed", main.StatusText);
+        suite.Check(main.StatusText.StartsWith("Archived", StringComparison.Ordinal) && main.StatusText.Contains("1 of 3 messages", StringComparison.Ordinal), "and says how many stayed, and why", main.StatusText);
         suite.Check(main.Rows.Any(r => r.Key == three[1].Key) && main.Rows.All(r => r.Header.InternetMessageId != three[0].Header.InternetMessageId), "the list shows the one that stayed");
         faults.Clear(); await w.Desk.UndoAsync(); await World.SettleAsync(300); suite.Equal("Inbox,Inbox,Inbox", string.Join(",", await Task.WhenAll(three.Select(async t => Kind((await Now(t.Header))!)))), "Undo returns exactly those that moved");
 

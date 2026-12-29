@@ -310,6 +310,26 @@
   <Style TargetType="ListBoxItem" x:Key="MessageItem" BasedOn="{StaticResource Item}">
    <Setter Property="local:RowShade.Chosen" Value="{DynamicResource OpenShade}"/>
    <Setter Property="local:RowShade.Over" Value="{DynamicResource RowHover}"/>
+   <!-- As the item above, with the heading of a part of the list over it. The heading is outside everything that is chosen, pressed or tinted. -->
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ListBoxItem">
+      <StackPanel>
+       <local:RowHeading/>
+       <Border Padding="0,1" Background="Transparent">
+        <Border x:Name="box" Margin="{DynamicResource RowInset}" CornerRadius="{DynamicResource ControlRadius}" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}">
+         <ContentPresenter HorizontalAlignment="Stretch"/>
+        </Border>
+       </Border>
+      </StackPanel>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="Background" Value="{Binding Path=(local:RowShade.Over), RelativeSource={RelativeSource TemplatedParent}}"/></Trigger>
+       <Trigger Property="IsSelected" Value="True"><Setter TargetName="box" Property="Background" Value="{Binding Path=(local:RowShade.Chosen), RelativeSource={RelativeSource TemplatedParent}}"/></Trigger>
+       <MultiTrigger><MultiTrigger.Conditions><Condition Property="local:Ring.Shown" Value="True"/><Condition Property="IsSelected" Value="False"/></MultiTrigger.Conditions><Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource AccentMark}"/></MultiTrigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
    <Style.Triggers><Trigger Property="IsSelected" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource OpenEdge}"/></Trigger></Style.Triggers>
   </Style>
   <Style TargetType="ListBoxItem" x:Key="Suggestion">

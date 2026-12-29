@@ -81,7 +81,7 @@ sealed partial class PreferencesWindow : FrameWindow
         // Takes the keyboard only from the window that had it, never from another program.
         ShowActivated = owner.IsActive;
         // At large text sizes the same window has room for the same content.
-        var area = SystemParameters.WorkArea; Width = Math.Min(Wide * TextScale, area.Width); Height = Math.Min(High * TextScale, area.Height);
+        var area = Area; Width = Math.Min(Wide * TextScale, area.Width); Height = Math.Min(High * TextScale, area.Height);
         start = Desk.Pref.Clone(); draft = Desk.Pref.Clone();
         Caption("Preferences", Icons.Settings); Band.Tint("Bar");
 
@@ -218,7 +218,7 @@ sealed partial class PreferencesWindow : FrameWindow
         // The desk applies the saved colours whenever anything restyles the application. The preview goes back on top.
         if (!saved) Palette.Apply(draft);
         AccentControls();
-        MinHeight = Math.Min(SystemParameters.WorkArea.Height, Least * TextScale);
+        MinHeight = Math.Min(Area.Height, Least * TextScale);
         double line = draft.PanelOutlines ? Hairline : 0;
         frame.CornerRadius = new(draft.Rounded ? Metric.PanelRadius : 0); frame.BorderThickness = draft.Rounded ? new(line) : new(line, line, 0, 0); frame.Margin = draft.Rounded ? new(0, 0, Space.X2, Space.X2) : new(0);
         Dress(); Fit();
@@ -367,7 +367,7 @@ sealed partial class PreferencesWindow : FrameWindow
         {
             if (!await SignatureSafeAsync()) return;
             // The mailbox comes first. If it refuses the replies, nothing else has changed yet and the window stays, on the page that says why.
-            if (Replies is { Dirty: true } replies && !await replies.SaveAsync())
+            if (Replies is { } replies && !await replies.SaveAsync())
             {
                 string why = MessageText; Select(Preferences.Replies); Say(why.Length > 0 ? why : "The automatic replies were not saved.", true);
                 return;
@@ -405,7 +405,7 @@ sealed partial class PreferencesWindow : FrameWindow
     /// <summary>Before the mailbox closes or changes under this window: the signature is saved, and replies that were changed are saved or let go, as the person chooses.</summary>
     internal async Task<bool> SettleAsync()
     {
-        await FlushAsync();
+        await FlushAsync(); if (Replies is { } open) await open.CatchUpAsync();
         if (Replies is not { Dirty: true } replies) return true;
         if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
         Activate(); Select(Preferences.Replies);

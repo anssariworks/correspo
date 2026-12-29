@@ -11,8 +11,11 @@ internal abstract record Node
     public sealed record All(IReadOnlyList<Node> Parts) : Node;
     public sealed record Either(IReadOnlyList<Node> Parts) : Node;
     public sealed record Not(Node Inner) : Node;
-    /// <param name="Exact">A closed phrase. Otherwise the last word may be unfinished.</param>
-    public sealed record Text(Field Field, string Folded, string[] Words, bool Exact) : Node;
+    /// <summary>Words that stand side by side.</summary>
+    /// <param name="Exact">In closed quotation marks. Otherwise the last word may be unfinished.</param>
+    /// <param name="Typed">As somebody typed it, for the find box of an open email.</param>
+    /// <param name="Piece">The folded text of a single word, which may also be a part of one outside the text of an email.</param>
+    public sealed record Text(Field Field, Stem[] Words, bool Exact, string Typed, string? Piece) : Node;
     public sealed record Is(Trait Trait, int Value) : Node;
     public sealed record Between(bool Sent, long From, long To) : Node;
     public sealed record Category(string Name) : Node;
@@ -38,12 +41,13 @@ public static class PersonWords
 }
 
 /// <summary>What a search term needs to know about its surroundings.</summary>
-internal sealed record SearchContext(DateTimeOffset Now, TimeZoneInfo Zone, DayOfWeek WeekStart);
+internal sealed record SearchContext(DateTimeOffset Now, TimeZoneInfo Zone, DayOfWeek WeekStart, bool MonthFirst = false);
 
 /// <summary>
-/// Reads words, "phrases", -exclusions, NOT, OR, brackets and Outlook-style terms such as from:nora or received:last week.
-/// Terms side by side must all match, and OR has the lowest precedence. Nothing is a syntax error, because a query is usually
-/// half typed: an operator that isn't known or isn't finished counts as ordinary words.
+/// Reads words, "phrases", -exclusions, OR, brackets and Outlook-style terms such as from:nora or received:last week.
+/// Words side by side are one piece of text and are looked for as they stand. Whatever isn't a word ends the piece: a term, quotation
+/// marks, an exclusion, a group. All of these must match, and OR has the lowest precedence. Nothing is a syntax error, because a query is
+/// usually half typed: an operator that isn't known counts as ordinary words.
 /// </summary>
 internal sealed class SearchQuery
 {
@@ -63,9 +67,30 @@ internal sealed class SearchQuery
     public SearchQuery(string query, SearchContext context)
     {
         this.context = context;
-        text = query.Length > MaxLength ? query[..MaxLength] : query;
         Shortened = query.Length > MaxLength;
+        // Pasted words bring marks nobody sees. In front of a minus or an expression they would hide it.
+        text = Bare(string.Concat((Shortened ? query[..MaxLength] : query).Where(c => !Folding.IsInvisible(c))));
         Root = Or(Field.Any);
+    }
+
+    /// <summary>Brackets hold together what OR, quotation marks, a minus or an expression divides. Around mere words they are signs of a text somebody typed or pasted, and say nothing.</summary>
+    static string Bare(string text)
+    {
+        if (!text.Contains('(')) return text;
+        var signs = text.ToCharArray();
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (IsQuote(text[i])) { do i++; while (i < text.Length && !IsQuote(text[i])); continue; }
+            if (text[i] != '(' || i > 0 && !char.IsWhiteSpace(text[i - 1]) && text[i - 1] != '(') continue;
+            // "subject: (design route)" and NOT (…) mean the group.
+            string before = text[..i].TrimEnd(); if (before.EndsWith("NOT", StringComparison.Ordinal) || Named(before[(before.LastIndexOfAny([' ', '\n', '\t', '(']) + 1)..]) && before[^1] is ':' or '\uFF1A') continue;
+            int end = text.IndexOf(')', i); if (end < 0) end = text.Length;
+            string inner = text[(i + 1)..end];
+            if (inner.Any(c => c == '(' || IsQuote(c)) || inner.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Any(w => w == "OR" || w[0] == '-' && w.Length > 1 || Named(w))) continue;
+            signs[i] = ' '; if (end < text.Length) signs[end] = ' ';
+            i = end;
+        }
+        return new(signs);
     }
 
     Node? Or(Field field)
@@ -77,43 +102,68 @@ internal sealed class SearchQuery
 
     Node? And(Field field)
     {
-        var parts = new List<Node>();
+        var parts = new List<Node>(); var beside = new StringBuilder();
+        void End() { if (Words(field, beside.ToString(), false) is { } together) parts.Add(together); beside.Clear(); }
         while (true)
         {
             Space();
             if (at >= text.Length || (text[at] == ')' && depth > 0) || Peek("OR")) break;
-            if (Take("AND")) continue;
-            if (Unary(field) is { } part) parts.Add(part);
+            // AND and NOT are words of a sentence, as in DO NOT PRINT, unless they stand at something that isn't a word.
+            if (Peek("AND") && !((beside.Length > 0 || parts.Count == 0) && Loose(at + 3, false))) { at += 3; continue; }
+            bool not = false;
+            while (at < text.Length)
+            {
+                if (Peek("NOT") && !Loose(at + 3, true)) { not = !not; at += 3; }
+                else if (Minus(at)) { not = !not; at++; }
+                else break;
+                Space();
+            }
+            if (at >= text.Length) break;
+            var (words, part) = Term(field);
+            if (words != null && !not) { if (beside.Length > 0) beside.Append(' '); beside.Append(words); continue; }
+            if (words != null) part = Words(field, words, false);
+            End(); if (part != null) parts.Add(not ? new Node.Not(part) : part);
         }
+        End();
         return parts.Count > 1 ? new Node.All(parts) : parts.FirstOrDefault();
     }
 
-    Node? Unary(Field field)
+    /// <summary>True when what follows is a word of the text, and not an expression, a group, quotation marks or an exclusion.</summary>
+    /// <param name="end">The answer when nothing follows.</param>
+    bool Loose(int from, bool end)
     {
-        bool not = false;
         while (true)
         {
-            if (Take("NOT")) not = !not;
-            else if (text[at] == '-' && at + 1 < text.Length && !char.IsWhiteSpace(text[at + 1])) { not = !not; at++; }
-            else break;
-            Space();
-            if (at >= text.Length) return null;
+            while (from < text.Length && char.IsWhiteSpace(text[from])) from++;
+            if (from >= text.Length || (text[from] == ')' && depth > 0)) return end;
+            if (text[from] == '(' || IsQuote(text[from]) || Minus(from)) return false;
+            string word = text[from..Edge(from)];
+            if (word is "NOT" or "AND") { from += word.Length; continue; }
+            return word == "OR" ? end : !Named(word);
         }
-        var node = Term(field);
-        return node == null ? null : not ? new Node.Not(node) : node;
     }
 
-    Node? Term(Field field)
+    /// <summary>A minus leaves out what it is written onto. A dash between words, or a row of them, does nothing.</summary>
+    bool Minus(int i) => text[i] == '-' && i + 1 < text.Length && text[i + 1] is var next && (next == '(' || IsQuote(next) || next != '-' && text.AsSpan(i + 1, Edge(i + 1) - i - 1).ContainsWord());
+
+    /// <summary>Where the word that begins here ends.</summary>
+    int Edge(int from)
     {
-        if (text[at] == '(') return Group(field);
-        if (text[at] == ')') { at++; return null; }
-        if (IsQuote(text[at])) { string phrase = Quoted(out bool closed); return Words(field, phrase, closed); }
+        while (from < text.Length && !char.IsWhiteSpace(text[from]) && !IsQuote(text[from]) && !(text[from] == ')' && depth > 0)) from++;
+        return from;
+    }
+
+    /// <returns>Words when what stands here is only text, which goes on with the words beside it. Otherwise what is asked for, or nothing while that is unfinished.</returns>
+    (string? Words, Node? Part) Term(Field field)
+    {
+        if (text[at] == '(') return (null, Group(field));
+        if (text[at] == ')') { at++; return ("", null); }
+        if (IsQuote(text[at])) { string phrase = Quoted(out bool closed); return (null, Words(field, phrase, closed)); }
 
         int start = at;
-        while (at < text.Length && !char.IsWhiteSpace(text[at]) && !IsQuote(text[at]) && !(text[at] == ')' && depth > 0)) at++;
-        string word = text[start..at];
+        string word = text[start..(at = Edge(start))];
         int colon = word.IndexOfAny([':', '\uFF1A']);
-        if (colon <= 0 || !word.AsSpan(0, colon).ContainsOnlyLetters()) return Words(field, word, false);
+        if (colon <= 0 || !word.AsSpan(0, colon).ContainsOnlyLetters()) return (word, null);
 
         string name = Folding.Fold(word[..colon]), value = word[(colon + 1)..];
         bool exact = false, quoted = false;
@@ -124,38 +174,34 @@ internal sealed class SearchQuery
         if (known && value.Length == 0 && !quoted)
         {
             Space();
-            if (at >= text.Length || (text[at] == ')' && depth > 0) || Peek("OR") || Peek("AND") || Peek("NOT")) return null;
+            if (at >= text.Length || (text[at] == ')' && depth > 0) || Peek("OR") || Peek("AND") || Peek("NOT")) return default;
             if (IsQuote(text[at])) value = Quoted(out exact);
-            else if (text[at] == '(') return into is { } grouped ? Group(grouped) : null;
+            else if (text[at] == '(') return (null, into is { } grouped ? Group(grouped) : null);
             else
             {
                 int from = at;
-                while (at < text.Length && !char.IsWhiteSpace(text[at]) && !IsQuote(text[at]) && !(text[at] == ')' && depth > 0)) at++;
-                value = text[from..at];
-                if (Named(value)) { at = from; return null; }
+                value = text[from..(at = Edge(from))];
+                if (Named(value)) { at = from; return default; }
             }
         }
         if (into is { } narrowed)
         {
-            if (value.StartsWith('(')) { at = start + colon + 1; return Group(narrowed); }
+            if (value.StartsWith('(')) { at = start + colon + 1; return (null, Group(narrowed)); }
             // from:- names nobody, so it says nothing. It isn't a search for the word "from".
-            return Folding.Words(Folding.Fold(value)).Length > 0 ? Words(narrowed, value, exact) : null;
+            return (null, Words(narrowed, value, exact));
         }
         if (known)
         {
-            if (Fact(name, value) is { } fact) return Count(fact);
-            if (value.Length == 0) return null;
+            if (Fact(name, value) is { } fact) return (null, Count(fact));
+            // Neither does a value that can still become one the search reads.
+            if (value.Length == 0 || Pending(name, value, exact)) return default;
             if (name == "followupflag") Unknown ??= name;
-            else if (!Pending(name, value, exact)) Misread ??= $"{name}:{(value.Length > 24 ? value[..24] + "…" : value)} wasn't understood, so it was searched as words.";
+            else Misread ??= $"{name}:{(value.Length > 24 ? value[..24] + "…" : value)} wasn't understood, so it was searched as words.";
         }
         else if (value.Length > 0 && name is "size" or "messagesize" or "bcc" or "due" or "kind") Unknown ??= name;
         // A word with a colon inside it that isn't an address on the web or a path: somebody meant an expression the search doesn't have.
         else if (value.Length > 0 && name.Length > 1 && value[0] is not ('/' or '\\') && name is not ("mailto" or "tel" or "re" or "fw" or "fwd" or "aw" or "sv")) Misread ??= $"{name}: isn't a search expression, so it was searched as words.";
-        // "10:30" stays together. "colour:blue" and "received:yest" are simply two words.
-        return new Node?[] { Words(field, name, false), Words(field, value, exact) }.OfType<Node>().ToArray() switch
-        {
-            [] => null, [var one] => one, var both => new Node.All(both),
-        };
+        return (word.EndsWith(value, StringComparison.Ordinal) ? word : word + value, null);
     }
 
     static Field? Into(string name) => name switch
@@ -176,7 +222,7 @@ internal sealed class SearchQuery
         return colon > 0 && word.AsSpan(0, colon).ContainsOnlyLetters() && Folding.Fold(word[..colon]) is var name && (Into(name) != null || facts.Contains(name));
     }
 
-    static readonly string[] spans = ["today", "yesterday", "this week", "last week", "this month", "last month", "this year", "last year"];
+    static readonly string[] spans = ["today", "yesterday", "this week", "last week", "this month", "last month", "this year", "last year", .. DateWords.Named];
     /// <summary>
     /// True while a value at the very end of the text can still become one the search reads, as "is:unr" and "before:12/3/20" can.
     /// Nothing is said about those: the notice is for what was typed to its end and still wasn't understood.
@@ -235,7 +281,7 @@ internal sealed class SearchQuery
                     "complete" or "completed" => new Node.Is(Trait.Flag, (int)FlagState.Complete), _ => null,
                 };
             case "before" or "after":
-                return DateWords.Parse((name == "before" ? "<" : ">") + value, context.Now, context.Zone, context.WeekStart) is { } side ? new Node.Between(false, side.From, side.To) : null;
+                return DateWords.Parse((name == "before" ? "<" : ">") + value, context.Now, context.Zone, context.WeekStart, context.MonthFirst) is { } side ? new Node.Between(false, side.From, side.To) : null;
             case "isread" or "read": return yes is { } read ? new Node.Is(Trait.Unread, read ? 0 : 1) : null;
             case "isflagged" or "flagged" or "flag" or "hasflag" or "followupflag":
                 if (value is "complete" or "completed") return new Node.Is(Trait.Flag, (int)FlagState.Complete);
@@ -252,7 +298,7 @@ internal sealed class SearchQuery
             case "folder": return value.Length > 0 ? new Node.Folder(value) : null;
             case "account": return value.Length > 0 ? new Node.InAccount(value) : null;
             case "received" or "sent":
-                return DateWords.Parse(value, context.Now, context.Zone, context.WeekStart) is { } range ? new Node.Between(name == "sent", range.From, range.To) : null;
+                return DateWords.Parse(value, context.Now, context.Zone, context.WeekStart, context.MonthFirst) is { } range ? new Node.Between(name == "sent", range.From, range.To) : null;
         }
         return null;
     }
@@ -266,16 +312,19 @@ internal sealed class SearchQuery
         return to == from ? "" : Folding.Fold(text[from..to]);
     }
 
-    Node? Words(Field field, string raw, bool exact)
+    Node? Words(Field field, string typed, bool exact)
     {
-        string folded = Folding.Fold(raw);
+        string folded = Folding.Fold(typed); var words = Folding.Words(folded);
+        if (words.Length > MaxTerms - terms) { Shortened = true; words = words[..(MaxTerms - terms)]; }
         // Punctuation alone, like the bars in "Cove Energy | AR26", says nothing.
-        return Folding.Words(folded) is { Length: > 0 } words ? Count(new Node.Text(field, folded, words, exact)) : null;
+        if (words.Length == 0) return null;
+        terms += words.Length;
+        return new Node.Text(field, [.. words.Select(w => Stem.Of(w, exact, words.Length == 1))], exact, typed.Trim(), exact || folded.Contains(' ') ? null : folded);
     }
 
     Node? Count(Node node)
     {
-        if (++terms <= MaxTerms) return node;
+        if (terms < MaxTerms) { terms++; return node; }
         Shortened = true;
         return null;
     }
@@ -340,12 +389,23 @@ file static class Letters
         foreach (char c in text) if (!char.IsLetter(c)) return false;
         return true;
     }
+    public static bool ContainsWord(this ReadOnlySpan<char> text)
+    {
+        foreach (char c in text) if (char.IsLetterOrDigit(c) || char.IsSurrogate(c)) return true;
+        return false;
+    }
 }
 
 /// <summary>Turns a parsed search into a condition on message m. Values travel as parameters, never as SQL text.</summary>
+/// <param name="occurs">Asks whether a full-text table has any row for an expression.</param>
 /// <param name="standing">Given for a list that shows one row for an email with copies in several mailboxes. Whether it is unread or flagged is then asked of the copy that stands for it.</param>
-internal sealed class SearchSql(List<object?> values, IReadOnlyList<(long Id, string Name, long Account)> folders, IReadOnlyList<(long Id, string Text)> accounts, Accounts? standing = null)
+internal sealed class SearchSql(List<object?> values, IReadOnlyList<(long Id, string Name, long Account)> folders, IReadOnlyList<(long Id, string Text)> accounts, Func<string, string, bool> occurs, Accounts? standing = null)
 {
+    /// <summary>More ways than this to write one sentence don't occur in anybody's mail.</summary>
+    const int Most = 64;
+    readonly Dictionary<(string Table, Stem[] Words, bool Open), string?> together = [];
+    public static bool Occurs(Db db, string table, string expression) => db.Number($"SELECT EXISTS(SELECT 1 FROM {table} WHERE {table} MATCH $1)", expression) == 1;
+
     string State(string column) => standing?.Spoken(column) ?? "m." + column;
 
     public string Condition(Node node, bool wanted = true) => node switch
@@ -374,25 +434,57 @@ internal sealed class SearchSql(List<object?> values, IReadOnlyList<(long Id, st
 
     public string Value(object? value) { values.Add(value); return "$" + values.Count; }
 
-    string Words(Node.Text t, bool wanted)
+    /// <summary>
+    /// Whether an email that was found says it itself, and doesn't only carry it in what it quotes. Its subject, its people and its files are its own.
+    /// </summary>
+    /// <param name="met">What every email in the answer fulfils anyway needn't be asked again.</param>
+    public string Own(Node node, bool met = true) => node switch
+    {
+        Node.All all => "(" + string.Join(" AND ", all.Parts.Select(p => Own(p, met))) + ")",
+        Node.Either either => "(" + string.Join(" OR ", either.Parts.Select(p => Own(p, false))) + ")",
+        Node.Text text => Words(text, true, "own"),
+        _ => met ? "1" : Condition(node),
+    };
+
+    /// <param name="body">The table to ask for the text: all of it, or only what is the email's own.</param>
+    string Words(Node.Text t, bool wanted, string body = "words")
     {
         string column = t.Field switch
         {
             Field.Subject => "subject : ", Field.From => "sender : ", Field.To => "recipients : ", Field.Cc => "copied : ", Field.Attachment => "files : ", _ => "",
         };
         // An exclusion takes whole words only. "-art" must not hide "party".
-        string phrase = "\"" + string.Join(' ', t.Words) + "\"" + (t.Exact || !wanted ? "" : " *");
+        bool open = !t.Exact && wanted;
         var places = new List<string>();
-        if (t.Field != Field.Body) places.Add(Match("head", column + phrase));
-        if (t.Field != Field.Body && !t.Exact && wanted && Fragment(t) is { } fragment) places.Add(Match("part", column + "\"" + fragment.Replace("\"", "\"\"") + "\""));
-        if (t.Field is Field.Any or Field.Body) places.Add(Match("words", phrase));
-        return "(" + string.Join(" OR ", places) + ")";
+        if (t.Field != Field.Body && Together("head", t.Words, open) is { } head) places.Add(Match("head", $"{column}({head})"));
+        if (t.Field != Field.Body && open && Fragment(t) is { } fragment) places.Add(Match("part", column + "\"" + fragment.Replace("\"", "\"\"") + "\""));
+        if (t.Field is Field.Any or Field.Body && Together("words", t.Words, open) is { } text) places.Add(Match(body, text));
+        return places.Count == 0 ? "0" : "(" + string.Join(" OR ", places) + ")";
+    }
+
+    /// <summary>
+    /// The words side by side, for a full-text table. A word that may have others written onto it is looked for in each form that occurs,
+    /// and of those only the ones that stand beside the words before them. Null when there are none.
+    /// </summary>
+    string? Together(string table, Stem[] words, bool open)
+    {
+        if (together.TryGetValue((table, words, open), out var known)) return known;
+        var begun = new List<string> { "" };
+        for (int i = 0; i < words.Length && begun.Count > 0; i++)
+        {
+            var word = words[i]; bool last = i == words.Length - 1, varied = words.Take(i + 1).Any(w => w.Varies);
+            string Phrase(string text) => $"\"{text}\"{(last && open ? " *" : "")}";
+            var forms = word.Leads.Select(l => l + word.Core).Where(f => !word.Varies || occurs(table, Phrase(f))).ToArray();
+            begun = [.. begun.SelectMany(b => forms.Select(f => i == 0 ? f : b + " " + f)).Where(p => i == 0 || !varied || occurs(table, Phrase(p))).Take(Most)];
+            if (last) return together[(table, words, open)] = begun.Count == 0 ? null : string.Join(" OR ", begun.Select(Phrase));
+        }
+        return together[(table, words, open)] = null;
     }
 
     string Match(string table, string expression) => $"m.id IN (SELECT rowid FROM {table} WHERE {table} MATCH {Value(expression)})";
 
     /// <summary>The trigram index can only find three characters or more.</summary>
-    public static string? Fragment(Node.Text t) => t.Folded.EnumerateRunes().Take(3).Count() == 3 ? t.Folded : null;
+    public static string? Fragment(Node.Text t) => t.Piece is { } piece && piece.EnumerateRunes().Take(3).Count() == 3 ? piece : null;
 }
 
 /// <summary>A draft on this computer isn't in the index, so it's searched here with the same rules.</summary>
@@ -428,15 +520,17 @@ internal sealed record DraftText(MessageHeader Header, string Account, string Bo
 /// <summary>A line of the original text around the first match.</summary>
 internal static class Snippets
 {
-    const int Before = 40, After = 120, Window = 16_000, Overlap = 400;
+    const int Before = 40, After = 120, Window = 16_000;
 
     public static string? Around(string original, IReadOnlyList<Node.Text> terms)
     {
-        for (int start = 0; start < original.Length; start += Window - Overlap)
+        // Words that stand together may begin in one window and end in the next.
+        int overlap = Math.Clamp(3 * terms.Max(t => t.Words.Sum(w => w.Core.Length + 8)), 400, Window / 2);
+        for (int start = 0; start < original.Length; start += Window - overlap)
         {
             var (folded, map) = Folding.FoldWithMap(original, start, Math.Min(Window, original.Length - start));
             foreach (var term in terms)
-                if (Folding.Find(folded, term.Words, !term.Exact) is { } hit) return Cut(original, map[hit.Start], map[hit.End - 1] + 1);
+                if (Folding.Find(folded, term.Words, !term.Exact) is { } hit) return Cut(original, map[hit.Start], Folding.After(original, map[hit.End - 1]));
         }
         return null;
     }

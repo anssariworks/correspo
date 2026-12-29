@@ -84,7 +84,7 @@ static partial class MimeEncoder
         var mixed = new Multipart("mixed") { body };
         // Plain text can't show a picture, so it travels as a file instead of disappearing.
         if (plain) foreach (var image in images) { image.ContentDisposition!.Disposition = ContentDisposition.Attachment; mixed.Add(image); }
-        foreach (var (info, bytes) in files) mixed.Add(info.Kind == AttachmentKind.Message ? Message(info, bytes) : File(info.Name, info.ContentType, Discreet(info.Name, bytes), ContentDisposition.Attachment));
+        foreach (var (info, bytes) in files) mixed.Add(info.Kind == AttachmentKind.Message ? Message(info, bytes) : File(info.Name, info.ContentType, HiddenRecipients.IsMessage(info.Name, info.ContentType) ? HiddenRecipients.Without(bytes) : bytes, ContentDisposition.Attachment));
         return mixed;
     }
 
@@ -104,7 +104,7 @@ static partial class MimeEncoder
     static (string Html, List<MimePart> Images, string? Signature) Pictures(OutgoingMessage message)
     {
         using var document = MailHtml.Parse(message.Html);
-        MailHtml.Clean(document, null);
+        MailHtml.Clean(document, null, own: true);
         if (document.Body is not { } body) return ("", [], null);
         string? signature = null;
         // The sender's own stands above the quoted messages, which keep theirs as they came.
@@ -177,36 +177,10 @@ static partial class MimeEncoder
     {
         try
         {
-            var inner = MimeMessage.Load(new MemoryStream(bytes, false));
-            WithoutBcc(inner);
+            var inner = MimeMessage.Load(new MemoryStream(HiddenRecipients.Without(bytes), false));
             return new MessagePart { Message = inner, ContentDisposition = new ContentDisposition(ContentDisposition.Attachment) { FileName = OneLine(info.Name) } };
         }
-        catch (FormatException) { return File(info.Name, "application/octet-stream", bytes, ContentDisposition.Attachment); }
-    }
-
-    /// <summary>A saved email that is attached as a file can still name its hidden recipients. Those lines stay here, and every other byte travels as it is.</summary>
-    static byte[] Discreet(string name, byte[] bytes)
-    {
-        if (!name.EndsWith(".eml", StringComparison.OrdinalIgnoreCase)) return bytes;
-        var kept = new MemoryStream(bytes.Length); int at = 0; bool hidden = false, any = false;
-        while (at < bytes.Length)
-        {
-            int end = Array.IndexOf(bytes, (byte)'\n', at) is >= 0 and var stop ? stop + 1 : bytes.Length; var line = bytes.AsSpan(at, end - at);
-            if (line.SequenceEqual("\n"u8) || line.SequenceEqual("\r\n"u8)) break;
-            // A line that begins with a space goes on with the one before it.
-            if (line[0] is not ((byte)' ' or (byte)'\t')) hidden = line.IndexOf((byte)':') is > 0 and var colon && System.Text.Encoding.ASCII.GetString(line[..colon]).Trim().ToLowerInvariant() is "bcc" or "resent-bcc";
-            if (hidden) any = true; else kept.Write(line);
-            at = end;
-        }
-        if (!any) return bytes;
-        kept.Write(bytes, at, bytes.Length - at); return kept.ToArray();
-    }
-
-    static void WithoutBcc(MimeMessage message)
-    {
-        message.Headers.RemoveAll(HeaderId.Bcc);
-        message.Headers.RemoveAll(HeaderId.ResentBcc);
-        foreach (var nested in message.BodyParts.OfType<MessagePart>()) if (nested.Message != null) WithoutBcc(nested.Message);
+        catch (FormatException) { return File(info.Name, "application/octet-stream", HiddenRecipients.Without(bytes), ContentDisposition.Attachment); }
     }
 
     static MailboxAddress Address(MailAddress person)

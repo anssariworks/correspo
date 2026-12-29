@@ -23,7 +23,7 @@ static class RecentFiles
     /// <summary>The names under which Office's programs keep their lists. They have been the same since Office 2013.</summary>
     static readonly string[] office = ["Microsoft.Office.WINWORD.EXE.15", "Microsoft.Office.EXCEL.EXE.15", "Microsoft.Office.POWERPNT.EXE.15", "Microsoft.Office.VISIO.EXE.15"];
     /// <summary>Where the shortcuts lead. Following one costs a few milliseconds, and it never changes without a new time.</summary>
-    static readonly Dictionary<(string Link, long Written), string> followed = [];
+    internal static readonly Dictionary<(string Link, long Written), string> followed = [];
 #if CHECKS
     internal static string? Folder; internal static Func<IEnumerable<IReadOnlyList<Noted>>>? Lists; internal static IReadOnlyList<(string Address, string Folder)>? Kept;
     static string Place => Folder ?? Environment.GetFolderPath(Environment.SpecialFolder.Recent);

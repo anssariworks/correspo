@@ -197,12 +197,30 @@ public sealed partial class Mailbox
             if (!done) return null;
             content = formats.Read(key, given!) with { Key = key }; raw = given!.Mime == null && given.Rtf == null ? null : given;
         }
-        return new(string.IsNullOrWhiteSpace(content.Text) ? formats.PlainText(content.Html) : content.Text, content, raw == null ? null : Drawn(content, raw));
+        string text = string.IsNullOrWhiteSpace(content.Text) ? formats.PlainText(content.Html) : content.Text;
+        return new(text, formats.Unquoted(text), content, raw == null ? null : Drawn(content, raw));
     }
 
     /// <summary>How far back pictures are fetched before anybody opens the email. Older ones come when it is opened.</summary>
     static readonly TimeSpan Fresh = TimeSpan.FromDays(14), Breath = TimeSpan.FromMilliseconds(150), Settled = TimeSpan.FromSeconds(30), Later = TimeSpan.FromMinutes(10);
     long keptBack = long.MaxValue;
+
+    /// <summary>Tells the words of older mail from those it quotes, once, after an update. The texts are here, so nothing is asked of the service.</summary>
+    /// <returns>False when new mail goes first.</returns>
+    async Task<bool> DivideAsync(CancellationToken cancel)
+    {
+        for (bool any = false; ; any = true)
+        {
+            if (snapshot.Tally.Waiting > snapshot.Tally.Unreadable) return false;
+            var next = await Store.ReadAsync((db, _) => IndexWriter.Undivided(db, BodyBatch), cancel).ConfigureAwait(false);
+            // A search on screen puts its results in order again, once and not for every few emails.
+            if (next.Count == 0) { if (any) events.Raise(new MailboxChange(MailboxAspect.Messages, [], [], [])); return true; }
+            var read = next.ConvertAll(m => (m.Id, m.Edition, m.Text, formats.Unquoted(m.Text)));
+            // What waits to be read again is counted anew, and that wakes the one who reads.
+            if (await Store.WriteAsync(db => IndexWriter.Divide(db, read), cancel, background: true).ConfigureAwait(false)) await MutateAsync((_, _) => true, cancel, background: true).ConfigureAwait(false);
+            await Task.Delay(Breath, clock, cancel).ConfigureAwait(false);
+        }
+    }
 
     /// <summary>With the search complete and nothing else to do: the readable form of older mail, then the pictures of the newest, then the room they take.</summary>
     /// <returns>When to look again. Null when there is nothing left to do.</returns>
@@ -210,6 +228,7 @@ public sealed partial class Mailbox
     {
         // The first half minute belongs to whoever has just opened the program.
         if (opened + Settled - clock.GetUtcNow() is { Ticks: > 0 } early) return early;
+        if (!await DivideAsync(cancel).ConfigureAwait(false)) return Later;
         await MakeRoomAsync(cancel).ConfigureAwait(false);
         await Store.TidyAsync().ConfigureAwait(false);
         long size = await Store.ReadAsync((db, _) => Kept.Size(db), cancel).ConfigureAwait(false); int failed = 0;

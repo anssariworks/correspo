@@ -163,7 +163,7 @@ public sealed partial class MeetingWindow : FrameWindow
             editor = new MailEditorView(desk.Surface).Named("Description").Id("Event.Body"); editor.WebPicture = MessagePictures.Written(desk.Work, () => Task.FromResult(Pref.AutoPictures)); page.DockIn(editor); WritingTools.Equip(editor, desk, this); WritingTools.Mentions(editor, required, optional);
             editor.CleanPaste = text => desk.Work.Formats.CleanPaste(text, desk.Pref.Paste);
             editor.ImagePasted = image => { string cid = Guid.NewGuid().ToString("N")[..16] + "@correspo.invalid"; pictures[cid] = (image.Bytes, image.ContentType); return Task.FromResult(cid); };
-            editor.Changed += () => { bodyTouched = true; Touch(); }; editor.FilesDropped += paths => _ = AttachAsync(paths); editor.LinkActivated += uri => Dispatcher.InvokeAsync(() => Links.Open(this, uri)); editor.SurfaceKey += (_, a) => { if (Press(a.Key, a.Modifiers)) a.Handled = true; };
+            editor.Changed += () => { bodyTouched = true; Touch(); }; editor.Returned += back => { if (!gone && bodyTouched) Block(back ? MailEditorView.Torn : MailEditorView.Stuck); }; editor.FilesDropped += paths => _ = AttachAsync(paths); editor.LinkActivated += uri => Dispatcher.InvokeAsync(() => Links.Open(this, uri)); editor.SurfaceKey += (_, a) => { if (Press(a.Key, a.Modifiers)) a.Handled = true; };
         }
         else
         {
@@ -184,7 +184,8 @@ public sealed partial class MeetingWindow : FrameWindow
         Closing += OnClosing;
         Closed += (_, _) => { gone = true; keep.Stop(); desk.Windows.Remove(this); editor?.Dispose(); reader?.Dispose(); };
         filling = false; dirty = unsaved != null && !draft; Reflect();
-        if (dirty) bars.Children.Add(ReaderView.Bar("\uE81C", $"These are your unsaved changes from {Shell.When.Long(unsaved!.At)}.", false));
+        if (dirty) bars.Children.Add(ReaderView.Bar("\uE81C", $"These are your unsaved changes from {Stamp(unsaved!.At)}.", false));
+        else if (drafted && !fresh) bars.Children.Add(ReaderView.Bar("\uE81C", $"These are your changes from {Stamp(unsaved!.At)}, kept on this PC and not sent.", false, ("Discard them", () => _ = StartOverAsync())));
     }
 
     // ---- Filling -----------------------------------------------------------------------------------------------------
@@ -202,7 +203,7 @@ public sealed partial class MeetingWindow : FrameWindow
         void Put(FrameworkElement value, string label, double top = Space.X3) { var line = new DockPanel { Margin = new(0, top, 0, 0) }; var name = LabelText(label, "Sub", Type.Secondary); name.Width = LabelColumn; name.VerticalAlignment = VerticalAlignment.Top; name.Margin = new(0, 1, 0, 0); line.DockIn(name); line.DockIn(value); form.Children.Add(line); }
         TextBlock Say(string text, string color = "Ink", double size = Type.Body) { var t = Wrapped("", color, size); t.Bidi(text); return t; }
         var e = before; var heading = Say(CalendarBook.TitleOf(e), "Ink", Type.Subject); heading.FontWeight = FontWeights.SemiBold; heading.Margin = new(0, Space.X2, 0, Space.X1); if (e.Cancelled) heading.TextDecorations = TextDecorations.Strikethrough; form.Children.Add(heading);
-        var when = new StackPanel(); when.Children.Add(Say(book.When(book.Place(e)))); if (!e.AllDay && !CalendarTime.SameTime(zone, book.Zone, e.Start)) when.Children.Add(Say($"{CalendarTime.Range(CalendarTime.In(e.Start, zone).DateTime, CalendarTime.In(e.End, zone).DateTime, false, book.Today)} in {CalendarTime.City(zone)}", "Sub", Type.Secondary)); Put(when, "When");
+        var when = new StackPanel(); when.Children.Add(Say(book.When(book.Place(e), CalendarTime.Clock24))); if (!e.AllDay && !CalendarTime.SameTime(zone, book.Zone, e.Start)) when.Children.Add(Say($"{CalendarTime.Range(CalendarTime.In(e.Start, zone).DateTime, CalendarTime.In(e.End, zone).DateTime, false, book.Today, CalendarTime.Clock24)} in {CalendarTime.City(zone)}", "Sub", Type.Secondary)); Put(when, "When");
         if (e.RecurrenceRule != null) Put(Say(scope == SeriesScope.ThisOccurrence ? "One occurrence of a series" : repeat.Describe()), "Repeat");
         if (e.Location.Length > 0) Put(Say(e.Location), "Location"); Put(Say(e.Organizer.ToString()), "Organiser");
         var people = new WrapPanel();
@@ -275,7 +276,7 @@ public sealed partial class MeetingWindow : FrameWindow
         optionalRow.Show(showOptionalRow || optional.People.Count > 0 || optional.Unresolved.Length > 0); showOptional.Show(optionalRow.Visibility != Visibility.Visible);
         roomsRow.Show(showRoomsRow || rooms.People.Count > 0 || rooms.Unresolved.Length > 0); showRooms.Show(roomsRow.Visibility != Visibility.Visible); ShowNotes(); ShowTags(); availabilityRow.Show(people && !all);
         zoneText.Text = CalendarTime.Label(zone, Start); zoneButton.Named("Time zone, " + zoneText.Text); repeatText.Text = scope == SeriesScope.ThisOccurrence ? "One occurrence of a series" : repeat.Describe(); repeatButton.Named("Repeat, " + repeatText.Text);
-        otherZone.Text = !all && !CalendarTime.SameTime(zone, book.Zone, Start) ? $"{CalendarTime.Range(CalendarTime.In(Start, book.Zone).DateTime, CalendarTime.In(End, book.Zone).DateTime, false, book.Today)} in {CalendarTime.City(book.Zone)}, your time zone" : ""; otherZone.Show(otherZone.Text.Length > 0);
+        otherZone.Text = !all && !CalendarTime.SameTime(zone, book.Zone, Start) ? $"{CalendarTime.Range(CalendarTime.In(Start, book.Zone).DateTime, CalendarTime.In(End, book.Zone).DateTime, false, book.Today, CalendarTime.Clock24)} in {CalendarTime.City(book.Zone)}, your time zone" : ""; otherZone.Show(otherZone.Text.Length > 0);
         bool practice = book.Work.Provider.Info is { Live: false }, asked = link == ICalendar.AskForMeeting; string? maker = book.Of(before.Account)?.Meetings; bool can = practice || maker != null;
         // Whether people will be able to join from afar shows at the top in plain words, before anything is sent.
         // A meeting the service has made stays one. Only a wish can be taken back.
@@ -284,11 +285,13 @@ public sealed partial class MeetingWindow : FrameWindow
         linkButton.IsEnabled = on ? free : can; linkButton.ToolTip = on ? free ? "Click to take it out again" : "A meeting that has been made can't be turned back into an ordinary one." : can ? null : NoMeetings; ToolTipService.SetShowOnDisabled(linkButton, true);
         linkText.Text = asked ? $"{maker} adds its link when you save" : link + (link != null && practice ? "  (practice link)" : ""); linkText.ToolTip = asked ? null : practice ? "A practice link on a reserved domain. It opens no real meeting." : link;
         calendarText.Text = book.Work.AccountOf(before.Account)?.Name ?? before.Account;
-        bool tell = mine && (people || before.Attendees.Count > 0); sendText.Text = tell ? fresh ? "Send" : "Send update" : "Save"; send.Named(sendText.Text); sendIcon.Text = tell ? Icons.Sent : Icons.Save; if (book.Obstacle == null) send.ToolTip = !(fresh && people) ? "Ctrl+S" : Pref.CtrlEnterSends == true ? "Ctrl+Enter" : null;
+        sendText.Text = Sends ? fresh ? "Send" : "Send update" : "Save"; send.Named(sendText.Text); sendIcon.Text = Sends ? Icons.Sent : Icons.Save; if (book.Obstacle == null) send.ToolTip = !Sends ? "Ctrl+S" : Pref.CtrlEnterSends == true ? "Ctrl+Enter" : null;
         if (!mine) send.Show(dirty);
         string name = mine ? title.Text.Trim() : CalendarBook.TitleOf(before); caption.Text = Title = name.Length > 0 ? name : fresh ? people ? "New meeting" : "New event" : "(No title)";
-        state.Text = !mine ? before.Cancelled ? "This meeting was cancelled" : "" : drafted && !dirty ? "Draft saved" : drafted ? "Draft" : ""; state.Show(state.Text.Length > 0);
+        state.Text = !mine ? before.Cancelled ? "This meeting was cancelled" : "" : drafted && !dirty ? fresh ? "Draft saved" : "Kept on this PC, not sent" : drafted && fresh ? "Draft" : ""; state.Show(state.Text.Length > 0);
     }
+    /// <summary>Whether the button sends something to others. Where it does, nothing but the button and its own shortcut may.</summary>
+    bool Sends => mine && (Invited || before.Attendees.Count > 0);
     bool Invited => required.People.Count + optional.People.Count + rooms.People.Count > 0 || required.Unresolved.Length + optional.Unresolved.Length + rooms.Unresolved.Length > 0;
     DateTimeOffset Start => CalendarTime.At((from.SelectedDate ?? DateTime.Today).Date + (allDay.IsChecked == true ? default : start.Value), zone);
     DateTimeOffset End => allDay.IsChecked == true ? CalendarTime.At((until.SelectedDate ?? from.SelectedDate ?? DateTime.Today).Date.AddDays(1), zone) : CalendarTime.At((until.SelectedDate ?? from.SelectedDate ?? DateTime.Today).Date + end.Value, zone);
@@ -326,8 +329,8 @@ public sealed partial class MeetingWindow : FrameWindow
         else
         {
             var b = (until.SelectedDate ?? day).Date + (all ? TimeSpan.FromDays(1) : end.Value);
-            // An end typed before the start on the same day means the next day, as with a late event.
-            if (!all && b <= a && source == end && until.SelectedDate == from.SelectedDate) { b = b.AddDays(1); until.SelectedDate = b.Date; } else if (!all && source == end && b - a >= TimeSpan.FromDays(1) && length < TimeSpan.FromDays(1)) { b = b.AddDays(-1); until.SelectedDate = b.Date; }
+            // An end typed before the start on the same day means the next day, as with a late event. The same time as the start doesn't mean a whole day.
+            if (!all && b < a && source == end && until.SelectedDate == from.SelectedDate) { b = b.AddDays(1); until.SelectedDate = b.Date; } else if (!all && source == end && b - a >= TimeSpan.FromDays(1) && length < TimeSpan.FromDays(1)) { b = b.AddDays(-1); until.SelectedDate = b.Date; }
             if (b > a) length = b - a;
         }
         filling = false; if (source == from) Follow(day); Reflect(); Touch(); Ask();
@@ -384,12 +387,13 @@ public sealed partial class MeetingWindow : FrameWindow
             HideAttendees = hide, RequestResponses = asks, AllowProposals = offers, Files = !filesTouched ? null : [.. files.Select(f => f.File)], HasFiles = filesTouched ? files.Count > 0 : before.HasFiles
         };
     }
-    static bool Shared(CalendarEvent a, CalendarEvent b) => (a.Title, a.Location, a.BodyHtml, a.Start, a.End, a.AllDay, a.TimeZone) != (b.Title, b.Location, b.BodyHtml, b.Start, b.End, b.AllDay, b.TimeZone) || a.RecurrenceRule != b.RecurrenceRule || a.OnlineMeetingUrl != b.OnlineMeetingUrl || b.Files != null || (a.HideAttendees, a.RequestResponses, a.AllowProposals) != (b.HideAttendees, b.RequestResponses, b.AllowProposals)
-        || !a.Attendees.Select(x => (x.Address.Address.ToLowerInvariant(), x.Optional, x.Resource)).Order().SequenceEqual(b.Attendees.Select(x => (x.Address.Address.ToLowerInvariant(), x.Optional, x.Resource)).Order());
 
     async Task ReadBodyAsync()
     {
-        if (editor == null || !Ready || !bodyTouched) return;
+        if (editor == null || !Ready) return;
+        await editor.CatchUpAsync(); if (!bodyTouched) return;
+        // The words on the page may be older than the ones that were typed. So they are looked at before they go anywhere.
+        if (!editor.Ready) throw new MailException(MailError.Invalid, await editor.BackAsync() ? MailEditorView.Torn : MailEditorView.Stuck);
         var text = await editor.HtmlAsync();
         // The calendar has no place for separate picture files, so pictures travel inside the description.
         html = Cid().Replace(text, m => pictures.TryGetValue(Uri.UnescapeDataString(m.Groups[1].Value), out var p) ? $"data:{p.Type};base64,{Convert.ToBase64String(p.Bytes)}" : m.Value);
@@ -414,7 +418,7 @@ public sealed partial class MeetingWindow : FrameWindow
     }
     async Task<bool> SendAsync()
     {
-        busy = true; send.IsEnabled = false; bars.Children.Clear(); long asked = Environment.TickCount64; bool told = false;
+        busy = true; send.IsEnabled = false; bars.Children.Clear(); long asked = Environment.TickCount64; bool told = false; answers.Clear();
         try
         {
             if (book.Obstacle is { } no) { Block(no); return false; }
@@ -425,34 +429,32 @@ public sealed partial class MeetingWindow : FrameWindow
                 if (from.SelectedDate == null || until.SelectedDate == null) { Block("Choose a date."); return false; }
                 if (End < Start || allDay.IsChecked == true && until.SelectedDate < from.SelectedDate) { Block("The end has to be after the start."); return false; }
                 await ArrivedAsync(); await required.ResolveAsync(); await optional.ResolveAsync(); await rooms.ResolveAsync();
-                if ((required.Unresolved + optional.Unresolved + rooms.Unresolved).Trim() is { Length: > 0 } unclear) { Block($"“{unclear}” is not a person or address yet. Choose someone or enter a full address."); return false; }
+                if (Unclear()) return false;
                 if (new[] { required, optional, rooms }.SelectMany(b => b.Unseen(asked)).ToList() is { Count: > 0 } guessed) { Block(string.Join(" ", guessed)); return false; }
                 await ReadBodyAsync();
             }
             // Asked again after a lost answer, the calendar recognises the event and invites nobody twice.
-            var next = Current(); if (fresh) next = next with { Uid = $"{id:N}@{(book.Work.AccountOf(next.Account)?.Address.Domain is { Length: > 0 } home ? home : "correspo.invalid")}" };
-            bool people = next.Attendees.Count + before.Attendees.Count > 0, notify = mine && people && (fresh || Shared(before, next));
-            if (mine && before.RecurrenceRule != null && scope == SeriesScope.WholeSeries && (before.Start, before.End, before.AllDay, before.TimeZone, before.RecurrenceRule) != (next.Start, next.End, next.AllDay, next.TimeZone, next.RecurrenceRule) && await ExceptionsAsync(calendar) is > 0 and var lost
-                && Dialog.Ask(this, "Change the whole series?", $"{Plural(lost, "occurrence was", "occurrences were")} changed separately. A new time or pattern puts every occurrence back in line with the series.", "Change the series", "Keep editing") != 0) return false;
-            if (notify)
+            CalendarEvent Fields() => Current() is var now && fresh ? now with { Uid = $"{id:N}@{(book.Work.AccountOf(now.Account)?.Address.Domain is { Length: > 0 } home ? home : "correspo.invalid")}" } : now;
+            var (next, opened) = (Fields(), before); int looks = 0;
+            for (bool sure = false; ; sure = true)
             {
-                var doubts = new List<string>(); if (next.Title.Length == 0) doubts.Add("It has no title."); if (next.End <= book.Work.Clock.GetUtcNow() && next.RecurrenceRule == null) doubts.Add("Its time has already passed.");
-                if (doubts.Count > 0 && Dialog.Ask(this, "Send this meeting?", string.Join(" ", doubts), "Send", "Keep editing") != 0) return false;
+                var news = !mine ? EventNews.Nobody : !fresh ? EventChanges.News(opened, next) : next.Attendees.Count > 0 ? EventNews.Everyone : EventNews.Nobody;
+                var some = await AskedAsync(calendar, opened, next, news, sure); if (some == null) return false;
+                // The calendar may have been asked something meanwhile, and the fields stayed open. What was entered then goes along.
+                if (mine && looks++ < 3) { await ReadBodyAsync(); if (Unclear()) return false; var now = Fields(); if (EventChanges.Between(next, now) != EventPart.None) { next = now; continue; } }
+                // Shown in the calendar at once, and this window steps aside. It comes back with the reason if the service says no.
+                told = news != EventNews.Nobody; await KeepAsync(); var going = book.Begin(Going(next, opened)); Leave(); bool done = false; EventClash? clash = null;
+                try { await calendar.SaveEventAsync(next, scope, told, book.Work.Life, some == true, fresh ? null : opened); done = true; } catch (EventClash ex) { clash = ex; } finally { book.End(going, done); }
+                if (clash != null)
+                {
+                    told = false; if (!Return("Not saved. It was changed somewhere else while it was open here.") || leaving) return false;
+                    var choice = ClashDialog.Ask(this, book, clash, "Keep editing"); if (choice == ClashDialog.Choice.Back) return false;
+                    looks = 3; (next, opened) = (choice == ClashDialog.Choice.Mine ? clash.Mine : clash.Theirs, clash.Now); bars.Children.Clear(); if (EventChanges.Between(opened, next) != EventPart.None) continue;
+                }
+                closing = true; dirty = false; book.DropDraft(id); UnsavedEvent.Forget(book.Work, id); if (told) book.Work.Mailbox.RememberRecipients(next.Attendees.Select(a => a.Address));
+                Desk.Say(clash != null ? "Nothing was sent. The meeting stays as it was changed elsewhere." : told ? fresh ? "Invitation sent" : next.Attendees.Count == 0 ? "Saved. The people you removed were told." : some == true ? "Update sent to the people who changed" : "Update sent to everyone" : "Saved in your calendar");
+                break;
             }
-            // Microsoft tells everyone of any other change. Only when nothing but the list of people is new can the others be left in peace, and then it is the organiser's choice.
-            bool some = false;
-            if (notify && !fresh && Moves(before, next) is (var added, var left) && added + left > 0 && next.Attendees.Count > added && !Shared(before with { Attendees = next.Attendees }, next))
-            {
-                string who = left == 0 ? "added" : added == 0 ? "removed" : "added or removed", one = added + left == 1 ? "person" : "people";
-                int answer = Dialog.Ask(this, "Who gets the update?", $"You {(left == 0 ? "added" : added == 0 ? "removed" : "changed")} {(left == 0 || added == 0 ? Plural(added + left, "person", "people") : "the list of people")}. Nothing else in the meeting is different.{(added > 0 && next.HasFiles ? " The files in it only go along when everyone gets the update." : "")}", $"Only the {one} {who}", "Everyone", "Keep editing");
-                if (answer is not (0 or 1)) return false;
-                some = answer == 0;
-            }
-            // Shown in the calendar at once, and this window steps aside. It comes back with the reason if the service says no.
-            told = notify; await KeepAsync(); var going = book.Begin(Going(next)); Leave(); bool done = false;
-            try { await calendar.SaveEventAsync(next, scope, notify, book.Work.Life, some); done = true; } finally { book.End(going, done); }
-            closing = true; dirty = false; if (fresh) book.DropDraft(id); UnsavedEvent.Forget(book.Work, id); if (notify) book.Work.Mailbox.RememberRecipients(next.Attendees.Select(a => a.Address));
-            Desk.Say(notify ? fresh ? "Invitation sent" : next.Attendees.Count == 0 ? "Saved. The people you removed were told." : some ? "Update sent to the people who changed" : "Update sent to everyone" : "Saved in your calendar");
             if (!gone && !leaving) Close();
             return true;
         }
@@ -461,16 +463,52 @@ public sealed partial class MeetingWindow : FrameWindow
             ? $"It isn't certain that this was sent. {Desk.Explain(ex)} Sending it again is safe: nobody is told twice." : "Not saved. " + Desk.Explain(ex)); return false; }
         finally { busy = false; if (!gone) send.IsEnabled = book.Obstacle == null; }
     }
-    /// <summary>How many people came to the meeting and how many left it.</summary>
-    static (int Added, int Gone) Moves(CalendarEvent a, CalendarEvent b) => (b.Attendees.Count(x => !a.Attendees.Any(y => y.Address.Same(x.Address.Address))), a.Attendees.Count(x => !b.Attendees.Any(y => y.Address.Same(x.Address.Address))));
-    async Task<int> ExceptionsAsync(ICalendar calendar)
+    /// <summary>Whether somebody typed a name that belongs to nobody yet. Says so.</summary>
+    bool Unclear()
     {
-        var now = book.Work.Clock.GetUtcNow();
-        return (await calendar.EventsAsync(before.Account, now.AddDays(-7), now.AddDays(400), book.Work.Life)).Count(e => e.Uid == before.Uid && e.IsException);
+        if ((required.Unresolved + optional.Unresolved + rooms.Unresolved).Trim() is not { Length: > 0 } unclear) return false;
+        Block($"“{unclear}” is not a person or address yet. Choose someone or enter a full address."); return true;
+    }
+    /// <summary>What was answered while this goes out. When something was entered meanwhile everything is looked at again, and nobody wants to hear the same question twice.</summary>
+    readonly Dictionary<string, int> answers = [];
+    int Once(string title, string why, params string[] buttons) => answers.TryGetValue(title + why, out int known) ? known : answers[title + why] = Dialog.Ask(this, title, why, buttons);
+    /// <summary>What has to be asked before this goes out. Null when the person backs out, and otherwise whether only those who came or went hear of it.</summary>
+    /// <param name="sure">Whether they have already said that they want to send it as it is.</param>
+    async Task<bool?> AskedAsync(ICalendar calendar, CalendarEvent opened, CalendarEvent next, EventNews news, bool sure)
+    {
+        var changed = fresh ? EventPart.None : EventChanges.Between(opened, next);
+        if (mine && opened.RecurrenceRule != null && scope == SeriesScope.WholeSeries && (changed & EventPart.Time) != 0 && await ApartAsync(calendar, opened) is { } apart && Once("Change the whole series?", apart, "Change the series", "Keep editing") != 0) return null;
+        if (news == EventNews.Nobody) return false;
+        if (!sure)
+        {
+            var doubts = new List<string>(); if (next.Title.Length == 0) doubts.Add("It has no title."); if (next.End <= book.Work.Clock.GetUtcNow() && next.RecurrenceRule == null) doubts.Add("Its time has already passed.");
+            if (doubts.Count > 0 && Once("Send this meeting?", string.Join(" ", doubts), "Send", "Keep editing") != 0) return null;
+        }
+        if (fresh || (changed & ~EventChanges.Own) != EventPart.People) return false;
+        var (added, left, other) = EventChanges.Moves(opened, next); string own = (changed & EventChanges.Own) != 0 ? " Your own settings are saved too, and nobody hears of those." : "";
+        // Somebody who no longer has to come, or now does, is a change to the meeting itself.
+        if (other > 0) return opened.Attendees.Count + added < 2 || Once("Everyone gets the update", $"You changed who has to come. Everyone in the meeting hears of that.{own}", "Send to everyone", "Keep editing") == 0 ? false : null;
+        // Microsoft tells everyone of any other change. Only when nothing but the list of people is new can the others be left in peace, and then it is the organiser's choice.
+        if (news != EventNews.OnlyThoseChanged || next.Attendees.Count <= added) return false;
+        string who = left == 0 ? "added" : added == 0 ? "removed" : "added or removed", one = added + left == 1 ? "person" : "people";
+        return Once("Who gets the update?", $"You {(left == 0 ? "added" : added == 0 ? "removed" : "changed")} {(left == 0 || added == 0 ? Plural(added + left, "person", "people") : "the list of people")}. Nothing else in the meeting is different.{own}{(added > 0 && next.HasFiles ? " The files in it only go along when everyone gets the update." : "")}", $"Only the {one} {who}", "Everyone", "Keep editing") switch { 0 => true, 1 => false, _ => null };
+    }
+    /// <summary>What a new time or pattern does to the dates of a series that were changed or cancelled. Null when there are none.</summary>
+    async Task<string?> ApartAsync(ICalendar calendar, CalendarEvent series)
+    {
+        const string back = "A new time or pattern puts every date back in line with the series.";
+        try
+        {
+            var apart = await calendar.ApartAsync(series, book.Work.Life); if (apart.Changed + apart.Cancelled == 0) return null;
+            string changed = Plural(apart.Changed, "date was changed", "dates were changed") + " separately", cancelled = apart.Cancelled == 1 ? "1 was cancelled" : $"{apart.Cancelled:N0} were cancelled";
+            return $"{(apart.Cancelled == 0 ? changed : apart.Changed == 0 ? Plural(apart.Cancelled, "date was cancelled", "dates were cancelled") : changed + " and " + cancelled)}. {back}{(apart.Cancelled > 0 ? " A cancelled date can come back, so look at the calendar afterwards." : "")}";
+        }
+        // Not knowing is no reason to keep silent, and none to stand in the way either.
+        catch (MailException ex) when (ex.Error != MailError.Offline) { return $"Correspo couldn't find out whether single dates were changed or cancelled. {back} A cancelled date can come back, so look at the calendar afterwards."; }
     }
     async Task AnswerAsync(ResponseStatus r, ReplyMode mode)
     {
-        var task = book.RespondAsync(this, before, r, mode); working = task; if (await task is not { } answered) return;
+        var task = book.RespondAsync(this, before, r, mode, scope); working = task; if (await task is not { } answered) return;
         // The answer decides how the time is shown, but a reminder or privacy change made here still has to be saved.
         bool changed = dirty; var kept = Current(); before = answered; filling = true; showAs.SelectedIndex = (int)answered.ShowAs; filling = false;
         dirty = changed && (kept.ReminderMinutes != answered.ReminderMinutes || kept.Private != answered.Private); if (dirty) await SaveAsync(); else Finish();
@@ -502,7 +540,9 @@ public sealed partial class MeetingWindow : FrameWindow
             if (!dirty) { UnsavedEvent.Forget(book.Work, id); return; }
         }
         if (busy) { e.Cancel = true; return; }
-        if (!dirty) { UnsavedEvent.Forget(book.Work, id); return; }
+        // Whoever closes the window right after the last word is asked about it as well. A page that doesn't answer holds nobody up.
+        if (!dirty && editor != null && Ready) { Wait(Task.WhenAny(editor.CatchUpAsync(), Task.Delay(TimeSpan.FromSeconds(1)))); if (closing || gone) return; if (busy) { e.Cancel = true; return; } }
+        if (!dirty) { UnsavedEvent.Forget(book.Work, id); if (drafted && !fresh) Desk.Say($"Your changes to “{caption.Text}” are kept on this PC and not sent.", "Open", () => book.OpenDraft(Owner as FrameWindow ?? book.Main ?? Desk.Windows.First(), id)); return; }
         if (fresh && !drafted && !Entered) { closing = true; dirty = false; UnsavedEvent.Forget(book.Work, id); return; }
         // Closing can't wait for a task, and whoever closes the window may close the mailbox next. So this answers before it returns.
         Wait(KeepAsync());
@@ -530,12 +570,11 @@ public sealed partial class MeetingWindow : FrameWindow
     {
         switch (key, mods)
         {
-            case (Key.S, ModifierKeys.Control): case (Key.Enter, ModifierKeys.Control) when Pref.CtrlEnterSends == true:
-                // As in Outlook, saving a new meeting keeps it and sends nothing.
-                if (key == Key.S && fresh && Invited) Dispatcher.InvokeAsync(SaveDraftAsync); else if (mine || dirty) Dispatcher.InvokeAsync(SaveAsync);
-                return true;
+            // Saving keeps what was written and tells nobody. Where the button would send it, it is kept on this PC instead of in the calendar.
+            case (Key.S, ModifierKeys.Control) when Sends: Dispatcher.InvokeAsync(SaveDraftAsync); return true;
+            case (Key.S, ModifierKeys.Control): case (Key.Enter, ModifierKeys.Control) when Pref.CtrlEnterSends == true: if (mine || dirty) Dispatcher.InvokeAsync(SaveAsync); return true;
             case (Key.V, ModifierKeys.Control) when mine && Clipped() is { Length: > 0 } paths: _ = AttachAsync(paths); return true;
-            case (Key.Escape, 0) when !start.IsDropDownOpen && !end.IsDropDownOpen && !from.IsDropDownOpen && !until.IsDropDownOpen && !reminder.IsDropDownOpen && !showAs.IsDropDownOpen && Mouse.Captured == null: Dispatcher.InvokeAsync(Close); return true;
+            case (Key.Escape, 0) when !from.IsDropDownOpen && !until.IsDropDownOpen && !reminder.IsDropDownOpen && !showAs.IsDropDownOpen && Mouse.Captured == null: Dispatcher.InvokeAsync(Close); return true;
             default: return false;
         }
     }

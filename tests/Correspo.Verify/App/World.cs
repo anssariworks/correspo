@@ -93,7 +93,7 @@ public sealed class World : IAsyncDisposable
     public static List<ContextMenu> Menus() => [.. PresentationSource.CurrentSources.OfType<PresentationSource>().Where(s => s.CheckAccess() && s.RootVisual != null).SelectMany(s => All<ContextMenu>(s.RootVisual)).Where(m => m.IsOpen)];
     public static async Task SettleAsync(int milliseconds = 250) { await Task.Delay(milliseconds); await Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle); }
     /// <summary>Waits a few seconds for something to become so, and says whether it did.</summary>
-    public static async Task<bool> SoonAsync(Func<bool> so) { var limit = DateTime.UtcNow.AddSeconds(4); while (!so() && DateTime.UtcNow < limit) await Task.Delay(30); await World.SettleAsync(60); return so(); }
+    public static async Task<bool> SoonAsync(Func<bool> so, double seconds = 4) { var limit = DateTime.UtcNow.AddSeconds(seconds); while (!so() && DateTime.UtcNow < limit) await Task.Delay(30); await World.SettleAsync(60); return so(); }
     public static async Task UntilAsync(Func<bool> done, string what, double seconds = 12)
     {
         var limit = DateTime.UtcNow.AddSeconds(seconds);
@@ -114,9 +114,11 @@ public sealed class World : IAsyncDisposable
     public static T ById<T>(DependencyObject root, string id) where T : FrameworkElement =>
         All<T>(root).FirstOrDefault(e => AutomationProperties.GetAutomationId(e) == id) ?? throw new InvalidOperationException($"No {typeof(T).Name} with id {id}");
     /// <summary>Clicks through the control's own automation peer, which respects IsEnabled.</summary>
-    public static void Click(ButtonBase b)
+    /// <param name="line">Who presses it, so that a button nobody could see is found again in the checks.</param>
+    public static void Click(ButtonBase b, [System.Runtime.CompilerServices.CallerFilePath] string file = "", [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
         if (!b.IsEnabled) throw new InvalidOperationException("Button is disabled: " + AutomationProperties.GetName(b));
+        if (!b.IsVisible) Suite.Hidden(AutomationProperties.GetName(b) is { Length: > 0 } name ? name : AutomationProperties.GetAutomationId(b) is { Length: > 0 } id ? id : b.Content?.ToString() ?? b.GetType().Name, $"{Path.GetFileNameWithoutExtension(file)}:{line}");
         b.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, b));
     }
     public static void Click(MenuItem item)
@@ -169,7 +171,8 @@ public sealed class World : IAsyncDisposable
                 using var png = new MemoryStream();
                 // On a busy PC the browser now and then refuses a picture of its page. That says nothing about the page, so it is asked again for a few seconds. A page that is really gone still fails.
                 for (int left = 12; ; left--)
-                    try { if (surface is MailReaderView r) await r.CaptureAsync(png); else await ((MailEditorView)surface).CaptureAsync(png); break; }
+                    // A page that is covered in this very moment never answers.
+                    try { await (surface is MailReaderView r ? r.CaptureAsync(png) : ((MailEditorView)surface).CaptureAsync(png)).WaitAsync(TimeSpan.FromSeconds(20)); break; }
                     catch (System.Runtime.InteropServices.COMException) when (left > 0) { png.SetLength(0); await Task.Delay(400); }
                 if (png.Length == 0) continue;
                 png.Position = 0;
@@ -177,6 +180,13 @@ public sealed class World : IAsyncDisposable
                 var at = page.TransformToAncestor(content).TransformBounds(new Rect(0, 0, page.ActualWidth, page.ActualHeight)); at.Scale(window.TextScale, window.TextScale);
                 dc.DrawImage(BitmapFrame.Create(png, BitmapCreateOptions.None, BitmapCacheOption.OnLoad), at);
             }
+            // An open menu is a window of its own, so it is drawn where it stands on the screen.
+            if (PresentationSource.FromVisual(content)?.CompositionTarget is { } here)
+                foreach (var menu in Menus().Where(m => m.IsVisible && m.ActualWidth > 1 && PresentationSource.FromVisual(m) != null))
+                {
+                    var from = here.TransformFromDevice.Transform((Vector)(menu.PointToScreen(new()) - content.PointToScreen(new()))); var at = new Rect(from.X, from.Y, menu.ActualWidth, menu.ActualHeight);
+                    if (at.IntersectsWith(new Rect(0, 0, w, h))) dc.DrawRectangle(new VisualBrush(menu) { Stretch = Stretch.Fill }, null, at);
+                }
         }
         var bitmap = new RenderTargetBitmap((int)(w * scale), (int)(h * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         bitmap.Render(visual);
@@ -196,5 +206,5 @@ public sealed class World : IAsyncDisposable
         Main.Close();
         await SettleAsync(50);
     }
-    public async ValueTask DisposeAsync() => await CloseAsync();
+    public async ValueTask DisposeAsync() { try { await CloseAsync(); } catch (Exception ex) { Suite.Late(ex.Message); } }
 }

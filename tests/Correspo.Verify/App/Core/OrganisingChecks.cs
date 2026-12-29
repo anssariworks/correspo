@@ -281,11 +281,11 @@ sealed class ReminderAndNoticeChecks : IChecks
             suite.Equal(FlagState.Flagged, (await w.RowAsync(a)).Header.Flag.State, "and the message keeps its flag");
             await desk.SetFlagAsync([await w.RowAsync(b)], new(FlagState.Flagged, desk.Work.Now.AddDays(1), desk.Work.Now.AddMinutes(10))); await Look(); late = b; await World.SettleAsync(200);
         }
-        clock.Advance(TimeSpan.FromHours(3)); CalendarReminders.Automatic = true;
+        clock.Advance(TimeSpan.FromDays(5)); CalendarReminders.Automatic = true;
         await using (var w = await World.OpenAsync(suite, "followups", profile, p => p.Theme = "Dark", clock: clock))
         {
             var r = CalendarBook.For(w.Desk).Reminders; await w.IndexedAsync(); await World.SettleAsync(300); await r.CheckAsync(); await World.UntilAsync(() => r.Window is { IsLoaded: true }, "the reminder after the restart");
-            suite.Check(r.Window!.Items.Count == 1 && r.Window.Items[0].Mail?.Key == late, "a reminder that came while Correspo was closed appears at the next start, and a dismissed one doesn't", string.Join("|", r.Window.Items.Select(i => i.Mail?.Header.Subject)));
+            suite.Check(r.Window!.Items.Count == 1 && r.Window.Items[0].Mail?.Key == late, "a reminder that came while Correspo was closed for five days appears at the next start, and a dismissed one doesn't", string.Join("|", r.Window.Items.Select(i => i.Mail?.Header.Subject)));
             await World.ShotAsync(r.Window, Path.Combine(suite.Evidence, "followup-reminder-dark.png"));
         }
         CalendarReminders.Automatic = false;

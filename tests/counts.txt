@@ -1,0 +1,204 @@
+Accounts|50
+Accounts together|54
+App performance|18
+Attachments|28
+Bring back, open and paste|22
+Browsing safety|46
+Browsing under pressure|21
+Browsing while writing|13
+Calendar|101
+Calendar at once|36
+Calendar details|44
+Calendar invitations|55
+Calendar people|42
+CalendarLooks|18
+CalendarMeetings|55
+Changed elsewhere|18
+Choosing a service|79
+Choosing files|51
+Command bar|4
+Command bar 100|8
+Command bar 150|8
+Command bar 200|8
+Company signatures|52
+Composer|70
+Composer in every size|29
+Composer under review|26
+Controlled calendar|69
+Controlled delivery|102
+Controlled mailbox|142
+Controlled meetings|34
+Core loop|43
+Draft survival|26
+Drafts|52
+Drafts after a new start|11
+Drafts from elsewhere|20
+Drafts in the mailbox|303
+Drafts that went elsewhere|23
+Drafts, the owner's day|607
+Drafts, the owner's day, in the window|10
+Dragging by hand|2
+Editor surface|301
+Emails in tabs|43
+Files before they are sent|86
+Files in a chain|26
+Finding|47
+Foldera|42
+Folders and own signatures|48
+Fonts for writing|68
+Fonts leaving the editor|30
+Formats reading|54
+Formats repaired|121
+Formats rich text|34
+Formats showing|93
+Formats writing|58
+Foundations|148
+Frames on screen|8
+From a file to its email|116
+Graph mail · changes and receipts|129
+Graph mail · folders|28
+Graph mail · mapping|56
+Graph mail · recall|37
+Graph mail · sending|58
+Graph mail · sending later|30
+Graph mail · sending later in trouble|1
+Graph mail · sending with lost answers|22
+Graph mail · sending, closed or taken back|3
+Graph mail · sync|53
+Graph mail · sync in trouble|67
+Graph mail · taking a later one back|1
+Graph mail · text first|25
+Graph mail · watching and connection|31
+Graph mail · with the index on top|20
+Hostile mail|15
+Imap changes|256
+Imap listening|25
+Imap mapping|96
+Imap receipts|45
+Imap sending|188
+Imap sign-in|92
+Imap sync|116
+Imap sync under fire|17
+Imap text first|26
+Imap with the index on top|42
+Imap with the outbox on top|39
+Keyboard and names|20
+Last words|7
+Layout|37
+Leaving in a hurry|12
+Leaving safely|25
+List search|78
+List search under review|66
+Live mapping|56
+Live safety|16
+Live sync|69
+Look|1
+Look edit|1
+Look eight|1
+Look five|1
+Look low|1
+Look nine|1
+Look panes|1
+Look seven|1
+Look six|1
+Look ten|1
+Mail server in the window|21
+Mailbox changes|28
+Meeting changes|33
+Meeting stories|25
+Meeting times|85
+Meeting updates|14
+Menus and folders|17
+Message parts|18
+Message rows|84
+Microsoft 365 in the window|55
+Microsoft as one connection|12
+Microsoft calendar|144
+Microsoft meeting files|40
+Microsoft meetings|81
+Microsoft people and rules|82
+Microsoft rules in full|108
+Microsoft, changed elsewhere|33
+Names, files and drafts by hand|20
+Navigation|39
+New in Correspo|39
+Nobody can tell|11
+Notifications and mail app|76
+Organising under strain|23
+Outbox|103
+Outlook habits|25
+Panes and fields|26
+People as you write|16
+Pictures and receipts|75
+Planning|71
+Practice subjects|45
+Practice world|54
+Preferences|145
+Program file|16
+Quiet subjects|18
+Races|12
+Reader|51
+Reader in the dark|38
+Reader on screen|3
+Reader surface|69
+Reading files|42
+Reading under pressure|26
+Recipients|29
+Reminders and new mail|37
+Safely saved|29
+Save all|5
+Schedule send|39
+Scrolling|14
+Search results|27
+Search safety|23
+Search side by side|72
+Search stories|19
+Search stories in the window|13
+Searched words in the reader|33
+Senders and mailing lists|62
+Sending again|10
+Sending safely|21
+Settings file|53
+Settings stay safe|26
+Several accounts|42
+Sidebar|39
+Signatures|41
+Signing in|80
+Store changes|24
+Store content|28
+Store kept mail|71
+Store lists|41
+Store performance|11
+Store recipients|10
+Store rules by hand|9
+Store search|123
+Store subject folders|41
+Store subject rule|100
+Store subject text|57
+Store sync|45
+Suggested words|27
+Suggested words in the editor|82
+Synonyms|29
+The last word typed|13
+The right email|28
+Theme and menus|43
+Threads beside the window|10
+Today, yesterday, older|40
+Tools automatic replies|50
+Tools people|35
+Tools recall|37
+Tools rules|62
+Tools rules by hand|7
+Tools rules in full|41
+Uncertain send|24
+Updates|39
+Waiting for an email|47
+Website|15
+Welcome|89
+Wheel everywhere|20
+Window|68
+Writing help in the editor|173
+Writing in a hurry|12
+Writing safety|29
+Writing suggestions|90
+Writing suggestions performance|6

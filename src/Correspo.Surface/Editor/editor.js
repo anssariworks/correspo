@@ -553,9 +553,10 @@ for (const type of ['click', 'auxclick']) document.addEventListener(type, e => {
 /** Sends the content of files that have no path of their own, such as a copied picture or an attachment dragged out of another program. */
 async function send(via, files) {
   const token = settings.token; // reading takes a moment, and the next draft may be open by then
+  if (files.length) post({ type: 'coming', taken: files.length }); // so that nothing is sent without them
   for (const file of files) {
     const data = await new Promise((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result); r.onerror = fail; r.readAsDataURL(file); }).catch(() => null);
-    if (data === null) continue;
+    if (data === null) { chrome.webview.postMessage({ type: 'file', token, via, name: file.name }); continue; }
     const size = file.type.startsWith('image/') ? await createImageBitmap(file).catch(() => null) : null;
     chrome.webview.postMessage({ type: 'file', token, via, name: file.name, contentType: file.type, data: data.slice(data.indexOf(',') + 1), width: size?.width ?? 0, height: size?.height ?? 0 });
     size?.close();
@@ -659,7 +660,7 @@ function swapWord(text) {
 function respell() { editor.spellcheck = false; editor.offsetWidth; editor.spellcheck = true; return true; }
 function settleSlip(take) { if (slip) { fix.settle(slip, take); slip = null; tell(); } return true; }
 
-let telling = 0, saving = 0, told = '';
+let telling = 0, saving = 0, told = '', edits = 0;
 function tell() {
   if (!loaded || telling) return;
   telling = setTimeout(() => {
@@ -677,7 +678,7 @@ document.addEventListener('selectionchange', () => {
 history.onChange(() => {
   tell(); handles.changed(); ghost.check();
   // From the first change, not the last: someone who never stops typing still gets saved.
-  if (loaded) saving ||= setTimeout(() => { saving = 0; post({ type: 'changed' }); }, 100);
+  if (loaded) saving ||= setTimeout(() => { saving = 0; post({ type: 'changed', ticket: ++edits }); }, 100);
 });
 
 /* ---------- Dark page ---------- */
@@ -709,7 +710,7 @@ function paper(background, foreground, dark, tones) {
 function load(next) {
   loaded = false;
   clearTimeout(telling); clearTimeout(saving);
-  telling = saving = 0; told = ''; pending = fresh = source = armed = lent = null; held.clear(); paintFormat('stop');
+  telling = saving = edits = 0; told = ''; pending = fresh = source = armed = lent = null; held.clear(); paintFormat('stop');
   settings = next;
   token = next.token;
   imagesFrom(next.images);
@@ -745,6 +746,8 @@ window.correspo = {
   about: offers, swapWord, respell, settleSlip, cropped: (ticket, id) => handles.cropped(ticket, id ? imageAddress(id) : null),
   load, exec, insertHtml, insertText, insertImage, replaceSignature, paper,
   html: () => { if (!loaded) throw new Error('No document'); if (!settings.readOnly && !composing) history.quiet(() => { fonts.unmark(); fonts.stateAll({ font: settings.fontFamily, size: settings.fontSize }, quoteMarks); }); return mailHtml(editor.innerHTML.replace(/(<div\b[^<>]*\bdata-signature="company:[^<>]*?) contenteditable="false"/g, '$1')); },
+  // How often something was changed, with a change that is about to be told. What is told later carries its own number.
+  edits: () => { if (saving) { clearTimeout(saving); saving = 0; edits++; } return edits; },
   hold: () => { held.set(++ticket, range().cloneRange()); return ticket; },
   focus: start => { editor.focus({ preventScroll: true }); if (start) { caretStart(editor); scrollTo(0, 0); } else range(); return true; },
 };

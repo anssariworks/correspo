@@ -183,7 +183,7 @@ public sealed partial class Mailbox
         };
         Advance(account, new(false, 0, 0, text), ended);
         // A sync that worked proves the connection, so bodies needn't wait for their own retry.
-        if (problem == null && refusal == null && snapshot.Tally.Waiting > 0) bodyWorker.Request();
+        if (problem == null && refusal == null && snapshot.Tally.Waiting > 0) bodyWorker.Hurry();
     }
 
     void Report()

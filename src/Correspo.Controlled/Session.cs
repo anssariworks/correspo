@@ -160,14 +160,14 @@ sealed class Session(ControlledService service, string[] accounts) : IMailProvid
     public Task<SubmissionState> SubmissionAsync(string account, string token, CancellationToken cancel) => ReadAsync(account, w => Delivery.Look(w, account, token), cancel);
     public Task<bool> CancelDeferredAsync(string account, string token, CancellationToken cancel) => WriteAsync(account, w => Delivery.Cancel(w, account, token), cancel);
 
-    public Task<(OnlineDraft? Draft, bool Kept)> DraftAsync(string account, string? id, string mark, CancellationToken cancel) => ReadAsync(account, w => Items.Draft(w, account, id, mark), cancel);
+    public Task<(OnlineDraft? Draft, DraftFate Fate)> DraftAsync(string account, string? id, string mark, CancellationToken cancel) => ReadAsync(account, w => Items.Draft(w, account, id, mark), cancel);
     public Task<OnlineDraft> PutDraftAsync(Submission draft, string? over, CancellationToken cancel) => WriteAsync(draft.Account, w => Items.PutDraft(w, draft, over), cancel);
 
     // People
 
     public Task<IReadOnlyList<Person>> FindPeopleAsync(string account, string text, int limit, CancellationToken cancel) => ReadAsync<IReadOnlyList<Person>>(account, w => People.Search(w, account, text, limit), cancel);
     public Task<IReadOnlyList<Person>> ContactsAsync(string account, CancellationToken cancel) => ReadAsync<IReadOnlyList<Person>>(account, w => People.Contacts(w, account), cancel);
-    public Task<Person> SaveContactAsync(string account, Person person, CancellationToken cancel) => WriteAsync(account, w => People.Save(w, account, person), cancel);
+    public Task<Person> SaveContactAsync(string account, Person person, CancellationToken cancel, Person? opened = null) => WriteAsync(account, w => People.Save(w, account, person, opened), cancel);
     public Task DeleteContactAsync(string account, string id, CancellationToken cancel) => WriteAsync(account, w => People.Delete(w, account, id), cancel);
     /// <summary>Only the practice world has pictures. A service that a check filled with people of its own has none.</summary>
     public Task<byte[]?> PictureAsync(string account, string address, CancellationToken cancel) => ReadAsync(account, w => w.Meta("world") != null ? PracticeWorld.Portrait(address) : null, cancel);
@@ -181,16 +181,17 @@ sealed class Session(ControlledService service, string[] accounts) : IMailProvid
     // Automatic replies and rules
 
     public Task<AutomaticReplies> AutomaticRepliesAsync(string account, CancellationToken cancel) => ReadAsync(account, w => AutomaticAnswers.Get(w, account), cancel);
-    public Task SetAutomaticRepliesAsync(string account, AutomaticReplies value, CancellationToken cancel) => WriteAsync(account, w => AutomaticAnswers.Set(w, account, value), cancel);
+    public Task<AutomaticReplies> SetAutomaticRepliesAsync(string account, AutomaticReplies value, CancellationToken cancel, AutomaticReplies? opened = null) => WriteAsync(account, w => AutomaticAnswers.Set(w, account, value, opened), cancel);
     public Task<IReadOnlyList<MailRule>> RulesAsync(string account, CancellationToken cancel) => ReadAsync<IReadOnlyList<MailRule>>(account, w => Rules.All(w, account), cancel);
-    public Task<MailRule> SaveRuleAsync(string account, MailRule rule, CancellationToken cancel) => WriteAsync(account, w => Rules.Save(w, account, rule), cancel);
+    public Task<MailRule> SaveRuleAsync(string account, MailRule rule, CancellationToken cancel, MailRule? opened = null) => WriteAsync(account, w => Rules.Save(w, account, rule, opened), cancel);
     public Task DeleteRuleAsync(string account, string id, CancellationToken cancel) => WriteAsync(account, w => Rules.Delete(w, account, id), cancel);
 
     // Calendar
 
     public Task<IReadOnlyList<CalendarEvent>> EventsAsync(string account, DateTimeOffset from, DateTimeOffset to, CancellationToken cancel) => ReadAsync<IReadOnlyList<CalendarEvent>>(account, w => Calendars.Between(w, account, from, to), cancel);
     public Task<CalendarEvent?> EventByUidAsync(string account, string uid, DateTimeOffset? occurrence, CancellationToken cancel) => ReadAsync(account, w => Calendars.ByUid(w, account, uid, occurrence), cancel);
-    public Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel, bool onlyChanged = false) => WriteAsync(value.Account, w => Calendars.Save(w, value, scope, notify, onlyChanged), cancel);
+    public Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel, bool onlyChanged = false, CalendarEvent? opened = null) => WriteAsync(value.Account, w => Calendars.Save(w, value, scope, notify, onlyChanged, opened), cancel);
+    public Task<SeriesApart> ApartAsync(CalendarEvent series, CancellationToken cancel) => ReadAsync(series.Account, w => Calendars.Apart(w, series), cancel);
     public Task CancelEventAsync(string account, string id, DateTimeOffset? occurrence, SeriesScope scope, bool notify, string? comment, CancellationToken cancel) =>
         WriteAsync(account, w => Calendars.Cancel(w, account, id, occurrence, scope, notify, comment), cancel);
     public Task<CalendarEvent> RespondAsync(string account, string uid, DateTimeOffset? occurrence, ResponseStatus response, string? comment, bool sendResponse, (DateTimeOffset Start, DateTimeOffset End)? proposed, CancellationToken cancel) =>

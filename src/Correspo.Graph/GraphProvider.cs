@@ -10,7 +10,7 @@ public sealed partial class GraphProvider : IMailProvider, IDraftFolder
     static readonly TimeSpan LookEvery = TimeSpan.FromSeconds(30);
     static readonly ProviderInfo everybody = new("microsoft", "Microsoft 365", true, Capability.Read | Capability.ChangeState | Capability.Move | Capability.Delete | Capability.Send | Capability.ManageFolders
         | Capability.Calendar | Capability.Directory | Capability.AutomaticReplies | Capability.Rules | Capability.SendLater,
-        "Microsoft announces new mail only to servers, so Correspo asks for it every half minute.");
+        "Microsoft announces new mail only to servers, so Correspo asks for it: in the Inbox every half minute, in other folders every five minutes.");
 
     readonly TimeProvider clock;
     readonly GraphMailFolders folders;
@@ -123,7 +123,7 @@ public sealed partial class GraphProvider : IMailProvider, IDraftFolder
     public Task<SubmissionState> ReleasedAsync(string account, string token, DateTimeOffset due, CancellationToken cancel) => RunAsync(account, () => sending.ReleasedAsync(token, due, cancel), cancel);
     public Task<bool> CancelDeferredAsync(string account, string token, CancellationToken cancel) => RunAsync(account, () => sending.WithdrawAsync(token, cancel), cancel);
 
-    public Task<(OnlineDraft? Draft, bool Kept)> DraftAsync(string account, string? id, string mark, CancellationToken cancel) => RunAsync(account, () => drafts.FindAsync(id, mark, cancel), cancel);
+    public Task<(OnlineDraft? Draft, DraftFate Fate)> DraftAsync(string account, string? id, string mark, CancellationToken cancel) => RunAsync(account, () => drafts.FindAsync(id, mark, cancel), cancel);
     public Task<OnlineDraft> PutDraftAsync(Submission draft, string? over, CancellationToken cancel) => RunAsync(draft.Account, () => drafts.PutAsync(draft, over, cancel), cancel);
 
     public async ValueTask DisposeAsync()

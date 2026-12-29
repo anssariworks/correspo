@@ -2,56 +2,45 @@ using System.Globalization;
 
 namespace Correspo.Shell;
 
-/// <summary>A time that can be typed or picked. Text that isn't a time stays and is marked, so nothing changes behind the user's back.</summary>
-public sealed class TimeBox : ComboBox
+/// <summary>The same thing was changed here and somewhere else. Says what it is now and what was entered here, and asks which of the two it shall be.</summary>
+static class ClashDialog
 {
-    // The theme draws an editable list with square corners, which would stand out beside the date boxes.
-    static readonly ControlTemplate look = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
-        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="ComboBox">
-          <Grid>
-            <Border x:Name="frame" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4">
-              <DockPanel>
-                <ToggleButton DockPanel.Dock="Right" Width="32" Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
-                  <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="Transparent"><TextBlock Text="&#xE70D;" FontFamily="{DynamicResource IconFont}" FontSize="12" Foreground="{DynamicResource Sub}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></ControlTemplate></ToggleButton.Template>
-                </ToggleButton>
-                <TextBox x:Name="PART_EditableTextBox" Template="{DynamicResource BareInput}" Margin="12,0,0,1" Padding="0" MinHeight="0" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}" CaretBrush="{DynamicResource Ink}"/>
-              </DockPanel>
-            </Border>
-            <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Placement="Bottom" VerticalOffset="4" Focusable="False">
-              <Border Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Padding="0,5" MinWidth="{TemplateBinding ActualWidth}">
-                <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" VerticalScrollBarVisibility="Auto"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
-              </Border>
-            </Popup>
-          </Grid>
-          <ControlTemplate.Triggers>
-            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="frame" Property="BorderBrush" Value="{DynamicResource AccentMark}"/></Trigger>
-            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
-          </ControlTemplate.Triggers>
-        </ControlTemplate>
-        """);
-    TimeSpan value; bool setting;
-    public event Action? Changed;
-    public bool Valid { get; private set; } = true;
-    public TimeSpan Value { get => value; set { this.value = value; Write(); } }
-    public TimeBox(string name)
+    const string Title = "Changed somewhere else";
+    static string Text(string name, IEnumerable<string> lines) => $"{name} changed somewhere else in the meantime.\n{string.Join("\n", lines)}\nNothing has been saved or sent yet.";
+    static string Both(string name, string? there, string? here) => there == null || here == null ? $"{name}: different there too." : $"{name}: now {there}. Yours: {here}.";
+    /// <summary>Stores what is different from what was opened. Where the same was changed elsewhere it asks, and false says that the person went back to look at it.</summary>
+    public static async Task<bool> StoreAsync<T>(FrameWindow owner, string name, T left, T? opened, Func<T, T?, Task> store) where T : class
     {
-        Template = look; IsEditable = true; IsTextSearchEnabled = false; Width = 116; Height = Metric.Field; VerticalContentAlignment = VerticalAlignment.Center; MaxDropDownHeight = 280; this.Named(name);
-        for (int i = 0; i < 48; i++) Items.Add(CalendarTime.Clock(DateTime.Today.AddMinutes(i * 30)));
-        DropDownOpened += (_, _) => { setting = true; SelectedIndex = (int)(value.TotalMinutes / 30); setting = false; };
-        SelectionChanged += (_, _) => { if (!setting && SelectedItem is string s) Take(s); };
-        LostKeyboardFocus += (_, e) => { if (!IsKeyboardFocusWithin) Take(Text); };
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter && !IsDropDownOpen) Take(Text); };
+        for (;;)
+            try { await store(left, opened); return true; }
+            catch (ChangeClash<T> clash)
+            {
+                if (Dialog.Ask(owner, Title, Text(name, clash.Both.Select(b => Both(b.Name, b.Now, b.Mine))), "Use mine", "Keep editing") != 0) return false;
+                (left, opened) = (clash.Mine, clash.Now);
+            }
     }
-    /// <summary>Reads what is typed. Returns false when it isn't a time.</summary>
-    public bool Take(string? text = null)
+
+    public enum Choice { Mine, Theirs, Back }
+    public static Choice Ask(FrameWindow owner, CalendarBook book, EventClash clash, string back) =>
+        Dialog.Ask(owner, Title, Text($"“{CalendarBook.TitleOf(clash.Now)}” was", Named(book, clash)), "Use mine", "Keep the other", back) switch { 0 => Choice.Mine, 1 => Choice.Theirs, _ => Choice.Back };
+    static IEnumerable<string> Named(CalendarBook book, EventClash clash)
     {
-        var read = CalendarTime.Read(text ?? Text); Valid = read != null; ToolTip = Valid ? null : "Enter a time such as 9:30 or 14:00.";
-        SetResourceReference(ForegroundProperty, Valid ? "Ink" : "Problem");
-        if (read is not { } t) return false;
-        bool changed = t.ToTimeSpan() != value; value = t.ToTimeSpan(); Write(); if (changed) Changed?.Invoke();
-        return true;
+        var (now, left) = (clash.Now, clash.Left); bool Is(EventPart p) => (clash.Parts & p) != 0;
+        static string Or(string text) => text.Trim() is { Length: > 0 } t ? $"“{t}”" : "empty"; static string Yes(bool on) => on ? "on" : "off"; static string Before(CalendarEvent e) => e.ReminderMinutes is { } m ? m == 0 ? "at the start" : CalendarTime.Length(TimeSpan.FromMinutes(m)) + " before" : "none";
+        string When(CalendarEvent e) => book.When(book.Place(e), CalendarTime.Clock24);
+        string Often(CalendarEvent e) => CalendarTime.Zone(e.TimeZone) is { } zone ? Repeat.Read(e.RecurrenceRule, CalendarTime.In(e.Start, zone).DateTime, zone).Describe() + ", " + CalendarTime.City(zone) : e.TimeZone;
+        if (Is(EventPart.Title)) yield return Both("Title", Or(now.Title), Or(left.Title));
+        if (Is(EventPart.Time)) yield return When(now) != When(left) ? Both("Time", When(now), When(left)) : Both("Repeat", Often(now), Often(left));
+        if (Is(EventPart.Location)) yield return Both("Location", Or(now.Location), Or(left.Location));
+        if (Is(EventPart.Description)) yield return Both("Description", null, null);
+        if (Is(EventPart.Online)) yield return Both("Online meeting", null, null);
+        if (Is(EventPart.Responses)) yield return Both("Request responses", Yes(now.RequestResponses), Yes(left.RequestResponses));
+        if (Is(EventPart.Proposals)) yield return Both("Allow new time proposals", Yes(now.AllowProposals), Yes(left.AllowProposals));
+        if (Is(EventPart.HiddenPeople)) yield return Both("Hide attendee list", Yes(now.HideAttendees), Yes(left.HideAttendees));
+        if (Is(EventPart.Reminder)) yield return Both("Reminder", Before(now), Before(left));
+        if (Is(EventPart.ShowAs)) yield return Both("Show as", EventBlock.ShowAs(now.ShowAs), EventBlock.ShowAs(left.ShowAs));
+        if (Is(EventPart.Private)) yield return Both("Private", Yes(now.Private), Yes(left.Private));
     }
-    void Write() { setting = true; Valid = true; SelectedIndex = -1; Text = CalendarTime.Clock(DateTime.Today + value); SetResourceReference(ForegroundProperty, "Ink"); setting = false; }
 }
 
 /// <summary>A date that is always there. The plain box empties itself when its text is deleted, and when the chosen day in its month is pressed once more with Ctrl. Here the date of before comes back.</summary>
@@ -127,23 +116,27 @@ sealed class ProposeDialog : ToolDialog
     internal TextBox Comment { get; } internal RadioButton Decline { get; }
     readonly MeetingAvailability people;
     TimeSpan length;
+    /// <summary>An end before the start belongs to the next day, as in the window of a meeting.</summary>
+    TimeSpan Length => To.Value - From.Value + (To.Value < From.Value ? TimeSpan.FromDays(1) : TimeSpan.Zero);
     ProposeDialog(FrameWindow owner, CalendarBook book, CalendarEvent e, DateTime start, DateTime end) : base(owner, "Propose a new time", 600)
     {
         length = end > start && end - start < TimeSpan.FromDays(1) ? end - start : TimeSpan.FromMinutes(30);
-        Put(Wrapped($"“{CalendarBook.TitleOf(e)}” is planned for {book.When(book.Place(e))}. Your proposal goes to {e.Organizer.Display}.", "Ink", Type.Body));
+        Put(Wrapped($"“{CalendarBook.TitleOf(e)}” is planned for {book.When(book.Place(e), CalendarTime.Clock24)}. Your proposal goes to {e.Organizer.Display}.", "Ink", Type.Body));
         Day = MeetingForms.Date("Day", start.Date).Id("Propose.Day"); From.Value = start.TimeOfDay; To.Value = (start + length).TimeOfDay;
         // The day and the times go to a second line where the text is large, like the same row of the event window.
-        var dash = LabelText("to", "Sub", Type.Secondary); dash.Margin = new(0, 0, Space.X2, 0); var when = new WrapPanel(); foreach (var c in new FrameworkElement[] { Day, From, Line(dash, To) }) { c.Margin = new(0, 0, Space.X2, Space.X2); when.Children.Add(c); } Put(when, Space.X4);
+        var dash = LabelText("to", "Sub", Type.Secondary); dash.Margin = new(0, 0, Space.X2, 0); var later = LabelText("the next day", "Sub", Type.Secondary).Id("Propose.NextDay"); var when = new WrapPanel(); foreach (var c in new FrameworkElement[] { Day, From, Line(dash, To), later }) { c.Margin = new(0, 0, Space.X2, Space.X2); when.Children.Add(c); } Put(when, Space.X4);
         people = Put(new MeetingAvailability(book) { Margin = new(0) }, Space.X1);
         people.Picked += (a, _) => { Day.SelectedDate = a.Date; From.Value = a.TimeOfDay; To.Value = (a + length).TimeOfDay; Ask(); };
-        void Ask() { if (Day.SelectedDate is { } d) people.Show(e.Account, [e.Organizer, .. e.Attendees.Where(a => !a.Resource).Select(a => a.Address)], d + From.Value, d + From.Value + length, book.Place(e)); }
-        Day.SelectedDateChanged += (_, _) => Ask(); From.Changed += () => { To.Value = (DateTime.Today + From.Value + length).TimeOfDay; Ask(); }; To.Changed += () => { var l = To.Value - From.Value; if (l > TimeSpan.Zero) length = l; Ask(); };
+        void Ask() { later.Show(To.Value < From.Value); if (Day.SelectedDate is { } d) people.Show(e.Account, [e.Organizer, .. e.Attendees.Where(a => !a.Resource).Select(a => a.Address)], d + From.Value, d + From.Value + length, book.Place(e)); }
+        Day.SelectedDateChanged += (_, _) => Ask(); From.Changed += () => { To.Value = (DateTime.Today + From.Value + length).TimeOfDay; Ask(); }; To.Changed += () => { if (To.Value != From.Value) length = Length; Ask(); };
         var maybe = new RadioButton { Content = "Accept tentatively", IsChecked = true, GroupName = "propose", Margin = new(0, 0, Space.X5, 0) }.Named("Accept tentatively").Id("Propose.Tentative"); Decline = new RadioButton { Content = "Decline the current time", GroupName = "propose" }.Named("Decline the current time").Id("Propose.Decline"); var answers = new WrapPanel(); answers.Children.Add(maybe); answers.Children.Add(Decline); Put(answers, Space.X4);
         var label = Put(Tools.FieldLabel("Comment (optional)"), Space.X3); label.HorizontalAlignment = HorizontalAlignment.Left; Comment = Put(MeetingForms.Directed(MeetingForms.Lines("Comment").Id("Dialog.Comment")), Space.X1 + 2); Comment.MinHeight = 62;
-        var error = Put(Wrapped("", "Problem", Type.Caption), Space.X1 + 2);
+        var error = Put(Wrapped("", "Problem", Type.Caption), Space.X1 + 2); void Right() => error.Text = "";
+        // What was wrong is put right, so it isn't held against anybody any longer.
+        Day.SelectedDateChanged += (_, _) => Right(); foreach (var box in new[] { From, To }) { box.Changed += Right; box.Righted += Right; }
         base.Add("Send proposal", 0, () =>
         {
-            error.Text = Day.SelectedDate == null ? "Choose a day." : !From.Take() || !To.Take() ? "Enter times such as 9:30 or 14:00." : To.Value <= From.Value ? "The end has to be after the start." : "";
+            error.Text = Day.SelectedDate == null ? "Choose a day." : !From.Take() || !To.Take() ? "Enter times such as 9:30 or 14:00." : To.Value == From.Value ? "The end has to be after the start." : "";
             return error.Text.Length == 0;
         }, true).IsDefault = false;
         base.Add("Cancel", -1);
@@ -154,7 +147,7 @@ sealed class ProposeDialog : ToolDialog
         var d = MeetingForms.Hush(new ProposeDialog(owner, book, e, start, end));
         if (d.ShowDialog() != true) return null;
         var day = d.Day.SelectedDate!.Value.Date;
-        return new(day + d.From.Value, day + d.To.Value, d.Decline.IsChecked == true ? ResponseStatus.Declined : ResponseStatus.Tentative, d.Comment.Text.Trim() is { Length: > 0 } c ? c : null);
+        return new(day + d.From.Value, day + d.From.Value + d.Length, d.Decline.IsChecked == true ? ResponseStatus.Declined : ResponseStatus.Tentative, d.Comment.Text.Trim() is { Length: > 0 } c ? c : null);
     }
 }
 
@@ -212,7 +205,7 @@ sealed class RepeatDialog : ToolDialog
         }
         Tell();
     }
-    void Tell() { if (kind.SelectedIndex < 0) return; summary.Text = Read(out _)?.Describe() ?? ""; }
+    void Tell() { if (kind.SelectedIndex < 0) return; summary.Text = Read(out _)?.Describe() ?? ""; error.Text = ""; }
     Repeat? Read(out string? why)
     {
         why = null; var k = (RepeatKind)(kind.SelectedIndex + 1);

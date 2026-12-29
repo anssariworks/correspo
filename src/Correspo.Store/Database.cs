@@ -94,7 +94,7 @@ internal sealed class Database : IAsyncDisposable
                 {
                     long pages = db.Number("PRAGMA page_count"), free = db.Number("PRAGMA freelist_count"), size = db.Number("PRAGMA page_size");
                     bool worth = !closing && (always ? free * size > 1L << 20 : free * size > 16L << 20 && free > pages / 4);
-                    if (worth) db.Script("INSERT INTO words(words) VALUES('optimize'); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
+                    if (worth) db.Script("INSERT INTO words(words) VALUES('optimize'); INSERT INTO own(own) VALUES('optimize'); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
                     done.TrySetResult(worth);
                 }
                 // Another reader or a full disk. The next time will do.

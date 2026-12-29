@@ -19,7 +19,7 @@ static class Speller
         if (word.Length == 0) return [];
         // The keyboards of this PC are known to the window's thread only.
         var languages = Languages(word);
-        try { return await Task.Run(() => Ask(word, languages)).WaitAsync(patience).ConfigureAwait(false); }
+        try { return await Task.Run(() => Ask(word, languages)).LetGo().WaitAsync(patience).ConfigureAwait(false); }
         catch (Exception ex) when (ex is TimeoutException or COMException or InvalidCastException or ArgumentException or UnauthorizedAccessException) { return []; }
     }
     /// <summary>Adds a word to the dictionary of this person on this PC, for every program.</summary>

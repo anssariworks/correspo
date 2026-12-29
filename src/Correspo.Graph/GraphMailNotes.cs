@@ -28,10 +28,11 @@ internal sealed class GraphMailNotes
     public GraphMailNotes(string? folder)
     {
         if (folder == null) return;
-        path = Path.Combine(folder, "notes.json");
-        try { if (File.Exists(path)) kept = new(JsonSerializer.Deserialize<Dictionary<string, Note>>(File.ReadAllBytes(path)) ?? [], StringComparer.Ordinal); }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { }
+        path = Path.Combine(folder, "notes.json"); Load();
     }
+    /// <summary>The file is there and couldn't be read yet. It is read again before anything is written to it.</summary>
+    bool unread;
+    void Load() { if (SafeFile.Read<Dictionary<string, Note>>(path!, null, out unread) is { } found) kept = new(found, StringComparer.Ordinal); }
 
     public Note? this[string id] { get { lock (gate) return kept.GetValueOrDefault(id); } }
     public string[] ReadHere { get { lock (gate) return [.. kept.Where(n => n.Value.Read).Select(n => n.Key)]; } }
@@ -40,15 +41,14 @@ internal sealed class GraphMailNotes
     {
         lock (gate)
         {
+            if (unread) Load(); if (unread) throw new MailException(MailError.Invalid, "Another program holds a file that Correspo needs for this. Try again in a minute.");
             var next = new Dictionary<string, Note>(kept, StringComparer.Ordinal);
             foreach (var id in ids) if (change(id, next.GetValueOrDefault(id) ?? nothing) is var note && note != nothing) next[id] = note; else next.Remove(id);
             if (next.Count == kept.Count && next.All(n => kept.GetValueOrDefault(n.Key) == n.Value)) return;
             if (path != null)
                 try
                 {
-                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    File.WriteAllBytes(path + ".new", JsonSerializer.SerializeToUtf8Bytes(next));
-                    File.Move(path + ".new", path, true);
+                    SafeFile.Write(path, next);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new MailException(MailError.Invalid, "Correspo couldn't write to its own folder. Check that the disk isn't full.", ex); }
             kept = next;
@@ -56,7 +56,7 @@ internal sealed class GraphMailNotes
     }
 
     /// <summary>The service won't have this change, now or later. Not finding the message, or not answering, is something else.</summary>
-    public static bool IsRefused(Reply reply) => reply.Problem is { Lost: false, Error: MailError.Invalid or MailError.AccessDenied };
+    public static bool IsRefused(Reply reply) => reply.Problem is { Lost: false, Error: MailError.Invalid or MailError.AccessDenied or MailError.NotSupported or MailError.Rejected or MailError.Conflict };
 
     /// <summary>
     /// Changes messages and leaves a note in each. A service that refuses gets the same change without the note, and the note stays here.

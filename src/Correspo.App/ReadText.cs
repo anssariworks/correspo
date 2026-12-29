@@ -28,7 +28,7 @@ sealed class ReadText : TextBox
     internal IEnumerable<Control> Items()
     {
         yield return Option("Copy", Copy, enabled: SelectionLength > 0, shortcut: "Ctrl+C");
-        if (Whole?.Invoke() is { } all) yield return Option(all.Label, () => { try { Clipboard.SetText(all.Text); } catch (System.Runtime.InteropServices.ExternalException) { } });
+        if (Whole?.Invoke() is { } all) yield return Option(all.Label, () => { if (Window.GetWindow(this) is FrameWindow { Desk: var desk }) Pasteboard.Set(desk, all.Text); });
         yield return Option("Select all", () => { Focus(); SelectAll(); }, shortcut: "Ctrl+A");
     }
 

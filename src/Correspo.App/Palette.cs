@@ -95,6 +95,8 @@ public static class Palette
             ["Tabs"] = Surface(dark ? reverse : fg, dark ? .19 : .08),
             ["Paper"] = bg,
             ["Line"] = Mix(bg, fg, dark ? .155 : .135),
+            // The line that begins a part of a list, a step stronger than the one between two rows.
+            ["PartLine"] = Mix(bg, fg, dark ? .27 : .21),
             ["Swatch"] = seed,
             // The accent exactly as picked, for filled things, and the black or white that reads on it. At least one of the two always reaches 4.5.
             ["AccentFill"] = seed,
@@ -103,7 +105,7 @@ public static class Palette
         // A colour is found by its hue, however pale. Black on a black page or chalk on a white one has none and would be a button nobody finds, so a grey moves as far as it takes to be seen.
         bool grey = Math.Max(seed.R, Math.Max(seed.G, seed.B)) - Math.Min(seed.R, Math.Min(seed.G, seed.B)) < 14; var fill = grey ? Lift(seed, [map["Paper"], map["Bar"], map["Tabs"]], 1.35, dark) : seed;
         map["AccentFill"] = fill; map["OnAccent"] = Ratio(fill, Colors.White) >= Ratio(fill, Colors.Black) ? Colors.White : Colors.Black;
-        string[] plain = ["Swatch", "Line", "MenuLine", "MenuEdge", "Accent", "Sub", "Ink", "AccentFill", "OnAccent"];
+        string[] plain = ["Swatch", "Line", "PartLine", "MenuLine", "MenuEdge", "Accent", "Sub", "Ink", "AccentFill", "OnAccent"];
         Color Readable(Color start)
         {
             var c = start;
@@ -133,12 +135,13 @@ public static class Palette
         // Menus, lists that drop down, tips and every other small window that opens over the page. Nothing here casts a shadow. They have no outline either, so on every page their own shade sets them apart.
         map["Menu"] = Surface(fg, dark ? .094 : .072); map["MenuLine"] = Mix(map["Menu"], fg, dark ? .11 : .15); map["MenuEdge"] = map["Menu"];
         // Behind a flagged row in a list. Everything written there keeps its contrast, because it is one of the grounds that the words are fitted to.
-        map["FlagTint"] = dark ? Mix(bg, Amber, .11) : Mix(bg, Sun, .62);
+        // Under the pointer and when it is chosen the same yellow gets as much grey as other rows get there, and stays yellow.
+        map["FlagTint"] = dark ? Mix(bg, Amber, .11) : Mix(bg, Sun, .62); map["FlagOver"] = Mix(map["FlagTint"], fg, dark ? .055 : .040); map["FlagOpen"] = Mix(map["FlagTint"], fg, dark ? .125 : .085);
         var grounds = map.Where(x => !plain.Contains(x.Key)).Select(x => x.Value).ToArray();
         var texts = new Dictionary<string, Color>
         {
             // Words in the accent stand on the page and its light shades. On the strongest greys there are only short, strong ones such as a count, and asking the same there would bleach the colour everywhere.
-            ["Accent"] = Lift(Lift(seed, new[] { "Paper", "Bar", "Tabs", "Canvas", "Parent", "ColumnHover", "Hover", "Field", "FlagTint" }.Select(k => map[k]), 4.5, dark), [map["Pick"], map["Search"], map["SearchOver"], map["SearchOn"]], 3, dark),
+            ["Accent"] = Lift(Lift(seed, new[] { "Paper", "Bar", "Tabs", "Canvas", "Parent", "ColumnHover", "Hover", "Field", "FlagTint" }.Select(k => map[k]), 4.5, dark), [map["Pick"], map["FlagOver"], map["FlagOpen"], map["Search"], map["SearchOver"], map["SearchOn"]], 3, dark),
             ["Sub"] = Readable(Mix(bg, fg, dark ? .70 : .62)),
             ["Ink"] = Readable(Mix(bg, fg, dark ? .94 : .87)),
             // Action colours an Outlook user already recognises.
@@ -151,7 +154,7 @@ public static class Palette
         foreach (var (key, value) in texts) map[key] = value;
         // Rings and bars are thin, so they need 3 to 1 against what they lie on. The exact accent where it has that, and otherwise the nearest that has.
         map["AccentMark"] = Lift(seed, [map["Paper"], map["Bar"], map["Tabs"], map["Canvas"], map["Field"]], 3, dark);
-        map["Flag"] = Lift(ColorOf(dark ? "#FF3B30" : "#E4101C").Color, [map["Paper"], map["Bar"], map["Tabs"], map["FlagTint"]], 3, dark);
+        map["Flag"] = Lift(ColorOf(dark ? "#FF3B30" : "#E4101C").Color, [map["Paper"], map["Bar"], map["Tabs"], map["FlagTint"], map["FlagOver"], map["FlagOpen"]], 3, dark);
         // The open email filled with the accent: what is written on it, and what stands back.
         map["OpenInk"] = map["OnAccent"]; var quiet = map["OnAccent"]; for (int i = 24; i > 0; i--) if (Ratio(Mix(map["OnAccent"], fill, i / 100d), fill) >= 4.6) { quiet = Mix(map["OnAccent"], fill, i / 100d); break; }
         map["OpenSub"] = quiet; 

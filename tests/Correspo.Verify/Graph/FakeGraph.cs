@@ -44,7 +44,10 @@ sealed partial class FakeGraph(TestClock clock) : HttpMessageHandler
     /// <summary>Holds every request back until it is completed.</summary>
     public Task Gate = Task.CompletedTask;
     public int Inside => Volatile.Read(ref inside);
-    public bool Idle => Volatile.Read(ref inside) == 0;
+    public bool Idle => Volatile.Read(ref inside) - Volatile.Read(ref resting) == 0;
+    int resting;
+    /// <summary>How long the answer to a request takes. The work itself is done at once, as in a service that is busy: whoever asked doesn't know yet.</summary>
+    public Func<Asked, TimeSpan> Slowness = _ => TimeSpan.Zero;
     /// <summary>Requests that went to a wrong place, showed the sign-in to the upload address, or asked about messages without lasting ids.</summary>
     public readonly List<string> Offences = [];
 
@@ -75,7 +78,7 @@ sealed partial class FakeGraph(TestClock clock) : HttpMessageHandler
                 Requests.Add(asked);
                 if (uri.Scheme != "https" || !upload && uri.Host != "graph.microsoft.com") Offences.Add("Another address was asked: " + uri.Host);
                 if (upload && signed) Offences.Add("The upload address was shown the sign-in");
-                Leave(); mishap = Trouble(asked);
+                Leave(); Stir(); mishap = Trouble(asked);
             }
             if (mishap?.Loss == Loss.Unsent) throw new HttpRequestException(HttpRequestError.ConnectionError, "No connection.");
             if (mishap?.Loss == Loss.Before) throw new HttpRequestException(HttpRequestError.ResponseEnded, "The connection was cut.");
@@ -86,10 +89,11 @@ sealed partial class FakeGraph(TestClock clock) : HttpMessageHandler
             else lock (gate)
                 try { answer = upload ? Upload(asked, bytes) : asked.Path == "$batch" ? Batch(asked) : Work(asked); }
                 catch (Exception ex) { Offences.Add("The stand-in itself failed: " + ex); throw; }
+            if (Slowness(asked) is { Ticks: > 0 } wait) { var nap = Task.Delay(wait, clock, cancel); Interlocked.Increment(ref resting); try { await nap; } finally { Interlocked.Decrement(ref resting); } }
             if (mishap?.Loss == Loss.After) throw new HttpRequestException(HttpRequestError.ResponseEnded, "The connection was cut.");
             if (mishap is { Status: > 0, Done: true }) answer = Refuse(mishap.Status, mishap.Code, mishap.Wait);
             var response = new HttpResponseMessage((HttpStatusCode)answer.Status) { Content = answer.Raw != null ? new ByteArrayContent(answer.Raw) : answer.Body == null ? new ByteArrayContent([]) : new StringContent(answer.Body.ToJsonString(), Encoding.UTF8, "application/json") };
-            if (answer.Wait is { } wait) response.Headers.TryAddWithoutValidation("Retry-After", wait.ToString(CultureInfo.InvariantCulture));
+            if (answer.Wait is { } later) response.Headers.TryAddWithoutValidation("Retry-After", later.ToString(CultureInfo.InvariantCulture));
             return response;
         }
         finally { Interlocked.Decrement(ref inside); }
@@ -131,8 +135,11 @@ sealed partial class FakeGraph(TestClock clock) : HttpMessageHandler
         }
     }
 
+    /// <summary>What another device does in the moment before a request is worked on.</summary>
+    public Action<Asked>? Meanwhile;
     Answer Work(Asked a)
     {
+        Meanwhile?.Invoke(a);
         var query = a.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=', 2)).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p.ElementAtOrDefault(1) ?? ""));
         foreach (var item in Items.Where(i => i.Late && Visible(i))) { item.Late = false; Note(item, item.Folder); }
         bool lasting = a.Prefer.Contains("IdType=\"ImmutableId\"");

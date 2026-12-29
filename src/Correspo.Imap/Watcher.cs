@@ -52,7 +52,7 @@ internal sealed class Watcher(Line line, Folders folders, TimeProvider clock, Ac
         long swept = clock.GetTimestamp();
         for (bool first = true; ; first = false)
         {
-            var list = await folders.ListAsync(client, cancel).WaitAsync(Longest, cancel).ConfigureAwait(false);
+            var list = await folders.ListAsync(client, cancel).LetGo().WaitAsync(Longest, cancel).ConfigureAwait(false);
             if (first) { failures = 0; alive(again); again = true; }
             string now = string.Join('\n', list.Select(s => $"{s.Id}|{s.Validity}|{s.Next}|{s.Count}|{s.Unread}|{s.Change}"));
             // Without change numbers a flag set elsewhere shows in no counter, so now and then a sync has a look by itself.

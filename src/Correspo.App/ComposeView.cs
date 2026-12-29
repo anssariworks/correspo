@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Windows.Controls.Primitives;
+using Correspo.Outgoing;
 using Correspo.Surface;
 
 namespace Correspo.Shell;
@@ -97,7 +98,7 @@ public sealed class ComposeView : DockPanel, IDisposable
         subject.Bare(); subject.FontSize = Type.Body; subject.Named("Subject").Id("Compose.Subject"); subject.FontWeight = FontWeights.SemiBold; subject.SpellCheck.IsEnabled = false; subject.VerticalContentAlignment = VerticalAlignment.Center;
         subject.SetResourceReference(Control.ForegroundProperty, "Ink"); subject.SetResourceReference(TextBoxBase.CaretBrushProperty, "Ink");
         subject.TextChanged += (_, _) => { subject.FlowDirection = Direction.IsRightToLeft(subject.Text) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight; SetTitle(); Touch(); Dispatcher.InvokeAsync(Ways); };
-        subject.PreviewKeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Tab && Keyboard.Modifiers == 0) { e.Handled = true; _ = editor.FocusAsync(true); } };
+        subject.PreviewKeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Tab && Keyboard.Modifiers == 0) { e.Handled = true; _ = TextAsync(true); } };
         // A subject copied as two lines stays whole, on one line.
         OneLine.Paste(subject, " ");
         // The line under the subject is the one between the addresses and the tools, so it has none of its own.
@@ -115,7 +116,7 @@ public sealed class ComposeView : DockPanel, IDisposable
         RecipientBox.Landing(form, () => [to, cc, bcc], at => at != null && (at == subject || Ancestor<TextBox>(at) == subject));
 
         // What goes along with the message stands under the tools, at the top of what is written.
-        files = new AttachmentStrip(desk, window) { Margin = new(Side, Space.X3, Side, 0) };
+        files = new AttachmentStrip(desk, window) { Margin = new(Side, Space.X3, Side, Space.X3) };
         var along = new DockPanel(); along.DockIn(arriving, Dock.Bottom); along.DockIn(files); enclosed.Child = along; enclosed.Id("Compose.Enclosed").Tint(Ground);
         BuildTools();
         // Everything above the tools. In a very low window these lines scroll, so that the tools and some of the text are always there.
@@ -144,7 +145,9 @@ public sealed class ComposeView : DockPanel, IDisposable
 
         editor.CleanPaste = html => work.Formats.CleanPaste(html, desk.Pref.Paste);
         editor.CleanPasteAs = (html, way) => work.Formats.CleanPaste(html, Enum.Parse<PasteMode>(way));
-        editor.ImagePasted = InlineAsync; WritingTools.Equip(editor, desk, window); WritingTools.Mentions(editor, to, cc, bcc);
+        editor.ImagePasted = InlineAsync; WritingTools.Equip(editor, desk, window, attach: AttachPictureAsync); WritingTools.Mentions(editor, to, cc, bcc);
+        editor.Ended += () => { torn = dirty || touched; }; editor.Returned += back => { if (disposed || finished) return; stuck = !back; ShowBars(); if (back && waiting) _ = FocusAsync(true); if (back && dirty) _ = SaveAsync(); };
+        editor.FileLost += name => { string what = name is "" or "image.png" ? "The copied picture" : name; lost.Add((what, $"{what} could not be read, so it is not in this email.", null)); ShowArriving(); Touch(); };
         editor.Changed += () => { if (!Ready) return; if (bars.Tag is "blockers" && !dirty) _ = LateAsync(); else Touch(); };
         editor.StateChanged += Reflect;
         editor.FilesDropped += paths => _ = AttachAsync(paths);
@@ -156,7 +159,7 @@ public sealed class ComposeView : DockPanel, IDisposable
             if (e.Key == Key.Tab && e.Modifiers == ModifierKeys.Shift) { e.Handled = true; Dispatcher.InvokeAsync(() => { subject.Focus(); subject.CaretIndex = subject.Text.Length; }); }
             else if (Press(e.Key, e.Modifiers)) e.Handled = true; else SurfaceKey?.Invoke(s, e);
         };
-        autosave.Tick += (_, _) => { autosave.Stop(); _ = SaveAsync(); };
+        autosave.Tick += (_, _) => { autosave.Stop(); _ = SaveAsync(); }; desk.DraftTold += Hear;
         AllowDrop = true;
         DragOver += (_, e) => { if (Takes(e.Data)) { e.Effects = DragDropEffects.Copy; e.Handled = true; } };
         Drop += (_, e) => { if (Takes(e.Data)) { e.Handled = true; Take(e.Data); } };
@@ -335,9 +338,13 @@ public sealed class ComposeView : DockPanel, IDisposable
         }
         else if (stored.State is DraftState.Sending or DraftState.Checking) { desk.Say("This message is being sent and can't be edited."); End(); return; }
         desk.Writes(Id, true);
-        await FillAsync(stored); await ElsewhereAsync(stored);
-        if (focus && !disposed) await FocusAsync();
+        turn = await work.Online.UnreadAsync(Id); goes = turn != null && await work.Online.GoesAsync(Id); if (lost.Count == 0) lost.AddRange(stored.Missing.Select(n => (n, $"{n} was chosen for this email and is not in it.", (Func<CancellationToken, Task>?)null)));
+        await FillAsync(stored); if (lost.Count > 0 && !disposed) ShowArriving(); await ElsewhereAsync(stored);
+        if ((focus || waiting) && !disposed) await FocusAsync();
     }
+    /// <summary>What happened to this draft on another device, until it is read and clicked away.</summary>
+    DraftTurn? turn; bool goes;
+    void Hear(DraftNews news) { if (news.Draft != Id || finished || news.Turn is DraftTurn.Vanished or DraftTurn.Parted) return; (turn, goes) = (news.Turn, news.Goes); if (bars.Tag == null) ShowBars(); }
     /// <summary>The address an email asks its answers to be sent to, where that is another organisation than the one it came from. A familiar name can stand before both.</summary>
     (MailAddress Goes, MailAddress Came)? elsewhere;
     async Task ElsewhereAsync(Draft d)
@@ -379,11 +386,16 @@ public sealed class ComposeView : DockPanel, IDisposable
     /// <param name="resume">Coming back to a draft that is already open, so the caret stays where the user left it.</param>
     public Task FocusAsync(bool resume = false)
     {
-        if (resume && Ready) return editor.FocusAsync(false);
+        // The text is still on its way, or on its way back. Whoever wanted to write in it gets there as soon as it is.
+        if (!Ready || !editor.Ready) { waiting = true; return Task.CompletedTask; }
+        waiting = false; if (resume) return editor.FocusAsync(false);
         if (to.People.Count == 0 && to.Unresolved.Length == 0) { to.Focus(true); return Task.CompletedTask; }
         if (subject.Text.Length == 0) { subject.Focus(); return Task.CompletedTask; }
         return editor.FocusAsync(true);
     }
+    bool waiting;
+    /// <summary>Into the text itself, wherever else something is still empty.</summary>
+    Task TextAsync(bool atStart) { if (Ready && editor.Ready) return editor.FocusAsync(atStart); waiting = true; return Task.CompletedTask; }
     async Task<(byte[] Bytes, string Type)?> ImageAsync(string cid, CancellationToken cancel) =>
         attachments.FirstOrDefault(a => a.ContentId == cid) is { } a ? (await work.Drafts.ReadAsync(a, cancel), a.ContentType) : null;
     /// <summary>The quoted email's pictures load when they do in the reader. If that email is gone, nobody can tell whether it was junk, so they don't.</summary>
@@ -437,9 +449,17 @@ public sealed class ComposeView : DockPanel, IDisposable
     void Touch()
     {
         if (filling || finished) return;
-        dirty = touched = true; Fields(); Tell(""); autosave.Stop(); autosave.Start();
+        // Whoever types on without a pause is saved in between as well.
+        long now = Environment.TickCount64; if (!dirty) since = now;
+        dirty = touched = true; Fields(); Tell(""); if (!autosave.IsEnabled || now - since < Longest) { autosave.Stop(); autosave.Start(); }
         if (bars.Tag is "blockers") ShowBars();
     }
+    /// <summary>What is just being said is about this draft, whichever window is in front.</summary>
+    internal bool Speaking { get; private set; }
+    /// <summary>How long a change may wait for a pause in the typing, in milliseconds.</summary>
+    const int Longest = 4000; long since;
+    /// <summary>The page ended before the last words were saved, and that it isn't there again.</summary>
+    bool torn, stuck;
     /// <summary>The editor reports typing a moment after it happens. Words that were already saved when Send said why it can't send must not take that reason off the screen.</summary>
     async Task LateAsync()
     {
@@ -465,7 +485,7 @@ public sealed class ComposeView : DockPanel, IDisposable
             var next = draft with
             {
                 Account = account, From = work.Named(identity.Address), SharedMailbox = identity.SharedMailbox, To = to.People.ToList(), Cc = cc.People.ToList(), Bcc = bcc.People.ToList(),
-                UnresolvedTo = to.Unresolved, UnresolvedCc = cc.Unresolved, UnresolvedBcc = bcc.Unresolved, Subject = subject.Text, Html = html, Attachments = attachments.ToList(),
+                UnresolvedTo = to.Unresolved, UnresolvedCc = cc.Unresolved, UnresolvedBcc = bcc.Unresolved, Subject = subject.Text, Html = html, Attachments = attachments.ToList(), Missing = [.. lost.Select(l => l.Name)],
                 Importance = importance, Sensitivity = sensitivity, ReadReceipt = readReceipt, DeliveryReceipt = deliveryReceipt, DeferUntil = defer, Format = format, SignatureId = signature, Sealed = company, State = DraftState.Editing, Problem = null
             };
             try { draft = await work.Drafts.SaveAsync(next, CancellationToken.None); }
@@ -482,7 +502,8 @@ public sealed class ComposeView : DockPanel, IDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             dirty = true; desk.Record(ex); Tell("Not saved yet");
-            desk.Say("The draft could not be saved. Correspo keeps trying. " + Desk.Explain(ex), problem: true);
+            // While the page is on its way back, that is said at the draft itself.
+            Speaking = true; try { if (editor.Ready) desk.Say("The draft could not be saved. Correspo keeps trying. " + Desk.Explain(ex), problem: true); } finally { Speaking = false; }
             if (!disposed) { autosave.Interval = TimeSpan.FromSeconds(4); autosave.Start(); }
             return false;
         }
@@ -509,7 +530,8 @@ public sealed class ComposeView : DockPanel, IDisposable
         bool kept = await KeepAsync();
         if (finished || draft == null) return true;
         // One that also lies in the mailbox was begun somewhere else. Only looking at it must not throw it away there.
-        if (!touched && draft.Revision <= 1 && draft.State == DraftState.Editing && !await work.Online.LinkedAsync(Id))
+        // The first version of a draft can hold words as well: one that was kept beside another, or came along from another place. Those stay.
+        if (!touched && draft.Revision <= 1 && (desk.Begun.Contains(Id) || Blank) && draft.State == DraftState.Editing && !await work.Online.LinkedAsync(Id))
         {
             finished = true;
             await desk.Guard(() => work.Drafts.DiscardAsync(Id, CancellationToken.None), "Could not remove the empty draft.");
@@ -517,6 +539,8 @@ public sealed class ComposeView : DockPanel, IDisposable
         }
         if (settled) return true;
         if (!kept) return Dialog.Ask(window, "This draft is not saved", "Correspo could not save your latest changes. Close anyway and lose them?", "Keep writing", "Close and lose changes") == 1;
+        // Another device sent it or threw it away, and nothing new is in it. It said so, and it goes now.
+        if (await work.Online.GoesAsync(Id)) return true;
         var id = Id; desk.Say("Draft kept in Drafts", "Discard", () => _ = desk.DiscardAsync(id, work));
         return true;
     }
@@ -540,9 +564,12 @@ public sealed class ComposeView : DockPanel, IDisposable
         try
         {
             // A message never leaves without a file its writer has already chosen.
-            if (await FilesAsync() is { Count: > 0 } missing) { Block(missing); return; }
+            if ((await FilesAsync()).Except(lost.Select(l => l.Why)).ToList() is { Count: > 0 } missing) { Block(missing); return; }
+            if (lost.Count > 0 && Dialog.Ask(window, lost.Count == 1 ? "A file is missing" : "Files are missing", $"{string.Join(", ", lost.Select(l => l.Name))} could not be attached.", "Keep writing", "Send without " + (lost.Count == 1 ? "it" : "them")) != 1) return;
             foreach (var box in new[] { to, cc, bcc }) await box.ResolveAsync();
             await signing;
+            // Asked before the save, so that whatever is typed meanwhile is in it.
+            if (!await desk.StillToSendAsync(window, work, draft.Id)) return;
             dirty = true; var own = draft.Id;
             if (!await SaveAsync()) return;
             // Saved beside another version, this is a second message. The first may already be on its way, so its writer decides.
@@ -568,7 +595,17 @@ public sealed class ComposeView : DockPanel, IDisposable
     void ShowBars()
     {
         bars.Children.Clear(); bars.Tag = null;
+        if (stuck) bars.Children.Add(ReaderView.Bar("\uE7BA", "The page you write on has ended and could not be opened again. What you wrote before your last sentence is saved.", true, ("Try again", editor.Reopen)).Id("Compose.Stuck"));
+        else if (torn) bars.Children.Add(ReaderView.Bar("\uE7BA", MailEditorView.Torn, true, ("Close", () => { torn = false; ShowBars(); })).Id("Compose.Torn"));
         if (draft?.Problem != null) bars.Children.Add(ReaderView.Bar("\uE7BA", draft.Problem, true));
+        const string leaves = "Unless you write something new here, it goes from this PC too when you close it.";
+        if (turn is { } happened) bars.Children.Add(ReaderView.Bar("\uE7BA", happened switch
+        {
+            DraftTurn.Both => "This draft was also changed on another device. You see your version from this PC. The other one is in Deleted Items.",
+            DraftTurn.Sent => "This email was sent from another device. " + (goes ? leaves : "What you see here is still a draft."),
+            DraftTurn.Deleted => "This draft was deleted on another device. " + (goes ? leaves : "Here it is still a draft."),
+            _ => "This draft is no longer in your mailbox. It may have been sent from another device. " + (goes ? leaves : "Here it is still a draft.")
+        }, happened != DraftTurn.Both, ("Close", () => { turn = null; ShowBars(); _ = work.Online.ReadAsync(Id); })).Id("Compose.Elsewhere"));
         if (elsewhere is { } way && new[] { to, cc, bcc }.Any(b => b.People.Any(p => p.Same(way.Goes.Address)))) bars.Children.Add(ReaderView.Bar("\uE7BA", $"This answer goes to {way.Goes.Address}. The email came from {way.Came.Address}, and asks for answers to be sent there instead.", false));
         if (format == BodyFormat.PlainText) bars.Children.Add(ReaderView.Bar("\uE8A4", "This message will be sent as plain text. Formatting is left out, and pictures go along as files.", false, ("Use HTML", () => { format = BodyFormat.Html; ShowBars(); Touch(); })));
         if (defer is { } due) bars.Children.Add(ReaderView.Bar(Icons.Clock, due > work.Now ? $"Goes out {SendTimes.Words(due, work.Now)}.{(work.Outbox.HoldsHere(account) ? " Correspo has to be open then." : "")}" : $"This was to go out {SendTimes.Words(due, work.Now)}.", false, ("Change", AskTime), ("Send without delay", () => Defer(null))));
@@ -580,8 +617,11 @@ public sealed class ComposeView : DockPanel, IDisposable
 
     // ---- Attachments and pictures ------------------------------------------------------------------------------------
 
-    void ShowFiles() => files.Show(attachments.Where(a => !a.Inline).Select(a => new AttachmentItem(a.Name, a.ContentType, a.Size, a.Kind, cancel => work.Drafts.ReadAsync(a, cancel), a.Url,
-        () => { attachments.Remove(a); ShowFiles(); Touch(); }) { Prepare = () => Prepare(a) }).ToList());
+    void ShowFiles()
+    {
+        files.Show(attachments.Where(a => !a.Inline).Select(a => new AttachmentItem(a.Name, a.ContentType, a.Size, a.Kind, cancel => work.Drafts.ReadAsync(a, cancel), a.Url,
+        () => { attachments.Remove(a); ShowFiles(); Touch(); }) { Prepare = () => Prepare(a) }).ToList()); Air();
+    }
 #if CHECKS
     internal static Func<string[]>? Picked;
     /// <summary>Stands for a slow disk or a file that is only in the cloud.</summary>
@@ -680,19 +720,30 @@ public sealed class ComposeView : DockPanel, IDisposable
             attachments.Add(a with { Kind = AttachmentKind.Message }); ShowFiles(); Touch();
         });
     }).ToList());
+    /// <summary>The picture somebody copied goes along as a file and not in the text.</summary>
+    async Task AttachPictureAsync()
+    {
+        if (await WritingTools.PictureAsync() is not { } png) { desk.Say("There is no copied picture to attach.", problem: true); return; }
+        bool Taken(string n) => attachments.Any(a => !a.Inline && a.Name.Equals(n, StringComparison.OrdinalIgnoreCase)) || incoming.Any(i => i.Name == n);
+        string name = "Picture.png"; for (int i = 2; Taken(name); i++) name = $"Picture {i}.png";
+        await BringAsync(name, async cancel => { var a = await work.Drafts.AttachBytesAsync(name, "image/png", png, false, null, cancel); cancel.ThrowIfCancellationRequested(); attachments.Add(a); ShowFiles(); Touch(); });
+    }
     async Task<string> InlineAsync(DroppedImage image)
     {
         string cid = Guid.NewGuid().ToString("N")[..16] + "@correspo.invalid";
-        var problem = await BringAsync(image.Name, async cancel => attachments.Add(await work.Drafts.AttachBytesAsync(image.Name, image.ContentType, image.Bytes, true, cid, cancel)));
+        var problem = await BringAsync(image.Name, async cancel => attachments.Add(await work.Drafts.AttachBytesAsync(image.Name, image.ContentType, image.Bytes, true, cid, cancel)), inText: true);
         return problem == null ? cid : throw new MailException(MailError.Invalid, problem);
     }
 
     /// <summary>Something on its way into the draft. Done holds the reason when it didn't arrive.</summary>
     sealed class Incoming(string name, string? doing) { public string Name => name; public string? Doing => doing; public CancellationTokenSource Stop { get; } = new(); public Task<string?> Done = Task.FromResult<string?>(null); }
     readonly List<Incoming> incoming = [];
+    /// <summary>What was chosen for this email and didn't arrive. It stays on the screen until it is attached after all or its writer lets it go.</summary>
+    readonly List<(string Name, string Why, Func<CancellationToken, Task>? Bring)> lost = [];
     /// <summary>Takes files in one after the other, so they keep their order. One that takes a while is shown and can be stopped.</summary>
     /// <param name="doing">What happens to it, when it is in the draft already.</param>
-    Task<string?> BringAsync(string name, Func<CancellationToken, Task> bring, string? doing = null)
+    /// <param name="inText">It is a picture whose place is in the text, so it is seen at once that it isn't there.</param>
+    Task<string?> BringAsync(string name, Func<CancellationToken, Task> bring, string? doing = null, bool inText = false)
     {
         var item = new Incoming(name, doing); var before = incoming.LastOrDefault()?.Done; incoming.Add(item);
         _ = RevealAsync(); return item.Done = RunAsync();
@@ -703,23 +754,29 @@ public sealed class ComposeView : DockPanel, IDisposable
             try
             {
                 if (!Ready) await loaded.Task.WaitAsync(stop.Token); if (before != null) await before.WaitAsync(stop.Token);
-                await bring(stop.Token).WaitAsync(stop.Token); return null;
+                await bring(stop.Token).LetGo().WaitAsync(stop.Token); if (doing == null) lost.RemoveAll(l => l.Name == name); return null;
             }
             catch (Exception ex)
             {
                 bool stopped = ex is OperationCanceledException; if (!stopped && ex is not MailException) desk.Record(ex);
                 string why = doing != null ? $"{name} stays as it was. {(stopped ? "" : Desk.Explain(ex))}".Trim() : stopped ? name + " was not attached." : $"Could not attach {name}. {Desk.Explain(ex)}";
-                if (!disposed && !work.Life.IsCancellationRequested) desk.Say(why, problem: !stopped);
+                if (!stopped && doing == null && !inText) { lost.RemoveAll(l => l.Name == name); lost.Add((name, why, bring)); Touch(); }
+                else if (!disposed && !work.Life.IsCancellationRequested) desk.Say(why, problem: !stopped);
                 return doing != null ? null : why;
             }
-            finally { incoming.Remove(item); if (arriving.Children.Count > 0) ShowArriving(); }
+            finally { incoming.Remove(item); if (arriving.Children.Count > 0 || lost.Count > 0) ShowArriving(); }
         }
     }
     void ShowArriving()
     {
         arriving.Children.Clear();
+        foreach (var l in lost.ToArray()) 
+        {
+            (string, Action) leave = ("Leave it out", () => { lost.Remove(l); ShowArriving(); Touch(); });
+            arriving.Children.Add(ReaderView.Bar("\uE7BA", l.Why, true, l.Bring is { } bring ? [("Try again", () => { lost.Remove(l); ShowArriving(); _ = BringAsync(l.Name, bring); }), leave] : [leave]));
+        }
         foreach (var i in incoming) arriving.Children.Add(ReaderView.Bar("\uE723", $"{i.Doing ?? "Attaching"} {i.Name}…", false, ("Stop", i.Stop.Cancel)));
-        foreach (FrameworkElement bar in arriving.Children) bar.Margin = new(Side, bar == arriving.Children[0] ? Space.X3 : Space.X2, Side, 0);
+        Air();
     }
     /// <summary>Waits for everything that is still being attached and returns what didn't arrive.</summary>
     async Task<List<string>> FilesAsync()
@@ -776,6 +833,16 @@ public sealed class ComposeView : DockPanel, IDisposable
         string Plain(string html) => string.Join(" ", work.Formats.PlainText(html).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
     string? Standard(string id) => work.AccountOf(id)?.ServiceSignature == true ? null : desk.Signed(work, id).For(draft?.Mode ?? ComposeMode.New);
+    /// <summary>Nobody wrote anything into it yet. Its signature doesn't count.</summary>
+    bool Blank
+    {
+        get
+        {
+            if (draft is not { Mode: ComposeMode.New } d || d.To.Count + d.Cc.Count + d.Bcc.Count + d.Attachments.Count(a => a.ContentId == null) > 0 || d.Subject.Trim().Length > 0) return false;
+            var page = new AngleSharp.Html.Parser.HtmlParser().ParseDocument(d.Html); foreach (var s in page.QuerySelectorAll("[data-signature]").ToList()) s.Remove();
+            return page.Body is not { } body || body.TextContent.Trim().Length == 0 && body.QuerySelector("img,table") == null;
+        }
+    }
     static string SignatureIn(string html) => new AngleSharp.Html.Parser.HtmlParser().ParseDocument(html).QuerySelector("[data-signature]")?.InnerHtml ?? "";
     async Task SignatureMenuAsync(Button at)
     {
@@ -983,7 +1050,7 @@ public sealed class ComposeView : DockPanel, IDisposable
             new Separator(), Item("Space before paragraph", EditorCommand.LineSpacing, check: editor.State.SpaceBefore, value: "before"), Item("Space after paragraph", EditorCommand.LineSpacing, check: editor.State.SpaceAfter, value: "after")
         ];
         IEnumerable<Control> DirectionItems() => [Item("Left-to-right", EditorCommand.LeftToRight, "Ctrl+Left Shift", !editor.State.RightToLeft, icon: DirectionIcon(false)), Item("Right-to-left", EditorCommand.RightToLeft, "Ctrl+Right Shift", editor.State.RightToLeft, icon: DirectionIcon(true))];
-        IEnumerable<Control> PasteItems() => [Item("Keep source formatting", EditorCommand.Paste, value: nameof(PasteMode.KeepSource)), Item("Match the message", EditorCommand.Paste, value: nameof(PasteMode.Merge)), Item("Text only", EditorCommand.PasteText, "Ctrl+Shift+V")];
+        IEnumerable<Control> PasteItems() => [Item("Keep source formatting", EditorCommand.Paste, value: nameof(PasteMode.KeepSource)), Item("Match the message", EditorCommand.Paste, value: nameof(PasteMode.Merge)), Item("Text only", EditorCommand.PasteText, "Ctrl+Shift+V"), .. WritingTools.PictureCopied ? [Option("Paste as attachment", () => _ = AttachPictureAsync()).Id("Compose.PasteFile")] : Array.Empty<Control>()];
 
         // First row: the look of the letters, then lists and paragraphs, and the way back.
         Group(0, "Text", true, () => [Folded("Font", WritingFonts.Offered.Select(f => (Control)Option(f, () => SetFont(f), check: editor.State.Font == f))), Folded("Size", sizeNames.Select(s => (Control)Option(s, () => SetSize(s), check: editor.State.Size.ToString("0.#", CultureInfo.InvariantCulture) == s)))], fonts, sizes);
@@ -1101,7 +1168,8 @@ public sealed class ComposeView : DockPanel, IDisposable
     void Fit()
     {
         if (!gauged || band.ActualWidth <= 0) return;
-        double over = head.Children.Cast<UIElement>().Sum(c => c.DesiredSize.Height) + enclosed.ActualHeight;
+        // Reckoned with the usual air around the files, or a window between the two would never settle.
+        double over = head.Children.Cast<UIElement>().Sum(c => c.DesiredSize.Height) + enclosed.ActualHeight + (Standing == Shape.Low ? (Space.X3 - Space.X2) * Airs : 0);
         double Tall(int n) => rowHeight * n + Space.X1 * (n - 1) + band.Padding.Top + band.Padding.Bottom;
         // A window too low for the lines above the tools, two rows of them and the text gets one row.
         bool low = over + Tall(2) + TextRoom > ActualHeight; int most = low ? 1 : over + Tall(3) + TextWide > ActualHeight ? 2 : 3;
@@ -1172,7 +1240,14 @@ public sealed class ComposeView : DockPanel, IDisposable
         void Stand(Button b, int row, int span, bool tall, bool word, double before) { Face(b, tall, word); b.Margin = new(before, row > 0 ? Space.X1 : 0, 0, 0); Grid.SetColumn(b, column); Grid.SetRow(b, row); Grid.SetRowSpan(b, span); }
         foreach (var c in columns) { for (int r = 0; r < c.Length; r++) Stand(c[r], r, 1, false, shape == Shape.Wide, column > 0 ? gap : 0); column++; }
         Stand(attach, 0, rows, !low, named, column > 0 ? Space.X2 : 0);
-        Standing = shape;
+        bool other = low != (Standing == Shape.Low); Standing = shape; if (other) Air();
+    }
+    int Airs => (files.IsVisible ? 2 : 0) + (arriving.Children.Count == 0 ? 0 : files.IsVisible ? 1 : 2);
+    /// <summary>The files keep the same distance to the tools above them and to the text below. In a low window it is smaller, because the text needs its three lines.</summary>
+    void Air()
+    {
+        double air = Standing == Shape.Low ? Space.X2 : Space.X3; files.Margin = new(Side, air, Side, air);
+        foreach (FrameworkElement bar in arriving.Children) bar.Margin = new(Side, bar != arriving.Children[0] ? Space.X2 : files.IsVisible ? 0 : air, Side, bar == arriving.Children[^1] ? air : 0);
     }
 
     /// <summary>A tool shown by the letters it works on, with a small one below or above the line where the tool puts it.</summary>
@@ -1331,6 +1406,8 @@ public sealed class ComposeView : DockPanel, IDisposable
         switch (key, mods)
         {
             case (Key.Enter, ModifierKeys.Control): Dispatcher.InvokeAsync(CtrlEnter); return true;
+            // A draft that was just thrown away comes back, although the next one is open and has the keyboard. As soon as something is written here, the key belongs to this text.
+            case (Key.Z, ModifierKeys.Control) when desk.UndoesDraft && Untouched: Dispatcher.InvokeAsync(desk.UndoAsync); return true;
             case (Key.S, ModifierKeys.Control): dirty = true; Dispatcher.InvokeAsync(SaveAsync); return true;
             case (Key.K, ModifierKeys.Control) when Keyboard.FocusedElement is not TextBox: Dispatcher.InvokeAsync(AskLink); return true;
             // The address book opens for the line the keyboard is in, and for To from anywhere else.
@@ -1344,6 +1421,8 @@ public sealed class ComposeView : DockPanel, IDisposable
             default: return false;
         }
     }
+    /// <summary>There is nothing to take back where the keyboard is.</summary>
+    bool Untouched => Keyboard.FocusedElement is TextBox t ? (Ancestor<RecipientBox>(t) != null ? !names.CanUndo : !t.CanUndo) : !editor.State.CanUndo;
     async Task CtrlEnter()
     {
         if (desk.Pref.CtrlEnterSends == null)
@@ -1355,6 +1434,6 @@ public sealed class ComposeView : DockPanel, IDisposable
     }
     public void Dispose()
     {
-        if (disposed) return; disposed = true; autosave.Stop(); StopFiles(); editor.Dispose(); desk.Writes(Id, false);
+        if (disposed) return; disposed = true; desk.DraftTold -= Hear; autosave.Stop(); StopFiles(); editor.Dispose(); desk.Writes(Id, false);
     }
 }

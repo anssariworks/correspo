@@ -6,9 +6,9 @@ namespace Correspo.Imap;
 
 /// <summary>
 /// The user's own copy of what was sent. Gmail files one by itself. On other servers it is stored in Sent exactly once: the copy waits on the disk until the server has it, and before storing it the folder is
-/// searched, because an earlier attempt or the server itself may already have put it there.
+/// searched, because an earlier attempt or the server itself may already have put it there. A service that is known to do that gets a few seconds for it.
 /// </summary>
-internal sealed class SentCopies(string directory, Account account, bool gmail, Line line, Folders folders, Reader reader, TimeProvider clock, Action changed)
+internal sealed class SentCopies(string directory, Account account, bool gmail, bool files, Line line, Folders folders, Reader reader, TimeProvider clock, Action changed)
 {
     static readonly TimeSpan Wait = TimeSpan.FromSeconds(20), Least = TimeSpan.FromMinutes(2), Kept = TimeSpan.FromDays(30);
     readonly SemaphoreSlim turn = new(1);
@@ -57,7 +57,7 @@ internal sealed class SentCopies(string directory, Account account, bool gmail, 
     /// <summary>Stores the copy right away if the server answers soon. Otherwise it is stored later, and the message counts as sent all the same.</summary>
     public async Task<MessageKey?> KeepAsync(string digest, Action stored)
     {
-        try { return await StoreAsync(digest, stored, CancellationToken.None).WaitAsync(Wait).ConfigureAwait(false); }
+        try { return await StoreAsync(digest, stored, CancellationToken.None).LetGo().WaitAsync(Wait).ConfigureAwait(false); }
         catch (Exception ex) when (ex is MailException or ImapCommandException or UnreadableException or OperationCanceledException or IOException or TimeoutException or ObjectDisposedException) { return null; }
     }
 
@@ -72,6 +72,11 @@ internal sealed class SentCopies(string directory, Account account, bool gmail, 
             if (folders.Last.Count == 0) await line.RunAsync(folders.ListAsync, cancel).ConfigureAwait(false);
             string sent = folders.Of(FolderKind.Sent)?.Id ?? (await line.RunAsync((client, token) => folders.CreateAsync(client, null, "Sent", token), cancel).ConfigureAwait(false)).Id;
             string[] ids = [Mapping.Id(message.MessageId)];
+            foreach (int seconds in files ? new[] { 1, 2, 4 } : [])
+            {
+                if (await line.RunAsync((client, token) => SeekAsync(client, sent, ids, token), cancel).ConfigureAwait(false) != null) break;
+                await Task.Delay(TimeSpan.FromSeconds(seconds), cancel).ConfigureAwait(false);
+            }
             var format = FormatOptions.Default.Clone(); format.NewLineFormat = NewLineFormat.Dos;
             // Searched on every attempt, so one whose answer was lost isn't repeated.
             var at = await line.RunAsync(async (client, token) =>

@@ -74,8 +74,9 @@ static partial class PlainText
     public static string FromHtml(string html, bool addresses = false)
     {
         using var document = MailHtml.Parse(html);
-        return document.Body is { } body ? new Writer(addresses).Write(body) : "";
+        return FromDocument(document, addresses);
     }
+    public static string FromDocument(AngleSharp.Html.Dom.IHtmlDocument document, bool addresses = false) => document.Body is { } body ? new Writer(addresses).Write(body) : "";
 
     sealed partial class Writer(bool addresses)
     {
@@ -112,6 +113,7 @@ static partial class PlainText
 
         void Node(INode node, bool pre, string indent)
         {
+            Patience.Check();
             if (node is IText leaf) { Text(leaf.Data, pre, indent); return; }
             if (node is not IElement e) return;
             var style = e.GetAttribute("style") ?? "";
@@ -134,7 +136,7 @@ static partial class PlainText
                 case "a":
                     int before = text.Length;
                     Children(e, pre, indent);
-                    if (addresses && text.Length > before && Urls.Link(e.GetAttribute("href") ?? "") is { } url && !url.StartsWith('#'))
+                    if (addresses && text.Length > before && Urls.Written(e.GetAttribute("href") ?? "") is { } url && !url.StartsWith('#'))
                     {
                         var shown = text.ToString(before, text.Length - before).Trim();
                         var bare = url.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) ? url[7..] : url;

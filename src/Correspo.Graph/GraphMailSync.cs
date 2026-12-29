@@ -45,7 +45,7 @@ internal sealed class GraphMailSync(GraphClient client, GraphMailFolders tree, A
             folders = await tree.RecentAsync(cancel).ConfigureAwait(false);
             total = folders.Sum(f => f.Total);
             foreach (var id in state.Folders.Keys.Except(folders.Select(f => f.Id)).ToArray()) await LeaveAsync(id, cancel).ConfigureAwait(false);
-            GraphException? trouble = null;
+            GraphException? trouble = null; string where = "";
             MailFolder[] order = [.. folders.OrderBy(Rank)];
             for (int i = 0; i < order.Length; i++)
             {
@@ -53,7 +53,7 @@ internal sealed class GraphMailSync(GraphClient client, GraphMailFolders tree, A
                 for (bool more = true; more;)
                 {
                     var (page, problem) = await ReadAsync(order[i], cancel).ConfigureAwait(false);
-                    trouble ??= problem;
+                    if (trouble == null && problem != null) (trouble, where) = (problem, order[i].Name);
                     more = problem == null && state.Folders.TryGetValue(order[i].Id, out var reading) && !reading.Done;
                     if (page.Count > 0 || more) yield return Make(page, [], true);
                 }
@@ -63,8 +63,12 @@ internal sealed class GraphMailSync(GraphClient client, GraphMailFolders tree, A
                 var (back, removed) = await FindAsync(chunk, cancel).ConfigureAwait(false);
                 if (back.Count + removed.Count > 0) yield return Make(back, removed, true);
             }
-            // One folder in trouble doesn't hold up the others, but a pass that left something out must not count as finished.
-            if (trouble != null) throw trouble;
+            if (trouble != null)
+            {
+                // One folder in trouble doesn't hold up the others: from here on they are watched for new mail as always. But a pass that left something out doesn't count as finished, and its folder is asked again.
+                Settled();
+                throw new GraphException(trouble.Error, $"The folder \u201C{where}\u201D can't be brought up to date. {trouble.Message}", trouble.Status, trouble.Code);
+            }
             again = state.Passing;
             state.Passing = false;
         }
@@ -74,9 +78,11 @@ internal sealed class GraphMailSync(GraphClient client, GraphMailFolders tree, A
             state.Kinds = true;
         }
         var end = Make([], [], false);
-        finished(new(folders, state.Folders.Where(f => f.Value.Done).ToDictionary(f => f.Key, f => f.Value.Link!)));
+        Settled();
         yield return end;
     }
+    /// <summary>Tells the watch from where on something is new.</summary>
+    void Settled() => finished(new(folders, state.Folders.Where(f => f.Value.Done).ToDictionary(f => f.Key, f => f.Value.Link!)));
 
     static int Rank(MailFolder f) => f.Kind switch
     {

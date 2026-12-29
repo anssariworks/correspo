@@ -13,29 +13,42 @@ namespace Correspo.Formats;
 /// </summary>
 static class RtfLoader
 {
-    static readonly TimeSpan Limit = TimeSpan.FromSeconds(12);
+    const int Places = 3;
+    internal static TimeSpan Limit = TimeSpan.FromSeconds(12);
+    /// <summary>What turns the document into a page. The checks put something here that never ends.</summary>
+    internal static Func<string, string> Work = Convert;
     /// <summary>A document that never finishes keeps its slot. When every slot is lost, callers use the simpler converter at once.</summary>
-    static readonly SemaphoreSlim Slots = new(3);
+    static readonly SemaphoreSlim Slots = new(Places);
+    static int lost;
 
     /// <summary>Null when WPF rejects the document or takes too long.</summary>
     public static string? ToHtml(string rtf)
     {
-        if (!Slots.Wait(Limit)) return null;
-        var done = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Another document may be done in a moment. A place that was lost doesn't come back by waiting for it.
+        for (long end = Environment.TickCount64 + (long)Limit.TotalMilliseconds; !Slots.Wait(Volatile.Read(ref lost) >= Places ? 0 : 50);) if (Volatile.Read(ref lost) >= Places || Environment.TickCount64 > end) return null;
+        var done = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously); int state = 0; const int Finished = 1, Lost = 2;
         var thread = new Thread(() =>
         {
-            try { done.TrySetResult(Convert(rtf)); }
+            try { done.TrySetResult(Work(rtf)); }
             // Any failure on this thread would end the process, and hostile RTF can raise many kinds. The caller falls back instead.
             catch (Exception) { done.TrySetResult(null); }
             finally
             {
                 Dispatcher.CurrentDispatcher.InvokeShutdown();
+                if (Interlocked.CompareExchange(ref state, Finished, 0) == Lost) Interlocked.Decrement(ref lost);
                 Slots.Release();
             }
         }, 4 * 1024 * 1024) { IsBackground = true, Name = "Correspo RTF" };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        return done.Task.Wait(Limit) ? done.Task.Result : null;
+        if (done.Task.Wait(Limit)) return done.Task.Result;
+        if (Interlocked.CompareExchange(ref state, Lost, 0) == 0)
+        {
+            Interlocked.Increment(ref lost);
+            // Nothing can stop it from outside. It gets only what no other program wants.
+            try { thread.Priority = ThreadPriority.Lowest; } catch (ThreadStateException) { }
+        }
+        return null;
     }
 
     static string Convert(string rtf)

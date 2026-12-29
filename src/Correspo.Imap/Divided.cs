@@ -29,7 +29,7 @@ static class Divided
             return formats.Read(default, new() { Mime = alone.ToArray() });
         }
         var shown = await TextAsync(plan.Html ?? plan.Plain!).ConfigureAwait(false);
-        if (shown.Problem != null) return null;
+        if (shown.Problem != null || plan is { Html: not null, Plain: not null } && Formats.MessageFormats.Empty(shown.Html)) return null;
         using var head = await folder.GetStreamAsync(uid, "HEADER", cancel).ConfigureAwait(false); using var all = new MemoryStream(); await head.CopyToAsync(all, cancel).ConfigureAwait(false);
         return new()
         {

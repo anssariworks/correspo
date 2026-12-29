@@ -73,7 +73,9 @@ public sealed class ReplyPlanner(IMailbox mailbox, IDraftStore drafts, IMessageF
     internal async Task<Draft> ContinueAsync(MessageHeader source, Account account, Draft? before, CancellationToken cancel)
     {
         var raw = await mailbox.Provider.ContentAsync(source.Key, cancel).ConfigureAwait(false); var content = formats.Read(source.Key, raw) with { Key = source.Key };
-        string body = formats.EditableHtml(content); var identity = account.Identities.FirstOrDefault(i => i.Address.Same(source.From.Address)) ?? DefaultIdentity(account);
+        string body = formats.EditableHtml(content); var known = account.Identities.FirstOrDefault(i => i.Address.Same(source.From.Address)); var identity = known ?? DefaultIdentity(account);
+        // It would go out under another name than the one it was begun with, and nobody would notice.
+        string? stranger = known == null && source.From.Address.Contains('@') && !account.IsSelf(source.From.Address) ? $"This draft was begun from {source.From.Address}, which isn't set up in Correspo. From here it would be sent from {identity.Address.Address}." : null;
         var (files, _) = await CarryAsync(ComposeMode.Resend, source.Key, content, body, cancel, async id => formats.Attachment(raw, id) ?? await mailbox.Provider.AttachmentAsync(source.Key, id, cancel).ConfigureAwait(false)).ConfigureAwait(false);
         var people = new People();
         foreach (var (role, given) in new[] { (people.To, source.To), (people.Cc, source.Cc), (people.Bcc, source.Bcc) }) people.Add(role, given, _ => false);
@@ -89,12 +91,12 @@ public sealed class ReplyPlanner(IMailbox mailbox, IDraftStore drafts, IMessageF
             Mode = before?.Mode ?? (source.InReplyTo is { Length: > 0 } ? ComposeMode.Reply : ComposeMode.New), Source = before?.Source,
             InReplyTo = source.InReplyTo is { Length: > 0 } parent ? parent : before?.InReplyTo, References = source.References.Count > 0 ? source.References : before?.References ?? [],
             To = people.To, Cc = people.Cc, Bcc = people.Bcc, UnresolvedTo = Both(before?.UnresolvedTo, people.Unresolved(people.To)), UnresolvedCc = Both(before?.UnresolvedCc, people.Unresolved(people.Cc)), UnresolvedBcc = Both(before?.UnresolvedBcc, people.Unresolved(people.Bcc)),
-            Subject = source.Subject, Html = body.Trim().Length > 0 ? body : Opening(false), Format = content.Native == BodyFormat.PlainText ? BodyFormat.PlainText : BodyFormat.Html, Attachments = files,
+            Subject = source.Subject, Html = body.Trim().Length > 0 ? body : Opening(false), Format = content.Native == BodyFormat.PlainText ? BodyFormat.PlainText : BodyFormat.Html, Attachments = files, Missing = [.. (before?.Missing ?? []).Where(n => files.All(f => !f.Name.Equals(n, StringComparison.OrdinalIgnoreCase)))],
             Importance = source.Importance, Sensitivity = source.Sensitivity, ReadReceipt = before?.ReadReceipt == true, DeliveryReceipt = before?.DeliveryReceipt == true, DeferUntil = before?.DeferUntil, SignatureId = signature, Sealed = company,
-            Problem = content.Problem != null ? "Part of this draft couldn't be read. Check that nothing is missing before you send it." : lost ? "Another program changed the signature in this draft. Check it before you send, above all if you send from another address." : null
+            Problem = content.Problem != null ? "Part of this draft couldn't be read. Check that nothing is missing before you send it." : lost ? "Another program changed the signature in this draft. Check it before you send, above all if you send from another address." : stranger
         };
     }
-    static string? SignatureIn(string html) => System.Text.RegularExpressions.Regex.Match(html, "<div[^>]*\\sdata-signature=\"([^\"]*)\"") is { Success: true } mark && WebUtility.HtmlDecode(mark.Groups[1].Value) is { Length: > 0 } id ? id : null;
+    static string? SignatureIn(string html) => System.Text.RegularExpressions.Regex.Match(html[..Markup.EndOfOwnText(html)], "<div[^>]*\\sdata-signature=\"([^\"]*)\"") is { Success: true } mark && WebUtility.HtmlDecode(mark.Groups[1].Value) is { Length: > 0 } id ? id : null;
 
     MailAddress Named(MailAddress from) => named?.Invoke(from) ?? from;
     /// <summary>An empty line above the signature and one below it, so it touches neither the text nor the message under it. Without a signature a single one keeps those two apart.</summary>
@@ -181,7 +183,7 @@ public sealed class ReplyPlanner(IMailbox mailbox, IDraftStore drafts, IMessageF
     /// <summary>Copies what the new message must carry out of the original, so later changes to the original can't affect it.</summary>
     async Task<(List<DraftAttachment> Files, string? Problem)> CarryAsync(ComposeMode mode, MessageKey key, MessageContent content, string quote, CancellationToken cancel, Func<string, Task<byte[]>>? read = null)
     {
-        var shown = Markup.ContentIds(quote);
+        var shown = Markup.ContentIds(quote); var placed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool whole = mode is ComposeMode.Forward or ComposeMode.Resend;
         var files = new List<DraftAttachment>();
         string? problem = null;
@@ -190,8 +192,9 @@ public sealed class ReplyPlanner(IMailbox mailbox, IDraftStore drafts, IMessageF
             // An image counts as inline only while the quote shows it. Otherwise nobody would see that it's there.
             // The id gets the quote's capitals. The text itself may still spell it with escapes such as %40.
             string? shownAs = null;
-            bool inline = info.Kind == AttachmentKind.File && shown.TryGetValue(Markup.BareId(info.ContentId), out shownAs);
-            if (!inline && (!whole || info.Leftover)) continue;
+            bool inline = info.Drawable && shown.TryGetValue(Markup.BareId(info.ContentId), out shownAs) && placed.Add(shownAs);
+            // What Correspo takes for a leftover may be more than that, so whoever passes the email on passes it on. A draft that is only opened again gets no file it didn't show before.
+            if (!inline && (!whole || info.Leftover && read != null)) continue;
             if (info.Kind == AttachmentKind.CloudLink && !string.IsNullOrWhiteSpace(info.Url))
             {
                 files.Add(new DraftAttachment(Guid.NewGuid().ToString("N"), FileNames.Clean(info.Name), info.ContentType, info.Size, "", Kind: info.Kind, Url: info.Url));

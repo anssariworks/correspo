@@ -107,7 +107,7 @@ internal sealed class Priority
             }
             await wait.WaitAsync(cancel).ConfigureAwait(false);
         }
-        try { return (true, await fetch(mine.Token).WaitAsync(mine.Token).ConfigureAwait(false)); }
+        try { return (true, await fetch(mine.Token).LetGo().WaitAsync(mine.Token).ConfigureAwait(false)); }
         catch (OperationCanceledException) when (mine.IsCancellationRequested && !cancel.IsCancellationRequested) { return (false, default); }
         finally { lock (gate) background = null; }
     }

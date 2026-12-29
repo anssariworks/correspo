@@ -41,6 +41,7 @@ public sealed class GraphMailTextChecks : IChecks
         // What this form would show differently is read whole.
         async Task Complete(string what, Item item) { int asked = Whole(); var raw = await world.Run(world.Provider.TextAsync(world.Key(item), true, None)); suite.Check(raw.Mime != null && Whole() == asked + 1, what + " is read whole"); }
         await Complete("Plain text", world.Mail("Words", text: "a < b\r\n  indented"));
+        await Complete("A page that shows nothing beside a plain text", world.Mail("Blank", mime: m => m.Body = new BodyBuilder { TextBody = "The words", HtmlBody = "<html><body><p>&nbsp;</p></body></html>" }.ToMessageBody()));
         await Complete("An invitation", world.Meeting("Harbour walk", "Request", "eventMessageRequest", "meetingRequest"));
         await Complete("Sealed mail", world.Mail("Sealed", mime: m => m.Body = new MimePart("application", "pkcs7-mime") { Content = new MimeContent(new MemoryStream(Noise(5, 900))), FileName = "smime.p7m" }));
         await Complete("Outlook's own envelope", world.Mail("Envelope", mime: m => m.Body = new Multipart("mixed") { new TextPart("html") { Text = "<p>see</p>" }, new MimePart("application", "ms-tnef") { Content = new MimeContent(new MemoryStream(Noise(6, 900))), FileName = "winmail.dat" } }));

@@ -85,7 +85,20 @@ sealed class ListSearchChecks : IChecks
         await using var w = await World.OpenAsync(suite, "listsearch", prefs: p => { p.Theme = "Light"; p.MarkRead = MarkRead.Never; }); var main = w.Main; await w.IndexedAsync();
         var box = w.Desk.Work.Mailbox; var find = main.ListSearch; const ModifierKeys ctrl = ModifierKeys.Control, shift = ModifierKeys.Shift;
         string Shot(string name) => Path.Combine(suite.Evidence, name + ".png");
-        async Task<HashSet<MessageKey>> Truth(string text, ListScope scope, BoxFilter filter = BoxFilter.All) => (await box.ListAsync(text.Length > 0 ? ListScope.Search(text, scope) : scope, filter, default)).Rows.Select(r => r.Key).ToHashSet();
+        // Read from the emails of the list and not asked of the search, which would only prove itself.
+        async Task<HashSet<MessageKey>> Truth(string text, ListScope scope, BoxFilter filter = BoxFilter.All)
+        {
+            var rows = (await box.ListAsync(scope, filter, default)).Rows.Select(r => r.Header).ToList();
+            if (text == "is:unread") rows = [.. rows.Where(h => h.Unread)];
+            else if (text.StartsWith("subject:", StringComparison.Ordinal)) rows = [.. rows.Where(h => h.Subject.Contains(text[8..], StringComparison.OrdinalIgnoreCase))];
+            else if (text.Length > 0)
+            {
+                var texts = await ((Mailbox)box).Store.ReadAsync((db, _) => db.All("SELECT m.item, b.text FROM message m JOIN body b ON b.id = m.id", r => (Item: r.GetString(0), Text: r.GetString(1))).DistinctBy(t => t.Item).ToDictionary(t => t.Item, t => t.Text), default);
+                var beside = new Regex(@"(?<![\p{L}\p{N}])" + string.Join(@"[^\p{L}\p{N}]+", text.Split(' ').Select(Regex.Escape)), RegexOptions.IgnoreCase);
+                rows = [.. rows.Where(h => beside.IsMatch(texts.GetValueOrDefault(h.Key.Id, "")) || new[] { h.Subject, h.From.ToString() }.Concat(h.To.Concat(h.Cc).Select(p => p.ToString())).Concat(h.AttachmentNames).Any(t => beside.IsMatch(t) || !text.Contains(' ') && t.Contains(text, StringComparison.OrdinalIgnoreCase)))];
+            }
+            return rows.Select(h => h.Key).ToHashSet();
+        }
         HashSet<MessageKey> Shown() => main.Rows.Select(r => r.Key).ToHashSet();
         async Task Followed(string what) { await World.UntilAsync(() => main.Narrow == find.Applied, "the list to follow " + what); await World.SettleAsync(150); }
         async Task Type(string text) { await find.TypeAsync(text); await Followed(text); }
@@ -150,7 +163,7 @@ sealed class ListSearchChecks : IChecks
             if (pick.Row == null) { suite.Check(false, name + ": the search keeps to this list", "the list is empty"); suite.Check(false, name + ": clearing shows the list as it was"); continue; }
             string words = "subject:" + pick.Word; await Type(words); var truth = await Truth(words, scope);
             suite.Check(Shown().SetEquals(truth) && Shown().IsSubsetOf(before) && Shown().Contains(pick.Row.Key) && main.Place.Scope == scope && main.Rows.All(r => r.Header.Subject.Contains(pick.Word, StringComparison.OrdinalIgnoreCase)),
-                name + ": the search keeps to this list", $"{words}: {main.Rows.Count} shown, {truth.Count} in the Store's answer, {before.Count} before. {main.ListSummary}");
+                name + ": the search keeps to this list", $"{words}: {main.Rows.Count} shown, {truth.Count} that have the word, {before.Count} before. {main.ListSummary}");
             if (scope.Kind == ScopeKind.Latest) await World.ShotAsync(main, Shot("list-search-latest-light"));
             await Clear();
             suite.Check(Shown().SetEquals(before) && find.Text == "", name + ": clearing shows the list as it was", $"{main.Rows.Count} of {before.Count}");
@@ -486,7 +499,7 @@ sealed class ListSearchChecks : IChecks
             // Latest mail leads to the Inbox, so its whole list is what was received.
             await Latest(); main.ShowLatest(); await World.UntilAsync(() => main.Place.Filter == BoxFilter.Inbox, "the Inbox"); await World.SettleAsync(300); int latest = main.Rows.Count;
             await main.SubjectAsync("route 03", Mail.Route); var route = main.Place.Scope; int whole = main.Rows.Count; var open = main.Reader.Row?.Key;
-            await find.TypeAsync("page from:"); bool offered = find.Open;
+            await find.TypeAsync("page from:"); bool offered = await World.SoonAsync(() => find.Open);
             main.ShowLatest(); await World.UntilAsync(() => main.Place.Scope.Kind == ScopeKind.Latest && main.ListTitle == "Latest mail", "Latest mail"); await World.SettleAsync(400);
             suite.Check(offered && !find.Open && find.Text == "" && main.Narrow == "" && !find.Marked && main.Rows.Count == latest && !main.ListSummary.Contains("match", StringComparison.Ordinal), "review: going to Latest mail with suggestions open closes them and shows Latest mail whole", $"suggestions open {find.Open}, field '{find.Text}', {main.Rows.Count} of {latest}. {main.ListSummary}");
             await main.TravelAsync(false); await World.SettleAsync(300);
@@ -781,9 +794,11 @@ sealed class MessageRowChecks : IChecks
         suite.Check(plain.ActualHeight == 92 && tops.Count == 3, "a row is 92 px high and has three lines of text", $"{plain.ActualHeight}: {string.Join(", ", tops)}");
         suite.Check(start == 63 && plain.LineStart == start && ListKit.Box(plain.Face, plain).Right < start, "the line between two rows starts where the text starts, to the right of the circle", $"text {start}, line {plain.LineStart}");
         main.List.SelectedItem = main.Rows[0]; await World.SettleAsync(200);
-        suite.Check(!main.View(main.Rows[0]).Seen.Line && !main.View(main.Rows[1]).Seen.Line && main.View(main.Rows[2]).Seen.Line && main.View(third).Seen.Line, "the first row and the row under the selected one have no line above them, the others have");
+        // Where a day begins, the thin line with its name stands over the row, and a second one would be too many. Which rows those are depends on the hour.
+        bool Lined(int i) => main.View(main.Rows[i]).Seen.Line == (main.Rows[i].Head == null);
+        suite.Check(!main.View(main.Rows[0]).Seen.Line && !main.View(main.Rows[1]).Seen.Line && Lined(2) && Lined(3), "the first row and the row under the selected one have no line above them, the others have");
         main.List.SelectedItem = third; await World.SettleAsync(200);
-        suite.Check(!main.View(third).Seen.Line && !main.View(main.Rows[4]).Seen.Line && main.View(main.Rows[1]).Seen.Line && main.View(main.Rows[2]).Seen.Line, "the lines follow the selection");
+        suite.Check(!main.View(third).Seen.Line && !main.View(main.Rows[4]).Seen.Line && Lined(1) && Lined(2), "the lines follow the selection", string.Join(", ", main.Rows.Take(6).Select(r => $"{r.Head?.Text ?? "-"} {main.View(r).Seen.Line}")));
         await World.ShotAsync(main, Shot("rows-subject-light"));
 
         // ---- Under the pointer: two actions above the time, and nothing moves ----
@@ -824,14 +839,25 @@ sealed class MessageRowChecks : IChecks
 
         // ---- Flags ----
         main.Hover(fifth, true); await World.SettleAsync(80); World.Click(Flag()); await World.UntilAsync(() => Now(fifth.Key).Header.Flag.State == FlagState.Flagged, "the flag", 5); await World.SettleAsync(150);
-        suite.Check(!over.Seen.Tint && Tip(Flag()) == "Remove flag" && Flag().Content is FlagSign { Shape: FlagShape.Filled }, "the row's flag action flags the email and then offers to remove the flag", Tip(Flag()));
+        suite.Check(over.Seen.Tint && over.Yellow == Palette.Of("FlagOver") && Tip(Flag()) == "Remove flag" && Flag().Content is FlagSign { Shape: FlagShape.Filled }, "the row's flag action flags the email and then offers to remove the flag", Tip(Flag()));
         main.Hover(fifth, false); await World.SettleAsync(120);
         suite.Check(over.Seen.Tint && ListKit.Shows(over, Icons.FlagFilled) && Now(fifth.Key).Spoken.Contains("Flagged", StringComparison.Ordinal), "a flagged row has a tint and a filled flag");
         suite.Check(over.ActualHeight == 92 && ListKit.Texts(over).StartsWith(texts.Split(" | ")[0], StringComparison.Ordinal), "and is exactly as high as before, with its name where it was");
         await Run(() => w.Desk.SetFlagAsync([Now(fifth.Key).Row], new(FlagState.Flagged, new DateTimeOffset(w.Desk.Work.Now.LocalDateTime.Date.AddDays(1).AddMinutes(1)))));
         suite.Check(ListKit.Shows(over, "Tomorrow") && Tip(World.All<FlagSign>(over).First()).StartsWith("Follow up by ", StringComparison.Ordinal), "the day a follow-up is due stands beside the flag");
         main.List.SelectedItem = Now(fifth.Key); await World.SettleAsync(250);
-        suite.Check(!over.Seen.Tint && ListKit.Shows(over, Icons.FlagFilled), "a selected row wears the selection's tint, not the flag's");
+        // "change the shade of yellow to more/less grey … but still yellow"
+        suite.Check(over.Seen.Tint && over.Yellow == Palette.Of("FlagOpen") && ListKit.Shows(over, Icons.FlagFilled), "a flagged email that is chosen is still yellow, in a shade of its own");
+        foreach (var look in new[] { "Light", "Dark" })
+        {
+            w.Desk.Pref.Theme = look; w.Desk.Restyle(); await World.SettleAsync(300); var shades = new[] { "FlagTint", "FlagOver", "FlagOpen" }.Select(Palette.Of).ToArray(); static double Warm(Color c) => Math.Min(c.R, c.G) - c.B;
+            suite.Check(shades.All(c => Warm(c) >= 12) && shades.Distinct().Count() == 3, $"{look}: at rest, under the pointer and chosen it is yellow, and each can be told from the others", string.Join(" ", shades));
+            // The accent keeps its strength there, as it does on a grey row that is chosen: the owner wants it unbleached (26 December 2026).
+            double Least(Color c, params string[] inks) => inks.Min(t => Palette.Ratio(Palette.Of(t), c));
+            suite.Check(shades.All(c => Least(c, "Ink", "Sub", "Problem") >= 4.5) && Least(shades[0], "Accent") >= 4.5 && shades.All(c => Least(c, "Accent") >= 3), $"{look}: everything written on them can be read", string.Join(" ", shades.Select(c => $"{Least(c, "Ink", "Sub", "Problem"):0.00}/{Least(c, "Accent"):0.00}")));
+            await World.ShotAsync(main, Shot("flag-chosen-" + look.ToLowerInvariant())); main.List.SelectedItem = third; main.Hover(Now(fifth.Key), true); await World.SettleAsync(200); await World.ShotAsync(main, Shot("flag-pointer-" + look.ToLowerInvariant())); main.Hover(Now(fifth.Key), false); main.List.SelectedItem = Now(fifth.Key); await World.SettleAsync(200);
+        }
+        w.Desk.Pref.Theme = "Light"; w.Desk.Restyle(); await World.SettleAsync(300);
         // The other look: the open email filled with the accent.
         Color On(FrameworkElement part, string key) => ((SolidColorBrush)part.FindResource(key)).Color; bool Boxed(MessageRowView v, Color c) => World.All<Border>(UI.Ancestor<ListBoxItem>(v)!).Any(b => b.Name == "box" && b.Background is SolidColorBrush s && s.Color == c);
         suite.Check(!Boxed(over, Palette.Of("AccentFill")) && On(over, "Ink") == Palette.Of("Ink"), "the open email is outlined unless the settings say otherwise");
@@ -857,9 +883,10 @@ sealed class MessageRowChecks : IChecks
 
         // ---- Several selected rows, a draft, and a message on its way ----
         var some = main.Rows.Skip(1).Take(3).ToList(); main.List.SelectMany(some); await World.SettleAsync(250);
-        suite.Check(some.All(r => !main.View(r).Seen.Line && main.View(r).ActualHeight == 92 && main.View(r).Face.IsVisible) && !main.View(main.Rows[4]).Seen.Line && main.View(main.Rows[7]).Seen.Line, "selected rows lie together without lines between them, each with its circle");
-        await World.ShotAsync(main, Shot("rows-selection-light")); main.List.SelectedItem = third; await World.SettleAsync(200);
-        World.Click(World.ById<Button>(main.Reader, "Reader.Reply")); var reply = await main.ComposerAsync(); await reply.Editor.TypeAsync("Kept for later"); await reply.SaveAsync(); await main.CloseDraftAsync(main.Drafts.First(d => d.Id == reply.Id));
+        suite.Check(some.All(r => !main.View(r).Seen.Line && main.View(r).ActualHeight == 92 && main.View(r).Face.IsVisible) && !main.View(main.Rows[4]).Seen.Line && Lined(7), "selected rows lie together without lines between them, each with its circle");
+        await World.ShotAsync(main, Shot("rows-selection-light"));
+        // As a click does it: the others are let go. Only naming the selected row once more would leave all three.
+        main.List.SelectMany([third]); await World.SettleAsync(200); World.Click(World.ById<Button>(main.Reader, "Reader.Reply")); var reply = await main.ComposerAsync(); await reply.Editor.TypeAsync("Kept for later"); await reply.SaveAsync(); await main.CloseDraftAsync(main.Drafts.First(d => d.Id == reply.Id));
         await World.UntilAsync(() => main.Rows.Any(r => r.Header.Draft), "the draft's row", 10); await World.SettleAsync(200);
         var draft = main.Rows.First(r => r.Header.Draft); var paper = main.View(draft); string words = ListKit.Texts(paper);
         suite.Check(paper.Switch.Visibility != Visibility.Visible && paper.Seen.Bar == 0 && ListKit.Shows(paper, "Draft") && paper.ActualHeight == 92 && paper.Initials.Length > 0 && words.Length > 0, "a draft has no read state to switch, says Draft, and shows who it is for", paper.Initials);
@@ -1012,7 +1039,7 @@ sealed class MessageRowChecks : IChecks
         suite.Check(Above().Background is SolidColorBrush && Above().Child is TextBlock { IsVisible: true, Text: "DW" }, "and initials again above an email whose sender has none", (Above().Child as TextBlock)?.Text ?? "");
 
         // In the suggestions of the list's search.
-        var find = main.ListSearch; await find.TypeAsync("from:pri"); find.Suggestions.UpdateLayout();
+        var find = main.ListSearch; await find.TypeAsync("from:pri"); await World.SoonAsync(() => find.Suggestions.Items.Cast<ListBoxItem>().Any(i => ((ListSearch.Offer)i.DataContext).Person?.Address == Mail.Priya)); find.Suggestions.UpdateLayout();
         var line = find.Suggestions.Items.Cast<ListBoxItem>().FirstOrDefault(i => ((ListSearch.Offer)i.DataContext).Person?.Address == Mail.Priya);
         var small = line == null ? null : World.All<Border>((DependencyObject)line.Content).FirstOrDefault(b => b.Width == Space.X6 && b.Child is TextBlock);
         suite.Check(small is { Background: ImageBrush, Child.Visibility: Visibility.Hidden }, "a person suggested in the list's search shows the same picture there", line == null ? "Priya wasn't suggested" : small?.Background?.GetType().Name ?? "no circle");

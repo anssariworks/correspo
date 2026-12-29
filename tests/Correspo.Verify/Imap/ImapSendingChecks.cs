@@ -197,7 +197,10 @@ sealed class ImapSendingChecks : IChecks
             w.Server.Break("UID SEARCH", Fault.Refuse, times: 10, answer: "NO [NONEXISTENT] gone");
             s.Check((await SubmitAsync(w, ImapWorld.Draft("fresh", ["lena@cove.example"]))).StartsWith("Offline", StringComparison.Ordinal), $"{name}: not being able to look isn't a refusal");
             w.Server.Mend();
+            s.Equal(SubmissionState.NotFound, await StateAsync(w, "fresh"), $"{name}: a message that only got as far as the search was never sent, and that is certain");
             s.Check(await SubmitAsync(w, ImapWorld.Draft("fresh", ["lena@cove.example"])) == "Accepted" && w.Server.Deliveries.Count == 2, $"{name}: then it goes out");
+            w.Server.Break("UID SEARCH", Fault.Refuse, times: 10, answer: "NO [NONEXISTENT] gone"); await SubmitAsync(w, ImapWorld.Draft("closed", ["lena@cove.example"])); w.Server.Mend(); await w.RestartAsync();
+            s.Check(await StateAsync(w, "closed") == SubmissionState.NotFound && await SubmitAsync(w, ImapWorld.Draft("closed", ["lena@cove.example"])) == "Accepted" && w.Server.Deliveries.Count == 3, $"{name}: also when Correspo was closed in between");
         }
         await using var full = new ImapWorld(s, "full", new Traits());
         await full.SyncAsync();
@@ -267,6 +270,11 @@ sealed class ImapSendingChecks : IChecks
         filing.Server.Break("DOT", Fault.Watch, then: () => filing.Server.Mail.Deliver("Sent", twice.Mime, ImapWorld.Day, "\\Seen"));
         await SubmitAsync(filing, twice);
         s.Check(Copies(filing, "t") == 1 && filing.Server.Said("APPEND") == 0, "a server that files sent mail by itself gets no second copy");
+        await using var slow = new ImapWorld(s, "filing-late", new Traits(), files: true);
+        await slow.SyncAsync(); var once = ImapWorld.Draft("t", ["lena@cove.example"]);
+        slow.Server.Break("DOT", Fault.Watch, then: () => _ = Task.Delay(1500).ContinueWith(_ => slow.Server.Mail.Deliver("Sent", once.Mime, ImapWorld.Day, "\\Seen")));
+        await SubmitAsync(slow, once); await Task.Delay(1500);
+        s.Check(Copies(slow, "t") == 1 && slow.Server.Said("APPEND") == 0, "nor when a service that is known for it files it a moment later", $"{Copies(slow, "t")} copies");
 
         await using var none = new ImapWorld(s, "nosent", new Traits());
         lock (none.Server.Mail.Gate) none.Server.Mail.Boxes.RemoveAll(b => b.Use == "\\Sent");

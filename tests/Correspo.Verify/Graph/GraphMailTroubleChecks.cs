@@ -221,7 +221,7 @@ public sealed class GraphMailTroubleChecks : IChecks
 
     static async Task PartlyAsync(Suite suite)
     {
-        await using var world = new World();
+        await using var world = new World(TimeSpan.FromSeconds(30));
         var items = Fill(world);
         await world.SyncAsync();
         world.Graph.Trouble = a => a.Is("GET", "me/mailFolders/archive/messages/delta") ? new(Status: 500) : null;
@@ -229,6 +229,10 @@ public sealed class GraphMailTroubleChecks : IChecks
         world.Graph.Shift(items[4], "junkemail");
         var problem = await world.Fails(() => world.SyncAsync());
         suite.Check(problem != null && world.Seen(fresh) != null && world.Seen(items[4])?.FolderId == "junkemail" && world.Removals.Count == 0, "One folder in trouble is reported, and the others are up to date");
+        suite.Check(problem!.Message.Contains("\u201CArchiv\u201D", StringComparison.Ordinal), "and the message says which folder", problem.Message);
+        int told = 0; void Hear(string _) => Interlocked.Increment(ref told); world.Provider.Changed += Hear;
+        world.Mail("While the archive can't be read"); await world.Run(Task.Delay(TimeSpan.FromSeconds(90), world.Clock)); await Task.Delay(40); world.Provider.Changed -= Hear;
+        suite.Check(told > 0, "New mail in the Inbox is still noticed while another folder is in trouble");
 
         world.Graph.Trouble = a => a.Is("GET", "me/messages/.+") && a.Path.Contains(items[6].Lasting) ? new(Status: 500) : null;
         world.Graph.Touch(items[6], i => i.Fields["isRead"] = true);

@@ -258,7 +258,7 @@ sealed class ReaderChecks : IChecks
         suite.Check(sign.Shape == FlagShape.Filled && ReferenceEquals(Part(sign, Icons.FlagFilled).Foreground, Application.Current.Resources["Flag"]) && ReferenceEquals(Part(sign, Icons.FlagFilled).Foreground, Part(World.All<FlagSign>(main.CommandButton(MailCommand.Flag)).First(), Icons.Flag).Foreground),
             "the flag of the follow-up bar is the red flag of the command bar and the rows, not an accent-coloured one");
         await w.LooksAsync(main, suite, "reader-bars");
-        var flagged = reader.Row!.Key; World.Click(done); await World.UntilAsync(() => main.Bar("Mark complete") == null, "completion");
+        var flagged = reader.Row!.Key; World.Click(main.Bar("Mark complete")!); await World.UntilAsync(() => main.Bar("Mark complete") == null, "completion");
         suite.Check(reader.Row?.Key == flagged && reader.Row.Header.Flag.State == FlagState.Complete, "and it completes the follow-up of the open email", reader.Row?.Header.Flag.State.ToString());
 
         // ---- Large text ----

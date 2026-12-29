@@ -29,7 +29,8 @@ public sealed partial class GraphProvider : ICalendar, IDirectory, IAutomaticRep
     public Task ForwardEventAsync(CalendarEvent value, SeriesScope scope, IReadOnlyList<MailAddress> to, string? comment, CancellationToken cancel) => planner.ForwardEventAsync(value, scope, to, comment, cancel);
     public Task<IReadOnlyList<CalendarEvent>> EventsAsync(string account, DateTimeOffset from, DateTimeOffset to, CancellationToken cancel) { meetings.Begin(); return planner.EventsAsync(account, from, to, cancel); }
     public Task<CalendarEvent?> EventByUidAsync(string account, string uid, DateTimeOffset? occurrence, CancellationToken cancel) => planner.EventByUidAsync(account, uid, occurrence, cancel);
-    public Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel, bool onlyChanged = false) => planner.SaveEventAsync(value, scope, notify, cancel, onlyChanged);
+    public Task<CalendarEvent> SaveEventAsync(CalendarEvent value, SeriesScope scope, bool notify, CancellationToken cancel, bool onlyChanged = false, CalendarEvent? opened = null) => planner.SaveEventAsync(value, scope, notify, cancel, onlyChanged, opened);
+    public Task<SeriesApart> ApartAsync(CalendarEvent series, CancellationToken cancel) => planner.ApartAsync(series, cancel);
     public Task CancelEventAsync(string account, string id, DateTimeOffset? occurrence, SeriesScope scope, bool notify, string? comment, CancellationToken cancel) => planner.CancelEventAsync(account, id, occurrence, scope, notify, comment, cancel);
     public Task<CalendarEvent> RespondAsync(string account, string uid, DateTimeOffset? occurrence, ResponseStatus response, string? comment, bool sendResponse, (DateTimeOffset Start, DateTimeOffset End)? proposed, CancellationToken cancel) =>
         planner.RespondAsync(account, uid, occurrence, response, comment, sendResponse, proposed, cancel);
@@ -37,15 +38,15 @@ public sealed partial class GraphProvider : ICalendar, IDirectory, IAutomaticRep
 
     public Task<IReadOnlyList<Person>> FindPeopleAsync(string account, string text, int limit, CancellationToken cancel) => people.FindPeopleAsync(account, text, limit, cancel);
     public Task<IReadOnlyList<Person>> ContactsAsync(string account, CancellationToken cancel) => people.ContactsAsync(account, cancel);
-    public Task<Person> SaveContactAsync(string account, Person person, CancellationToken cancel) => people.SaveContactAsync(account, person, cancel);
+    public Task<Person> SaveContactAsync(string account, Person person, CancellationToken cancel, Person? opened = null) => people.SaveContactAsync(account, person, cancel, opened);
     public Task DeleteContactAsync(string account, string id, CancellationToken cancel) => people.DeleteContactAsync(account, id, cancel);
     public Task<byte[]?> PictureAsync(string account, string address, CancellationToken cancel) => people.PictureAsync(account, address, cancel);
 
     public Task<AutomaticReplies> AutomaticRepliesAsync(string account, CancellationToken cancel) => answers.AutomaticRepliesAsync(account, cancel);
-    public Task SetAutomaticRepliesAsync(string account, AutomaticReplies value, CancellationToken cancel) => answers.SetAutomaticRepliesAsync(account, value, cancel);
+    public Task<AutomaticReplies> SetAutomaticRepliesAsync(string account, AutomaticReplies value, CancellationToken cancel, AutomaticReplies? opened = null) => answers.SetAutomaticRepliesAsync(account, value, cancel, opened);
 
     public Task<IReadOnlyList<MailRule>> RulesAsync(string account, CancellationToken cancel) => rules.RulesAsync(account, cancel);
-    public Task<MailRule> SaveRuleAsync(string account, MailRule rule, CancellationToken cancel) => rules.SaveRuleAsync(account, rule, cancel);
+    public Task<MailRule> SaveRuleAsync(string account, MailRule rule, CancellationToken cancel, MailRule? opened = null) => rules.SaveRuleAsync(account, rule, cancel, opened);
     public Task DeleteRuleAsync(string account, string id, CancellationToken cancel) => rules.DeleteRuleAsync(account, id, cancel);
     public bool Flags => rules.Flags;
     public bool SeesNoFiles => rules.SeesNoFiles;

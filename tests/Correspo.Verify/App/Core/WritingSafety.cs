@@ -46,7 +46,7 @@ static class Writing
 sealed class WritingSafety : IChecks
 {
     public string Area => "Writing safety";
-    public int Minimum => 28;
+    public int Minimum => 29;
     public int Order => 17;
 
     public async Task RunAsync(Suite suite)
@@ -57,7 +57,7 @@ sealed class WritingSafety : IChecks
             await using var w = await World.OpenAsync(suite, "writing", prefs: p => p.Theme = "Light"); await w.IndexedAsync(); w.Desk.Pref.HoldSeconds = 60;
             await WaitingAsync(suite, w); w.Desk.Pref.HoldSeconds = 0;
             await FilesAsync(suite, w); await DiscardingAsync(suite, w); await WindowsAsync(suite, w);
-            suite.Equal(0, asked, "none of this asked a question");
+            suite.Check(asked == 1 && Dialog.Asked.Count(a => a.Contains("lost.pdf", StringComparison.Ordinal)) == 1, "none of this asked a question, apart from the file that was lost", $"{asked}: {string.Join("; ", Dialog.Asked)}");
             suite.Equal(0, World.Unhandled.Count, "no unhandled errors while writing");
         }
         finally { Dialog.Answer = null; ComposeView.Slow = null; }
@@ -100,8 +100,9 @@ sealed class WritingSafety : IChecks
         suite.Check(main.Drafts.Any(d => d.Id == id), "closing a draft waits too"); gate.SetResult(); await World.UntilAsync(() => main.Drafts.All(d => d.Id != id), "the close");
         suite.Equal("three.pdf", (await w.Desk.Work.Drafts.GetAsync(id, default))?.Attachments.SingleOrDefault()?.Name, "and the kept draft has the file");
 
-        gate = new(); v = await main.WriteAsync("Lost file"); var lost = File_("lost.pdf"); _ = v.AttachAsync([lost]); World.Click(v.SendButton); await World.SettleAsync(100); File.Delete(lost); gate.SetResult(); await World.SettleAsync(600);
-        suite.Check(w.State(v.Id) == null && w.Received(Mail.Dana, "Lost file").Count == 0 && Writing.Words(v.Bars).Contains("lost.pdf", StringComparison.Ordinal), "a file that can't be read stops the send and is named", Writing.Words(v.Bars));
+        gate = new(); v = await main.WriteAsync("Lost file"); Dialog.Asked.Clear(); var lost = File_("lost.pdf"); _ = v.AttachAsync([lost]); World.Click(v.SendButton); await World.SettleAsync(100); File.Delete(lost); gate.SetResult(); await World.SettleAsync(600);
+        suite.Check(w.State(v.Id) == null && w.Received(Mail.Dana, "Lost file").Count == 0 && Dialog.Asked.Count == 1 && Dialog.Asked[0].Contains("lost.pdf", StringComparison.Ordinal), "a file that can't be read stops the send, and Correspo asks what to do about it by its name", string.Join("; ", Dialog.Asked));
+        suite.Check(Writing.Words(v).Contains("lost.pdf", StringComparison.Ordinal), "it stays named in the draft afterwards", Writing.Words(v));
         gate = new(); _ = v.AttachAsync([File_("endless.pdf")]); await World.SettleAsync(400); World.Click(World.ById<Button>(v, "Bar.Stop")); await World.UntilAsync(() => !Writing.Words(v).Contains("Attaching", StringComparison.Ordinal), "the stop");
         suite.Check(!v.Files.IsVisible || v.Files.Items.Count == 0, "Stop gives up on a file that never comes"); ComposeView.Slow = null;
         id = v.Id; await w.Desk.DiscardAsync(id);

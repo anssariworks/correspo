@@ -1,3 +1,4 @@
+using Correspo.Outgoing;
 using Correspo.Verify.DraftFakes;
 using Correspo.Verify.ImapFakes;
 using MimeKit;
@@ -13,7 +14,7 @@ public sealed class OnlineDraftChecks : IChecks
     public Task RunAsync(Suite s) => Task.WhenAll(
         StoriesAsync(s, "practice", () => PracticeFar.OpenAsync(s)), StoriesAsync(s, "Microsoft 365", () => Task.FromResult<Far>(new GraphFar())),
         StoriesAsync(s, "ordinary server", () => Task.FromResult<Far>(new ImapFar(s, "ordinary", new Traits()))), StoriesAsync(s, "bare server", () => Task.FromResult<Far>(new ImapFar(s, "bare", new Traits { CondStore = false, Move = false, ESearch = false, ListStatus = false, Idle = false }))),
-        StoriesAsync(s, "Gmail", () => Task.FromResult<Far>(new ImapFar(s, "gmail", new Traits { Gmail = true }))), SlowAsync(s), PlainServerAsync(s), SignedAsync(s));
+        StoriesAsync(s, "Gmail", () => Task.FromResult<Far>(new ImapFar(s, "gmail", new Traits { Gmail = true }))), SlowAsync(s), PlainServerAsync(s), SignedAsync(s), HeavyAsync(s));
 
     /// <summary>Each story has a mailbox and a PC of its own, so several can be told at once.</summary>
     static readonly SemaphoreSlim places = new(10);
@@ -103,12 +104,12 @@ public sealed class OnlineDraftChecks : IChecks
         var d = await near.WriteAsync("Offer", "The common start"); await near.UntilAsync(() => far.Drafts().Length == 1, "the copy"); await near.RestAsync();
         lock (near.Open) near.Open.Add(d.Id);
         await far.EditAsync("Offer", "Offer there", "Words from there"); await near.ChangeAsync(d.Id, d => d with { Subject = "Offer here", Html = "<div>Words from here</div>" });
-        await near.UntilAsync(() => far.Drafts().Length == 2, "two drafts"); await near.RestAsync(); await near.RestAsync();
-        s.Equal("Words from here Words from there", string.Join(' ', far.Drafts().Select(x => x.Text).Order(StringComparer.Ordinal)), $"{name}: changed in both places, both versions are in the mailbox");
-        s.Equal("*Offer there | Offer here", near.Listed(), $"{name}: and both are in the list");
-        s.Check(near.News is [{ Both: true } told] && told.Draft == d.Id, $"{name}: the writer is told once", near.News.Count + " times"); s.Equal("Words from here", near.Words(d.Id), $"{name}: the one that was open keeps its words");
+        int binned = far.In(FolderKind.Deleted); await near.UntilAsync(() => far.Drafts() is [{ Text: "Words from here" }] && far.In(FolderKind.Deleted) == binned + 1, "one draft and the other version in Deleted Items"); await near.RestAsync(); await near.RestAsync();
+        s.Check(far.Drafts().Length == 1 && far.In(FolderKind.Deleted) == binned + 1, $"{name}: changed in both places, the version from here is the draft and the other one is in Deleted Items", $"{string.Join(" / ", far.Drafts().Select(x => x.Text))}, {far.In(FolderKind.Deleted) - binned} more there");
+        s.Equal("Offer here", near.Listed(), $"{name}: and the list shows one");
+        s.Check(near.News is [{ Turn: DraftTurn.Both } told] && told.Draft == d.Id, $"{name}: the writer is told once", near.News.Count + " times"); s.Equal("Words from here", near.Words(d.Id), $"{name}: the one that was open keeps its words");
         await near.ChangeAsync(d.Id, d => d with { Html = "<div>Later words from here</div>" }); await near.UntilAsync(() => far.Drafts().Any(x => x.Text == "Later words from here"), "the later words"); await near.RestAsync();
-        s.Check(far.Drafts().Length == 2 && far.Drafts().Any(x => x.Text == "Words from there") && near.News.Count == 1, $"{name}: from then on each goes its own way", string.Join(" / ", far.Drafts().Select(x => x.Text)));
+        s.Check(far.Drafts().Length == 1 && far.In(FolderKind.Deleted) == binned + 1 && near.News.Count == 1, $"{name}: from then on it is an ordinary draft again", string.Join(" / ", far.Drafts().Select(x => x.Text)));
     }
 
     /// <summary>Thrown away, here and there.</summary>
@@ -129,7 +130,7 @@ public sealed class OnlineDraftChecks : IChecks
 
         var e = await near.WriteAsync("Second", "Kept words"); await near.UntilAsync(() => far.Drafts().Length == 1, "the second copy"); await near.RestAsync();
         await far.DropAsync("Second", true); await near.RestAsync(); await near.UntilAsync(() => near.News.Count == 1, "word of it"); await near.RestAsync();
-        s.Check(near.Draft(e.Id) == null && near.News[0] is { Both: false, Subject: "Second" } && far.Drafts().Length == 0, $"{name}: one that vanished for good is told, because the last copy is here", near.News[0].ToString());
+        s.Check(near.Draft(e.Id) == null && near.News[0] is { Turn: DraftTurn.Vanished, Subject: "Second" } && far.Drafts().Length == 0, $"{name}: one that vanished for good is told, because the last copy is here", near.News[0].ToString());
         s.Check(await near.Drafts.RestoreAsync(e.Id, default) != null, $"{name}: and it can be kept"); await near.UntilAsync(() => far.Drafts() is [{ Text: "Kept words" }], "the kept draft"); await near.RestAsync();
         s.Equal("Second", near.Listed(), $"{name}: kept, it lies in both places again");
 
@@ -138,8 +139,8 @@ public sealed class OnlineDraftChecks : IChecks
         s.Equal("", near.Listed(), $"{name}: what happened while Correspo was closed is noticed after the start");
 
         var f = await near.WriteAsync("Third", "Discarded here, changed there"); await near.UntilAsync(() => far.Drafts().Length == 1, "the third copy"); await near.RestAsync();
-        await far.EditAsync("Third", "Third", "New words there"); await near.Drafts.DiscardAsync(f.Id, default); await near.RestAsync(); await near.RestAsync();
-        s.Check(far.Drafts() is [{ Text: "New words there" }] && near.Listed() == "*Third", $"{name}: words that exist nowhere else aren't thrown away with it", $"{far.Drafts().Length} there, {near.Listed()}");
+        int lying = far.In(FolderKind.Deleted), told = near.News.Count; await far.EditAsync("Third", "Third", "New words there"); await near.Drafts.DiscardAsync(f.Id, default); await near.RestAsync(); await near.RestAsync();
+        s.Check(far.Drafts().Length == 0 && near.Listed() == "" && far.In(FolderKind.Deleted) == lying + 1 && near.News.Skip(told).ToArray() is [{ Turn: DraftTurn.Parted }], $"{name}: discarded here, words from elsewhere lie in Deleted Items, and that is said", $"{far.Drafts().Length} there, {near.Listed()}, {far.In(FolderKind.Deleted) - lying} more in Deleted Items, {near.News.Count - told} news");
     }
 
     static async Task SendingAsync(Suite s, string name, Far far, Near near)
@@ -204,8 +205,9 @@ public sealed class OnlineDraftChecks : IChecks
 
         // Correspo ended between the mailbox taking it and the note about it.
         near.Line.After = what => { if (what == "PutDraftAsync") throw new MailException(MailError.Timeout, "The power went."); }; var f = await near.WriteAsync("Crash", "Safe"); await near.UntilAsync(() => far.Drafts().Any(x => x.Subject == "Crash"), "the copy before the crash");
-        await near.StopAsync(); await near.StartAsync(); await near.RestAsync(); await near.RestAsync();
-        s.Check(far.Drafts().Count(x => x.Subject == "Crash") == 1 && near.Listed() == "Crash | Offline | Twice?", $"{name}: a crash in between leaves one draft", $"{string.Join(" / ", far.Drafts().Select(x => x.Subject))}, {near.Listed()}");
+        await near.StopAsync(); await near.StartAsync(); await near.UntilAsync(() => near.Settled(f.Id), "the look after the crash"); await near.RestAsync();
+        string listed = near.Listed(); s.Check(far.Drafts().Count(x => x.Subject == "Crash") == 1 && listed == "Crash | Offline | Twice?", $"{name}: a crash in between leaves one draft", listed == "Crash | Offline | Twice?" ? listed : $"{string.Join(" / ", far.Drafts().Select(x => x.Subject + " " + x.Id))}, {listed}, listed as {near.Foreign("Crash")?.Key.Id}, noted as {string.Join(" / ", (await near.Drafts.OnlineAsync(default)).Select(k => k.Id))}, {near.Asked()}, a second later {await LaterAsync()}");
+        async Task<string> LaterAsync() { await Task.Delay(1000); return near.Listed(); }
 
         // Refused, it stays here and isn't offered over and over.
         near.Line.Before = what => { if (what == "PutDraftAsync") throw new MailException(MailError.TooLarge, "It is too large."); }; int puts = near.Line.Count("PutDraftAsync"); var g = await near.WriteAsync("Heavy", "Words"); await near.RestAsync(); near.Clock.Advance(TimeSpan.FromHours(3)); await near.RestAsync();
@@ -253,6 +255,23 @@ public sealed class OnlineDraftChecks : IChecks
             var lost = await AfterAsync("<p>Fourth</p><p>Ann North</p>", "Fourth Ann North"); s.Check(lost.SignatureId == null && lost.Problem?.Contains("signature") == true, "signature: when it can't be told from the text any more, the draft says so", lost.Problem);
         }
         catch (TimeoutException ex) { s.Check(false, "signature: the story came to its end", ex.Message + " " + near.Asked()); }
+    }
+
+    /// <summary>An ordinary server stores a draft whole every time, so one with large files goes there rarely while somebody writes in it.</summary>
+    static async Task HeavyAsync(Suite s)
+    {
+        await using var far = new ImapFar(s, "heavy", new Traits()); await using var near = await new Near(far, s.Folder("heavy")).StartAsync();
+        try
+        {
+            var d = await near.WriteAsync("Heavy", "Words"); lock (near.Open) near.Open.Add(d.Id); var file = await near.Drafts.AttachBytesAsync("Plan.bin", "application/octet-stream", new byte[3_000_000], false, null, default);
+            d = await near.ChangeAsync(d.Id, x => x with { Attachments = [file] }); await near.UntilAsync(() => near.Settled(d.Id), "the first copy"); int before = far.Server.Said("APPEND");
+            for (int i = 0; i < 6; i++) { await near.ChangeAsync(d.Id, x => x with { Html = $"<div>Words {i}</div>" }); await near.RestAsync(); }
+            s.Check(before > 0 && far.Server.Said("APPEND") == before, "large files: they aren't uploaded at every pause", $"{far.Server.Said("APPEND") - before} times"); near.Clock.Advance(TimeSpan.FromMinutes(11)); await near.RestAsync();
+            s.Check(far.Server.Said("APPEND") == before + 1 && far.Drafts().Length == 1, "large files: but every ten minutes", $"{far.Server.Said("APPEND") - before} times");
+            await near.ChangeAsync(d.Id, x => x with { Html = "<div>The end</div>" }); lock (near.Open) near.Open.Clear(); near.Online.Closed(d.Id); await near.UntilAsync(() => far.Server.Said("APPEND") == before + 2 && near.Settled(d.Id), "the last words"); await near.RestAsync();
+            s.Check(far.Drafts() is [{ } last] && last.ToString().Contains("The end", StringComparison.Ordinal), "large files: and at once when the draft is closed", string.Join(" / ", far.Drafts().Select(x => x.ToString())));
+        }
+        catch (TimeoutException ex) { s.Check(false, "large files: the story came to its end", ex.Message + " " + near.Asked()); }
     }
 
     /// <summary>A server on which an old version can't be taken away safely gets no drafts at all.</summary>

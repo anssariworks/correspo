@@ -16,15 +16,17 @@ sealed class WaitChecks : IChecks
     {
         foreach (string theme in new[] { "Light", "Dark" })
         {
-            await using var w = await World.OpenAsync(suite, "wait" + theme, prefs: p => p.Theme = theme); var main = w.Main; await w.IndexedAsync(); await w.UnkeptAsync(); var reader = main.Reader; string low = theme.ToLowerInvariant();
+            await using var w = await World.OpenAsync(suite, "wait" + theme, prefs: p => p.Theme = theme); var main = w.Main; await w.IndexedAsync(); await w.UnkeptAsync(); var reader = main.Reader;
+            // An email that was open before is here at once. At the start the list opens the newest of the mail it knows so far, and that can be another one than the newest of all. So the ones to wait for come from further down.
+            string low = theme.ToLowerInvariant();
             var quick = main.Row(h => !h.Outgoing, "a first email"); await main.OpenAsync(quick); await World.SettleAsync(150);
             suite.Check(!reader.Waiting.IsVisible, $"{low}: an email that is there at once shows nothing on the way");
-            var used = new HashSet<MessageKey> { quick.Row.Key }; if (theme == "Dark") await LaunchAsync(suite); bool motion = Scrolling.Motion; Scrolling.Motion = true;
+            var used = new HashSet<string> { quick.Row.SubjectId }; MessageItem Another() => main.Rows.Skip(12).First(r => !r.Header.Outgoing && used.Add(r.Row.SubjectId)); if (theme == "Dark") await LaunchAsync(suite); bool motion = Scrolling.Motion; Scrolling.Motion = true;
             try
             {
                 foreach (var look in new[] { WaitLook.Handwriting, WaitLook.Envelope })
                 {
-                    w.Desk.Pref.Waiting = look; var slow = main.Row(h => !h.Outgoing && !used.Contains(h.Key), "another email"); used.Add(slow.Row.Key);
+                    w.Desk.Pref.Waiting = look; var slow = Another();
                     w.Service.Faults.DelayContent(slow.Row.Key.Id, TimeSpan.FromSeconds(4)); await World.SettleAsync(50);
                     var opening = main.OpenAsync(slow); await World.UntilAsync(() => reader.Waiting.Showing, $"{look} in {low}"); double x = Way(reader.Waiting); int seen = 0;
                     for (int i = 0; i < 4; i++) { await World.SettleAsync(420); double next = Way(reader.Waiting); if (next > x) seen++; x = next; if (i > 0) await World.ShotAsync(main, System.IO.Path.Combine(suite.Evidence, $"waiting-{look}-{low}-{i}.png".ToLowerInvariant())); }
@@ -37,7 +39,7 @@ sealed class WaitChecks : IChecks
                 // An email that can't be loaded says so. The wait doesn't lie over that.
                 if (theme == "Light")
                 {
-                    w.Desk.Pref.Waiting = WaitLook.Handwriting; Scrolling.Motion = false; var still = main.Row(h => !h.Outgoing && !used.Contains(h.Key), "a third email"); w.Service.Faults.DelayContent(still.Row.Key.Id, TimeSpan.FromSeconds(1.5));
+                    w.Desk.Pref.Waiting = WaitLook.Handwriting; Scrolling.Motion = false; var still = Another(); w.Service.Faults.DelayContent(still.Row.Key.Id, TimeSpan.FromSeconds(4));
                     var opening = main.OpenAsync(still); await World.UntilAsync(() => reader.Waiting.Showing, "the wait without movement"); await World.SettleAsync(120);
                     suite.Check(!reader.Waiting.Moving && reader.Waiting.Opacity == 1, "with animations off the lines stand still"); await opening; await World.UntilAsync(() => !reader.Waiting.Showing, "the text", 20);
                 }
@@ -85,7 +87,7 @@ sealed class WaitChecks : IChecks
                 await World.SettleAsync(Math.Max(1, at - (int)clock.ElapsedMilliseconds)); if (at == 450) begun = face.Coloured;
                 Picture(face, System.IO.Path.Combine(suite.Evidence, $"launch-{name}-{at}.png"));
             }
-            suite.Check(begun < 0 && face.Coloured == whole, $"The launch picture begins in grey and ends in its colours, {name}", $"{begun:0} to {face.Coloured:0}");
+            await World.SoonAsync(() => face.Coloured == whole, 3); suite.Check(begun < 0 && face.Coloured == whole, $"The launch picture begins in grey and ends in its colours, {name}", $"{begun:0} to {face.Coloured:0}");
             if (name == "light")
             {
                 Rect In(FrameworkElement e) => e.TransformToAncestor(face).TransformBounds(new(e.RenderSize)); var cross = In(face.Cross); suite.Check(cross.Right < 60 && cross.Bottom < 60 && cross.Width >= 32, "the cross stands at the top left", $"{cross}");

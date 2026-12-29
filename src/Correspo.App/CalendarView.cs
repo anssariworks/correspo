@@ -355,7 +355,7 @@ public sealed class CalendarView : Grid, IDisposable
         }
         draftsPart.Show(book.Drafts.Count > 0);
     }
-    string DayOf(UnsavedEvent e) { var i = book.Place(e.Now); return CalendarTime.Day(i.Start) + (e.Now.AllDay ? "" : ", " + CalendarTime.Clock(i.Start)); }
+    string DayOf(UnsavedEvent e) { var i = book.Place(e.Now); return CalendarTime.Day(i.Start) + (e.Now.AllDay ? "" : ", " + CalendarTime.Clock24(i.Start)) + (e.Known ? ", not sent" : ""); }
     IEnumerable<Control> DraftMenu(Guid id) { yield return Option("Open", () => book.OpenDraft(window, id), "Enter"); yield return new Separator(); yield return Option("Discard draft…", () => book.AskDiscard(window, id), "Delete").Red(); }
     /// <summary>A calendar's name with a tick.</summary>
     internal sealed class Tick : Button

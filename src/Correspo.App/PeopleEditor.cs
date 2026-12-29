@@ -47,7 +47,6 @@ sealed class PersonEditor : FormDialog
         if (person.Address.Address.Length > 0 && contacts.FirstOrDefault(c => c.Id != original?.Id && c.Address.Same(person.Address.Address)) is { } twin) return $"{Phrases.Isolate(twin.Address.Display)} already has this address. Edit that contact instead.";
         if (Desk.Obstacle(Capability.ChangeState) is { } why) return why;
         if (Desk.Work.Provider is not IDirectory directory) return "This mailbox doesn't keep contacts.";
-        Saved = await directory.SaveContactAsync(account.Id, person, Desk.Work.Life);
-        return null;
+        return await ClashDialog.StoreAsync(this, Phrases.Quote(original?.Address.Display ?? person.Address.Display) + " was", person, original, async (p, opened) => Saved = await directory.SaveContactAsync(account.Id, p, Desk.Work.Life, opened)) ? null : "";
     }
 }

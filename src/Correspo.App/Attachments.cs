@@ -265,7 +265,7 @@ public sealed class AttachmentStrip : Border
 #endif
             path = FilePick.Save(window, "Save attachment", name, naming: naming);
         if (path == null || await LoadAsync(item) is not { } bytes) return;
-        await desk.Guard(async () => { await WriteAsync(path, bytes, item.From); desk.Say("Saved " + Path.GetFileName(path), "Show in folder", () => _ = FileManager.ShowAsync(desk, path)); }, $"Could not save {item.Name}.");
+        await desk.Guard(async () => { await WriteAsync(path, bytes, item.From); FileManager.Offer(desk, window, "Saved " + Path.GetFileName(path), path); }, $"Could not save {item.Name}.");
     }
     public async Task SaveAllAsync()
     {
@@ -283,7 +283,7 @@ public sealed class AttachmentStrip : Border
             if (bytes != null && await desk.Guard(async () => await WriteAsync(last = Files.Free(folder, naming?.Apply(item.Name) ?? item.Name), bytes, item.From), $"Could not save {item.Name}.")) saved++; else failed.Add(item.Name);
         }
         if (failed.Count > 0) desk.Say($"Saved {saved} of {saved + failed.Count}. Not saved: {string.Join(", ", failed)}", problem: true);
-        else if (last != null) desk.Say($"Saved {Plural(saved, "attachment")}", "Show in folder", () => _ = FileManager.ShowAsync(desk, last));
+        else if (last != null) FileManager.Offer(desk, window, $"Saved {Plural(saved, "attachment")}", last, saved == 1);
     }
     async Task WriteAsync(string path, byte[] bytes, MessageHeader? from)
     {

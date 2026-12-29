@@ -6,7 +6,8 @@ using Correspo.Surface;
 namespace Correspo.Shell;
 
 /// <summary>A line in the status bar. The optional action is its Undo or follow-up.</summary>
-public sealed record Notice(string Text, string? Label = null, Action? Run = null, bool Problem = false);
+/// <param name="First">A second thing to do, offered in front of the other.</param>
+public sealed record Notice(string Text, string? Label = null, Action? Run = null, bool Problem = false, (string Label, Action Run)? First = null);
 
 /// <summary>
 /// The application behind the windows: preferences, the connected mailbox, open drafts, mail actions and undo.
@@ -23,6 +24,7 @@ public sealed partial class Desk
     public Registrations Registrations { get; }
     public Updates Updates { get; internal set; }
     internal SavedFiles Saved { get; }
+    internal OldPlaces Places { get; }
     public Workspace Work { get; private set; } = null!;
     public bool Connected => Work != null;
     readonly string file;
@@ -45,7 +47,7 @@ public sealed partial class Desk
         Pref = Settings.Load(file);
         Palette.Apply(Pref);
         Surface = new SurfaceHost(Path.Combine(profile, "browser"));
-        Company = new(profile, clock); Accounts = new(profile); Registrations = new(profile); Updates = new(clock, () => Pref.AutoUpdates, Record); Saved = new(profile, clock, () => Pref.FindEmails && FileMenu.Possible, Record);
+        Company = new(profile, clock); Accounts = new(profile); Registrations = new(profile); Updates = new(clock, () => Pref.AutoUpdates, Record); Places = new(profile, Record); Saved = new(profile, clock, () => Pref.FindEmails && FileMenu.Possible, Record);
         // Correspo may lie in another folder than the last time.
         _ = Task.Run(() => { if (Pref.FindEmails) FileMenu.Put(Record); MailApp.Follow(Record); });
         Kept = new(this); Accounts.Changed += Kept.Soon; Company.Changed += Kept.Soon;
@@ -71,7 +73,7 @@ public sealed partial class Desk
         next.Places = Pref.Places; next.OpenDrafts = Pref.OpenDrafts; next.W = Pref.W; next.H = Pref.H; next.Maximized = Pref.Maximized;
         next.SidebarWidth = Pref.SidebarWidth; next.ListWidth = Pref.ListWidth; next.Collapse = Pref.Collapse; next.AccountsHidden = Pref.AccountsHidden; next.AccountNames = Pref.AccountNames; next.FoldersOpen = Pref.FoldersOpen;
         next.Mailbox = Pref.Mailbox; next.Welcomed = Pref.Welcomed; next.SubjectOrder = Pref.SubjectOrder; next.Favourites = Pref.Favourites;
-        bool words = next.SuggestWords != Pref.SuggestWords, online = next.DraftsOnline && !Pref.DraftsOnline, find = next.FindEmails != Pref.FindEmails;
+        bool words = next.SuggestWords != Pref.SuggestWords, online = next.DraftsInMailbox && !Pref.DraftsInMailbox, find = next.FindEmails != Pref.FindEmails;
         Pref = next; SavePreferences(); Restyle(); Work.Copies.Limit(Pref.CopiesRoom, Pref.CopiesDays); if (find) { if (Pref.FindEmails) FileMenu.Put(Record); else { FileMenu.Remove(Record); Saved.Clear(); } } if (words) _ = SuggestedWords.ChangedAsync(this); if (online) _ = Guard(Work.Online.ReviewAsync, "Not every draft could be put into the mailbox.");
     }
     public void Restyle() { Palette.Apply(Pref); Restyled?.Invoke(); }
@@ -86,9 +88,9 @@ public sealed partial class Desk
 
     // ---- Notices and diagnostics -------------------------------------------------------------------------------------
 
-    public void Say(string text, string? label = null, Action? run = null, bool problem = false)
+    public void Say(string text, string? label = null, Action? run = null, bool problem = false, (string, Action)? first = null)
     {
-        var notice = new Notice(text, label, run, problem);
+        var notice = new Notice(text, label, run, problem, first);
         if (ui.CheckAccess()) Noticed?.Invoke(notice); else ui.InvokeAsync(() => Noticed?.Invoke(notice));
     }
     /// <summary>How long things took. Figures only.</summary>
@@ -132,6 +134,16 @@ public sealed partial class Desk
         IOException io => io.Message,
         _ => "An unexpected problem occurred (" + ex.GetType().Name + ")."
     };
+    /// <summary>The main window's way of saving every draft that is open. False when one couldn't be, and nothing when none is open.</summary>
+    internal Func<Task<bool?>>? Keep;
+    bool stumbled;
+    /// <summary>After an error nobody expected: the open drafts are saved first, and then what is known is said.</summary>
+    internal async Task StumbleAsync()
+    {
+        if (stumbled) return; stumbled = true; bool? safe = null; const string text = "Something went wrong with that action.";
+        try { safe = Keep == null ? null : await Keep(); } catch (Exception ex) { Record(ex); safe = false; } finally { stumbled = false; }
+        Say(safe switch { true => text + " Your drafts are saved.", false => text + " A draft is not saved yet. Correspo keeps trying.", null => text }, problem: true);
+    }
     /// <summary>Runs an action and turns any failure into a notice, so nothing fails silently.</summary>
     public async Task<bool> Guard(Func<Task> action, string failed)
     {
@@ -160,9 +172,11 @@ public sealed partial class Desk
     }
     public async Task ConnectAsync(string kind)
     {
-        kind = Meant(kind); var next = await Task.Run(() => Workspace.OpenAsync(Profile, kind, Clock));
-        await Kept.TakeInAsync(next); await SettleSignaturesAsync(next); Attach(next); Kept.Soon();
+        kind = Meant(kind); var next = await OpenAsync(kind);
+        NotTaken = await Kept.TakeInAsync(next); await SettleSignaturesAsync(next); Attach(next); Kept.Soon();
     }
+    /// <summary>What of the settings that were brought back could not be stored, the last time a mailbox was opened.</summary>
+    internal string? NotTaken { get; private set; }
     /// <summary>Gives this mailbox its own default signatures, from the single choice earlier versions kept for all of them.</summary>
     internal async Task SettleSignaturesAsync(Workspace work)
     {
@@ -208,10 +222,10 @@ public sealed partial class Desk
     }
     internal void Attach(Workspace next)
     {
-        if (Work != null) { Work.Outbox.Progress -= OnProgress; Work.Online.News -= OnDraftNews; }
+        if (Work != null) { Work.Provider.ConnectionChanged -= OnConnection; Work.Outbox.Progress -= OnProgress; Work.Online.News -= OnDraftNews; }
         if (next.Kind == Workspace.Together) Pref.Join(next.Owners.Select(o => o.Id));
-        Work = next; next.Provider.Timed += Timings.Note; Pref.Mailbox = next.Kind; next.Company = Company; next.KeepsScheduled = () => Pref.ScheduleHere; next.Online.Wanted = () => Pref.DraftsOnline; next.Online.Open = Writing; next.Online.News += OnDraftNews; next.SpacesParagraphs = () => Pref.ParagraphGap; next.Copies.Limit(Pref.CopiesRoom, Pref.CopiesDays); _ = SuggestedWords.OpenedAsync(this);
-        undo.Clear();
+        Work = next; next.Provider.Timed += Timings.Note; Pref.Mailbox = next.Kind; next.Company = Company; next.KeepsScheduled = () => Pref.ScheduleHere; next.Online.Wanted = () => Pref.DraftsInMailbox; next.Online.Open = Writing; next.Online.News += OnDraftNews; next.SpacesParagraphs = () => Pref.ParagraphGap; next.Copies.Limit(Pref.CopiesRoom, Pref.CopiesDays); _ = SuggestedWords.OpenedAsync(this);
+        undo.Clear(); readOffline.Clear(); Work.Provider.ConnectionChanged += OnConnection;
         Work.Outbox.Progress += OnProgress;
         MessageRowView.ReadOnly = !Work.Can(Capability.ChangeState);
         WorkspaceChanged?.Invoke(); UndoChanged?.Invoke();
@@ -225,7 +239,9 @@ public sealed partial class Desk
     /// <param name="between">Done while no mailbox is open, such as removing an account.</param>
     public async Task SwitchAsync(string kind, Func<Task>? between = null)
     {
-        kind = Meant(kind); if (switching || between == null && Holds(kind)) return;
+        kind = Meant(kind); if (between == null && (switching || Holds(kind))) return;
+        // The change of mailbox can be asked for again. What was to be done between, such as removing an account, would be forgotten without a word.
+        if (switching) throw new MailException(MailError.Conflict, "Another mailbox is just being opened. Try again in a moment.");
         switching = true;
         try
         {
@@ -252,7 +268,7 @@ public sealed partial class Desk
         foreach (string k in ((string[])[kind, old.Kind, Workspace.Practice]).Distinct())
             try { next = await OpenAsync(k == old.Kind && Workspace.AccountIn(k) is { } id && Accounts.Find(id) != null ? k : Meant(k)); break; } catch (Exception ex) { trouble ??= ex; }
         if (next == null) throw trouble!;
-        await Kept.TakeInAsync(next); await SettleSignaturesAsync(next); Attach(next); SavePreferences();
+        NotTaken = await Kept.TakeInAsync(next); await SettleSignaturesAsync(next); Attach(next); SavePreferences();
         if (trouble != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(trouble);
     }
     void OnProgress(SendProgress progress) => ui.InvokeAsync(() =>
@@ -281,21 +297,57 @@ public sealed partial class Desk
 
     // ---- Undo --------------------------------------------------------------------------------------------------------
 
-    readonly Stack<(string Title, Func<Task> Revert)> undo = new();
-    public string? UndoTitle => undo.Count > 0 ? undo.Peek().Title : null;
-    void Offer(string text, string title, Func<Task> revert)
+    /// <summary>One action that can be taken back. It is on the pile from the moment it begins, so Ctrl+Z never reaches past it for an older one while the mailbox is still answering.</summary>
+    sealed class Step(string title, string what)
     {
-        undo.Push((title, revert)); UndoChanged?.Invoke();
-        Say(text, "Undo", () => _ = UndoAsync());
+        public string Title = title; public readonly string What = what;
+        /// <summary>How to take it back. Null while it is running, and for good when nothing came of it.</summary>
+        public Func<Task>? Revert;
+        /// <summary>What the mailbox didn't do of it. It is said together with what it did, or the second notice would cover the first.</summary>
+        public string? Refused;
+        public bool Drafts;
+        public readonly TaskCompletionSource Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
-    public async Task UndoAsync()
+    readonly List<Step> undo = [];
+    public string? UndoTitle => undo.Count > 0 ? undo[^1].Title : null;
+    /// <summary>Changes the mailbox hasn't answered yet.</summary>
+    internal Task Unanswered => Task.WhenAll([.. undo.Select(s => s.Done.Task), .. takingBack]);
+    /// <summary>What is being taken back at this moment. It isn't on the pile any more, and Correspo doesn't close over it.</summary>
+    readonly List<Task> takingBack = [];
+    /// <summary>Runs an action that can be taken back. It becomes a step only by <see cref="Offer"/>.</summary>
+    async Task<bool> StepAsync(string title, IReadOnlyList<MessageRow>? rows, Func<Step, Task> run, string failed)
     {
-        if (undo.Count == 0) { Say("There is nothing to undo."); return; }
-        var step = undo.Pop(); UndoChanged?.Invoke(); var work = Work; int before = refused;
-        if (await Guard(step.Revert, "Undo did not finish.") && refused == before) { Say("Undone: " + step.Title.ToLowerInvariant()); return; }
+        var step = new Step(title, rows is [var one] ? $" “{SubjectText.Display(one.Header.Subject)}”" : rows is { Count: > 1 } ? $" ({rows.Count} messages)" : ""); undo.Add(step); UndoChanged?.Invoke();
+        try { return await Guard(() => run(step), failed); }
+        finally { if (step.Revert == null && undo.Remove(step)) UndoChanged?.Invoke(); step.Done.TrySetResult(); }
+    }
+    void Offer(Step step, string text, string title, Func<Task> revert)
+    {
+        step.Title = title; step.Revert = revert;
+        // Somebody is waiting to take it back already.
+        if (!undo.Contains(step)) return;
+        UndoChanged?.Invoke();
+        Say(step.Refused is { } no ? $"{text}. {no}" : text, "Undo", () => _ = UndoAsync(step), problem: step.Refused != null);
+    }
+    public Task UndoAsync() => UndoAsync(null);
+    async Task UndoAsync(Step? which)
+    {
+        var task = TakeBackAsync(which); takingBack.Add(task);
+        try { await task; } finally { takingBack.Remove(task); }
+    }
+    async Task TakeBackAsync(Step? which)
+    {
+        if ((which ?? undo.LastOrDefault()) is not { } step || !undo.Remove(step)) { Say("There is nothing to undo."); return; }
+        UndoChanged?.Invoke(); var work = Work;
+        if (await Task.WhenAny(step.Done.Task, Task.Delay(500)) != step.Done.Task) { Say("It is taken back as soon as the mailbox has answered."); await step.Done.Task; }
+        // Nothing came of it, and that has been said.
+        if (step.Revert == null || work != Work) return;
+        int before = refused;
+        if (await Guard(step.Revert, "Undo did not finish.") && refused == before) { Say($"Undone: {char.ToLowerInvariant(step.Title[0])}{step.Title[1..]}{step.What}"); return; }
         // Without a connection it can be tried again later.
-        if (work == Work && work.Provider.Connection != Connection.Online) { undo.Push(step); UndoChanged?.Invoke(); }
+        if (work == Work && work.Provider.Connection != Connection.Online) { undo.Add(step); UndoChanged?.Invoke(); }
     }
+    internal bool UndoesDraft => undo is [.., { Drafts: true }];
     /// <summary>Changes the mailbox didn't make. Undo reads it, so it never claims what didn't happen.</summary>
     int refused;
 
@@ -303,14 +355,19 @@ public sealed partial class Desk
 
     /// <summary>A row and its copies in the same account. A copy in another mailbox stays as it is, because colleagues may be using it.</summary>
     static List<MessageKey> Keys(IEnumerable<MessageRow> rows) => rows.SelectMany(r => (r.Copies ?? []).Where(k => k.Account == r.Key.Account).Prepend(r.Key)).Where(k => !k.IsLocalDraft).Distinct().ToList();
-    async Task<List<ItemResult>> ApplyAsync(IEnumerable<MailChange> changes, string failed)
+    /// <param name="step">The action this belongs to. Did it do some of it, then what it didn't do is said with its own notice.</param>
+    /// <param name="quiet">Correspo does it by itself, so nobody is told when it doesn't work.</param>
+    async Task<List<ItemResult>> ApplyAsync(IEnumerable<MailChange> changes, string failed, Step? step = null, bool quiet = false)
     {
         var done = new List<ItemResult>(); var bad = new List<ItemResult>();
         foreach (var change in changes.Where(c => c.Items.Count > 0))
             foreach (var r in await Work.Mailbox.ApplyAsync(change, Work.Life)) (r.Ok ? done : bad).Add(r);
         refused += bad.Count;
-        if (bad.Count > 0)
-            Say($"{failed} {bad.Count} of {Plural(done.Count + bad.Count, "message")} did not change. {bad[0].Message}", problem: true);
+        if (bad.Count == 0 || quiet) return done;
+        // What was written for fetching mail promises another try. A change isn't tried again.
+        string why = bad[0].Error == MailError.Offline ? $"{Work.Provider.InfoOf(bad[0].Key.Account).Name} can't be reached. Try it again when the connection is back." : bad[0].Message ?? "";
+        string part = $"{bad.Count} of {Plural(done.Count + bad.Count, "message")} did not change. {why}";
+        if (step != null && done.Count > 0) step.Refused = part; else Say($"{failed} {part}", problem: true);
         return done;
     }
     bool Allowed(Capability need) { if (Obstacle(need) is not { } why) return true; Say(why); return false; }
@@ -318,18 +375,29 @@ public sealed partial class Desk
     public async Task SetUnreadAsync(IReadOnlyList<MessageRow> rows, bool unread, bool quiet = false)
     {
         if (quiet ? !Work.Can(Capability.ChangeState) : !Allowed(Capability.ChangeState)) return;
-        if (unread && !quiet) KeptUnread?.Invoke(Keys(rows));
+        // What is marked by hand is meant. One that was read on the way isn't marked as read again afterwards.
+        if (unread && !quiet) { KeptUnread?.Invoke(Keys(rows)); readOffline.RemoveAll(r => rows.Any(k => k.Key == r.Key)); }
         var keys = Keys(rows.Where(r => r.Header.Unread != unread));
         if (keys.Count == 0) return;
-        await Guard(async () =>
+        if (quiet) { await Guard(() => RunAsync(null), "Could not change the read state."); return; }
+        await StepAsync(unread ? "Mark unread" : "Mark read", rows, RunAsync, "Could not change the read state.");
+        async Task RunAsync(Step? step)
         {
-            var done = (await ApplyAsync([new MailChange.SetUnread(keys, unread)], "Read state.")).Select(r => r.NewKey ?? r.Key).ToList();
+            var done = (await ApplyAsync([new MailChange.SetUnread(keys, unread)], "Read state.", step, quiet)).Select(r => r.NewKey ?? r.Key).ToList();
+            // Read on the way, without a connection: it is said to the mailbox as soon as there is one.
+            if (quiet && !unread && done.Count < keys.Count && Work.Provider.Connection != Connection.Online) readOffline.AddRange(rows.Where(r => keys.Contains(r.Key) && !done.Contains(r.Key)));
             if (!unread && Pref.ReadReceipts == ReadReceipts.Always)
                 foreach (var row in rows.Where(r => r.Header.ReadReceiptRequested && done.Contains(r.Key))) await AnswerReceiptAsync(row, true, true);
-            if (!quiet && done.Count > 0)
-                Offer($"Marked {(unread ? "unread" : "read")}", unread ? "Mark unread" : "Mark read", () => { if (!unread) KeptUnread?.Invoke(done); return ApplyAsync([new MailChange.SetUnread(done, !unread)], "Undo."); });
-        }, "Could not change the read state.");
+            if (step != null && done.Count > 0)
+                Offer(step, $"Marked {(unread ? "unread" : "read")}", step.Title, () => { if (!unread) KeptUnread?.Invoke(done); return ApplyAsync([new MailChange.SetUnread(done, !unread)], "Undo."); });
+        }
     }
+    readonly List<MessageRow> readOffline = [];
+    void OnConnection(Connection now) => ui.InvokeAsync(() =>
+    {
+        if (now != Connection.Online || readOffline.Count == 0) return;
+        var rows = readOffline.ToArray(); readOffline.Clear(); _ = SetUnreadAsync(rows, false, true);
+    });
     /// <summary>The one place a read receipt is sent from. Another copy of the same message is settled without a second one.</summary>
     public async Task AnswerReceiptAsync(MessageRow row, bool send, bool quiet = false)
     {
@@ -345,54 +413,83 @@ public sealed partial class Desk
         if (!Allowed(Capability.ChangeState)) return;
         var before = rows.Where(r => !r.Key.IsLocalDraft && r.Header.Flag != flag).ToDictionary(r => r.Key, r => r.Header.Flag);
         if (before.Count == 0) return;
-        await Guard(async () =>
+        await StepAsync("Flag", rows, async step =>
         {
-            var done = await ApplyAsync([new MailChange.SetFlag(before.Keys.ToList(), flag)], "Flag.");
+            var done = await ApplyAsync([new MailChange.SetFlag(before.Keys.ToList(), flag)], "Flag.", step);
             if (done.Count == 0) return;
             string what = flag.State switch { FlagState.None => "Flag cleared", FlagState.Complete => "Marked complete", _ => flag.Due is { } due ? "Flagged for " + due.ToLocalTime().ToString("ddd d MMM") : "Flagged" };
-            Offer(what, what, () => ApplyAsync(done.GroupBy(r => before[r.Key]).Select(g => new MailChange.SetFlag(g.Select(r => r.NewKey ?? r.Key).ToList(), g.Key)), "Undo."));
+            Offer(step, what, what, () => ApplyAsync(done.GroupBy(r => before[r.Key]).Select(g => new MailChange.SetFlag(g.Select(r => r.NewKey ?? r.Key).ToList(), g.Key)), "Undo."));
         }, "Could not change the flag.");
     }
     public async Task SetCategoriesAsync(IReadOnlyList<MessageRow> rows, string category, bool on)
     {
         if (!Allowed(Capability.ChangeState)) return;
         var before = rows.Where(r => !r.Key.IsLocalDraft).ToDictionary(r => r.Key, r => r.Header.Categories);
-        MailChange Change(MessageKey key, IReadOnlyList<string> value) => new MailChange.SetCategories([key], value);
+        MailChange Change(MessageKey key, IReadOnlyList<string> was, IReadOnlyList<string> value) => new MailChange.SetCategories([key], value, was);
         IReadOnlyList<string> Next(IReadOnlyList<string> now) => on ? now.Append(category).Distinct(StringComparer.OrdinalIgnoreCase).ToList() : now.Where(c => !c.Equals(category, StringComparison.OrdinalIgnoreCase)).ToList();
-        await Guard(async () =>
+        await StepAsync("Categorise", rows, async step =>
         {
-            var done = await ApplyAsync(before.Where(b => !Next(b.Value).SequenceEqual(b.Value)).Select(b => Change(b.Key, Next(b.Value))).ToList(), "Categories.");
-            if (done.Count > 0) Offer(on ? $"Categorised as {category}" : $"Removed {category}", "Categorise", () => ApplyAsync(done.Select(r => Change(r.NewKey ?? r.Key, before[r.Key])), "Undo."));
+            var done = await ApplyAsync(before.Where(b => !Next(b.Value).SequenceEqual(b.Value)).Select(b => Change(b.Key, b.Value, Next(b.Value))).ToList(), "Categories.", step);
+            if (done.Count > 0) Offer(step, on ? $"Categorised as {category}" : $"Removed {category}", "Categorise", () => ApplyAsync(done.Select(r => Change(r.NewKey ?? r.Key, Next(before[r.Key]), before[r.Key])), "Undo."));
         }, "Could not change categories.");
     }
 
-    public Task MoveAsync(IReadOnlyList<MessageRow> rows, FolderKind kind, string verb) => MoveAsync(rows, account => Work.Folder(account, kind), verb);
+    public Task MoveAsync(IReadOnlyList<MessageRow> rows, FolderKind kind, string verb) => MoveAsync(rows, account => Work.Folder(account, kind), verb, "its mailbox has no such folder");
     public Task MoveAsync(IReadOnlyList<MessageRow> rows, MailFolder folder) => MoveAsync(rows, account => account == folder.Account ? folder : null, "Moved to " + folder.Name);
-    async Task MoveAsync(IReadOnlyList<MessageRow> rows, Func<string, MailFolder?> target, string verb)
+    async Task MoveAsync(IReadOnlyList<MessageRow> rows, Func<string, MailFolder?> target, string verb, string why = "the folder belongs to another account")
     {
         if (!Allowed(Capability.Move)) return;
-        await Guard(async () =>
+        await StepAsync(verb, rows, async step =>
         {
-            var origin = new Dictionary<MessageKey, string>(); int skipped = 0;
+            var origin = new Dictionary<MessageKey, string>(); var heads = new Dictionary<MessageKey, MessageHeader>(); int skipped = 0;
             foreach (var key in Keys(rows))
             {
                 if (target(key.Account) == null) { skipped++; continue; }
-                if (await Work.Mailbox.HeaderAsync(key, Work.Life) is { } h && h.FolderId != target(key.Account)!.Id) origin[key] = h.FolderId;
+                if (await Work.Mailbox.HeaderAsync(key, Work.Life) is { } h && h.FolderId != target(key.Account)!.Id) { origin[key] = h.FolderId; heads[key] = h; }
             }
-            string note = skipped > 0 ? $"{Plural(skipped, "message")} stayed in place, because the folder belongs to another account" : "";
+            string note = skipped > 0 ? $"{Plural(skipped, "message")} stayed in place, because {why}" : "";
             if (skipped > 0) Say(note, problem: true);
             else if (origin.Count == 0) { Say($"{(rows.Count == 1 ? "This message is" : "These messages are")} already there, or no longer in the mailbox."); return; }
             Removing?.Invoke(origin.Keys.ToList());
-            var done = await ApplyAsync(origin.Keys.GroupBy(k => k.Account).Select(g => new MailChange.Move(g.ToList(), target(g.Key)!.Id)), "Move.");
+            var done = await ApplyAsync(origin.Keys.GroupBy(k => k.Account).Select(g => new MailChange.Move(g.ToList(), target(g.Key)!.Id)), "Move.", step);
             if (done.Count == 0) return;
+            if (done.Where(r => target(r.Key.Account)!.Kind == FolderKind.Deleted).Select(r => (heads[r.Key], origin[r.Key])).ToList() is { Count: > 0 } gone) await Places.NoteAsync(gone);
             var back = done.GroupBy(r => (r.Key.Account, Folder: origin[r.Key])).Select(g => new MailChange.Move(g.Select(r => r.NewKey ?? r.Key).ToList(), g.Key.Folder)).ToList();
             var moved = done.Select(r => r.Key).ToHashSet(); var shown = rows.Where(r => moved.Contains(r.Key)).ToList(); int extra = done.Count - shown.Count;
             var elsewhere = shown.SelectMany(r => (r.Copies ?? []).Where(k => k.Account != r.Key.Account)).ToList();
             if (note.Length > 0) note = ". " + note;
-            if (origin.Count > done.Count) note += $". {Plural(origin.Count - done.Count, "message")} did not move";
             if (elsewhere.Count > 0) note += $". {(elsewhere.Count == 1 ? "A copy stays" : "Copies stay")} in {string.Join(" and ", elsewhere.Select(k => Work.AccountOf(k.Account)?.Name ?? k.Account).Distinct())}";
-            Offer((shown.Count > 1 ? $"{verb} ({shown.Count} messages)" : verb) + (extra > 0 ? ", including the matching copy" : "") + note, verb, () => ApplyAsync(back, "Undo."));
+            Offer(step, (shown.Count > 1 ? $"{verb} ({shown.Count} messages)" : verb) + (extra > 0 ? ", including the matching copy" : "") + note, verb, () => ApplyAsync(back, "Undo."));
         }, "Could not move the message.");
+    }
+    /// <summary>Whether an email lies in Deleted Items, or in a folder that was deleted with everything in it.</summary>
+    public bool Deleted(MessageHeader h)
+    {
+        var at = Work.Mailbox.Folders.FirstOrDefault(f => f.Account == h.Key.Account && f.Id == h.FolderId);
+        for (int i = 0; at != null && i < 30; i++) { if (at.Kind == FolderKind.Deleted) return true; var up = at.ParentId; at = up == null ? null : Work.Mailbox.Folders.FirstOrDefault(f => f.Account == h.Key.Account && f.Id == up); }
+        return false;
+    }
+    /// <summary>Takes emails out of Deleted Items: into the folder Correspo deleted them from. Of the others nobody knows it, so they go where such mail usually lies.</summary>
+    public async Task BringBackAsync(IReadOnlyList<MessageRow> rows)
+    {
+        if (!Allowed(Capability.Move)) return;
+        await StepAsync("Brought back", rows, async step =>
+        {
+            var before = await Places.LookAsync(); var ways = new Dictionary<MessageKey, (string From, MailFolder To)>();
+            foreach (var key in Keys(rows))
+            {
+                if (await Work.Mailbox.HeaderAsync(key, Work.Life) is not { } h || !Deleted(h)) continue;
+                var home = before(h) is { } known ? Work.Mailbox.Folders.FirstOrDefault(f => f.Account == key.Account && f.Id == known && !Deleted(h with { FolderId = known })) : null;
+                if ((home ?? Work.Folder(key.Account, h.Draft ? FolderKind.Drafts : h.Outgoing ? FolderKind.Sent : FolderKind.Inbox)) is { } to) ways[key] = (h.FolderId, to);
+            }
+            if (ways.Count == 0) { Say($"{(rows.Count == 1 ? "This message isn't" : "These messages aren't")} in Deleted Items any more."); return; }
+            Removing?.Invoke([.. ways.Keys]);
+            var done = await ApplyAsync(ways.GroupBy(w => (w.Key.Account, w.Value.To.Id)).Select(g => new MailChange.Move([.. g.Select(w => w.Key)], g.Key.Id)).ToList(), "Bring back.", step);
+            if (done.Count == 0) return;
+            var back = done.GroupBy(r => (r.Key.Account, ways[r.Key].From)).Select(g => new MailChange.Move([.. g.Select(r => r.NewKey ?? r.Key)], g.Key.From)).ToList();
+            var moved = done.Select(r => r.Key).ToHashSet(); int shown = rows.Count(r => moved.Contains(r.Key)); var names = done.Select(r => ways[r.Key].To.Name).Distinct().ToList();
+            Offer(step, $"{(shown > 1 ? $"{shown} messages brought" : "Brought")} back to {(names.Count > 3 ? $"{names.Count} folders" : string.Join(" and ", names))}", "Brought back", () => ApplyAsync(back, "Undo."));
+        }, "Could not bring the message back.");
     }
     public async Task CopyAsync(IReadOnlyList<MessageRow> rows, MailFolder folder)
     {
@@ -413,7 +510,13 @@ public sealed partial class Desk
         {
             string text = gone.Count == 1 ? $"“{SubjectText.Display(gone[0].Header.Subject)}” will be deleted permanently. This can't be undone." : $"{gone.Count} messages will be deleted permanently. This can't be undone.";
             if (!Pref.ConfirmPermanentDelete || Dialog.Warn(owner, "Delete permanently?", text, "Delete", "Cancel") == 0)
-                await Guard(async () => { Removing?.Invoke(gone.Select(r => r.Key).ToList()); var done = await ApplyAsync([new MailChange.Purge(gone.Select(r => r.Key).ToList())], "Delete."); if (done.Count > 0) Say($"{Plural(done.Count, "message")} deleted permanently"); }, "Could not delete the message.");
+                await Guard(async () =>
+                {
+                    // One that was brought back in the meantime isn't deleted for good because it used to lie here. Where the mailbox can tell, it also looks where each one lies now, because another device may have moved it a moment ago.
+                    var still = new List<MessageRow>(); foreach (var r in gone) if ((await Work.Mailbox.HeaderAsync(r.Key, Work.Life))?.FolderId == r.Header.FolderId) still.Add(r);
+                    if (still.Count < gone.Count) { Say(gone.Count == 1 ? "This message was moved in the meantime, so it was not deleted." : $"{Plural(gone.Count - still.Count, "message")} moved in the meantime, so nothing was deleted. Choose them again.", problem: true); return; }
+                    Removing?.Invoke(gone.Select(r => r.Key).ToList()); var done = await ApplyAsync([new MailChange.Purge(gone.Select(r => r.Key).ToList(), gone.ToDictionary(r => r.Key, r => r.Header.FolderId))], "Delete."); if (done.Count > 0) Say($"{Plural(done.Count, "message")} deleted permanently");
+                }, "Could not delete the message.");
         }
         var rest = rows.Except(gone).ToList();
         if (rest.Count > 0) await MoveAsync(rest, FolderKind.Deleted, "Moved to Deleted Items");
@@ -431,7 +534,7 @@ public sealed partial class Desk
             // What was taken out of the folder while the question was open stays too.
             keys = keys.Intersect(await KeysInAsync(folder)).ToList(); if (keys.Count == 0) { Say(folder.Name + " is already empty."); return; }
             Removing?.Invoke(keys);
-            if ((await ApplyAsync([new MailChange.Purge(keys)], "Empty folder.")).Count == keys.Count) Say($"{Plural(keys.Count, "message")} deleted permanently");
+            if ((await ApplyAsync([new MailChange.Purge(keys, keys.ToDictionary(k => k, _ => folder.Id))], "Empty folder.")).Count == keys.Count) Say($"{Plural(keys.Count, "message")} deleted permanently");
         }, "Could not empty the folder.");
     }
     async Task<List<MessageKey>> KeysInAsync(MailFolder folder) => (await Work.Mailbox.ListAsync(ListScope.Folder(folder.Account, folder.Id), BoxFilter.All, Work.Life)).Rows.Select(r => r.Key).Where(k => !k.IsLocalDraft).ToList();
@@ -439,7 +542,7 @@ public sealed partial class Desk
     public async Task DeleteFolderAsync(FrameWindow owner, MailFolder folder)
     {
         if (!Allowed(Capability.ManageFolders)) return;
-        await Guard(async () =>
+        await StepAsync("Delete folder", null, async step =>
         {
             List<MailFolder> tree = [folder]; for (int i = 0; i < tree.Count; i++) tree.AddRange(Work.Mailbox.Folders.Where(f => f.Account == folder.Account && f.ParentId == tree[i].Id));
             var mail = new Dictionary<string, List<MessageKey>>(); foreach (var f in tree) mail[f.Id] = await KeysInAsync(f);
@@ -455,7 +558,7 @@ public sealed partial class Desk
             await Work.Provider.DeleteFolderAsync(folder.Account, folder.Id, Work.Life); await Work.Mailbox.SyncAsync(Work.Life);
             var pins = Pref.Favourites.GetValueOrDefault(Work.Kind) ?? []; string Pin(string id) => folder.Account + "|" + id;
             var pinned = tree.Where(f => pins.Remove(Pin(f.Id))).Select(f => f.Id).ToList(); if (pinned.Count > 0) SavePreferences();
-            Offer($"Folder {folder.Name} deleted", "Delete folder", async () =>
+            Offer(step, $"Folder {folder.Name} deleted", "Delete folder", async () =>
             {
                 // A folder that is already there again, from a first attempt or made by hand, is used as it is.
                 var again = new Dictionary<string, string>(); var there = await Work.Provider.FoldersAsync(folder.Account, Work.Life);
@@ -518,29 +621,51 @@ public sealed partial class Desk
     volatile IReadOnlySet<Guid> writing = new HashSet<Guid>();
     /// <summary>A draft is open from now on, or was closed.</summary>
     internal void Writes(Guid id, bool open) { var next = writing.ToHashSet(); if (open ? next.Add(id) : next.Remove(id)) writing = next; if (!open && Connected) Work.Online.Closed(id); }
+    internal event Action<DraftNews>? DraftTold;
+    /// <summary>Every way of sending asks this first. An email that another device has sent already would reach people twice.</summary>
+    internal async Task<bool> StillToSendAsync(FrameWindow owner, Workspace work, Guid draft)
+    {
+        bool sent; switch (await work.Online.FateAsync(draft, TimeSpan.FromSeconds(4))) { case DraftFate.Sent: sent = true; break; case DraftFate.Gone: sent = false; break; default: return true; }
+        if (Dialog.Ask(owner, sent ? "Already sent from another device" : "No longer in your mailbox", (sent ? "This email has been sent from your phone or another computer. " : "This draft has disappeared from your mailbox. It may have been sent from your phone or another computer. ") + "If you send it here as well, people get it twice.", "Don't send", sent ? "Send it again" : "Send it all the same") != 1) return false;
+        await work.Online.ReleaseAsync(draft); return true;
+    }
     void OnDraftNews(DraftNews news) => ui.InvokeAsync(() =>
     {
         string what = news.Subject.Trim().Length > 0 ? $"“{(news.Subject.Trim().Length > 60 ? news.Subject.Trim()[..59] + "…" : news.Subject.Trim())}”" : "A draft without a subject";
-        if (news.Both) Say(what + " was also changed on another device. Both versions are in Drafts.");
+        // A draft that is open says it itself, for as long as it takes to be read.
+        DraftTold?.Invoke(news); if (news.Turn is not (DraftTurn.Vanished or DraftTurn.Parted) && Writing(news.Draft)) return;
+        if (news.Turn == DraftTurn.Both) Say(what + " was also changed on another device. Your version from this PC is the draft now, and the other one is in Deleted Items.");
+        // One that waits for its time is held back when that comes, unless the mail service has it already.
+        else if (news.Turn == DraftTurn.Sent) Say(what + " was sent from another device. " + (Work?.Outbox.Pending.Any(p => p.Draft == news.Draft) == true ? "It is also scheduled here, so take that back if once is enough." : "What you wrote here is still a draft."));
+        else if (news.Turn == DraftTurn.Deleted) Say(what + " was deleted on another device. What you wrote here is still a draft.");
+        else if (news.Turn == DraftTurn.Missing) Say(what + " is no longer in your mailbox. It may have been sent from another device. What you wrote here is still a draft.");
+        else if (news.Turn == DraftTurn.Parted) Say(what + " had other words on another device. That version is in Deleted Items.");
         else Say(what + " is no longer in your mailbox. It was changed, sent or deleted on another device.", "Keep it here", () => _ = Guard(async () => { if (await Work.Drafts.RestoreAsync(news.Draft, Work.Life) is { } d) await OpenDraftAsync(d.Id); }, "Could not bring the draft back."));
     });
     /// <summary>Plans a message from the exact row given and opens it in the window that asked.</summary>
     public async Task<Draft?> ComposeAsync(FrameWindow window, ComposeMode mode, MessageRow? source, string? account = null, Identity? from = null, Func<Draft, Task<Draft>>? adjust = null)
     {
         Draft? draft = null; var work = Work;
+        // Large files that go along take a moment to fetch. A second press meanwhile means the same answer.
+        if (source != null && !preparing.Add((mode, source.Key))) return null;
         await Guard(async () =>
         {
-            var owner = (source != null ? work.AccountOf(source.Key.Account) : account != null ? work.AccountOf(account) : null) ?? work.Primary ?? throw new MailException(MailError.Offline, "No account is available yet.");
+            if (work.Primary == null) Say("One moment, your account is still being opened.");
+            var known = await work.OwnAsync(); var owner = (source != null ? work.AccountOf(source.Key.Account) : account != null ? work.AccountOf(account) : null) ?? known;
             // Written for a shared mailbox, a message signs the way that mailbox does.
             from ??= Correspo.Outgoing.ReplyPlanner.Sender(mode, source?.Header, owner);
             draft = await work.Planner.PlanAsync(mode, source?.Header, owner, from, Signed(work, from.SharedMailbox ?? owner.Id).For(mode), work.Life);
             if (adjust != null) draft = await adjust(draft);
-            draft = await work.Drafts.SaveAsync(draft, work.Life);
+            draft = await work.Drafts.SaveAsync(draft, work.Life); Begun.Add(draft.Id);
             // Another mailbox was opened in the meantime. The draft stays with the one it was asked for in.
             if (work == Work) window.OpenDraft(draft); else draft = null;
         }, mode == ComposeMode.New ? "Could not start a new message." : mode == ComposeMode.Resend ? "Could not prepare the message, so nothing was opened." : "Could not prepare the reply, so nothing was opened.");
+        if (source != null) preparing.Remove((mode, source.Key));
         return draft;
     }
+    readonly HashSet<(ComposeMode, MessageKey)> preparing = [];
+    /// <summary>Drafts begun here since Correspo was opened. Closed again without a word written, they were never wanted.</summary>
+    internal readonly HashSet<Guid> Begun = [];
     /// <summary>The signatures messages from this account start with.</summary>
     public SignatureDefaults Signed(Workspace work, string account) => Company.Defaults(Pref, work.Kind, work.AccountOf(account));
     /// <summary>Throws a draft away wherever it is open. Its last words are saved first, so Undo brings all of it back.</summary>
@@ -548,7 +673,7 @@ public sealed partial class Desk
     public async Task DiscardAsync(Guid id, Workspace? from = null)
     {
         if (from != null && from != Work) { Say("This draft belongs to the other mailbox. Open that one to discard it."); return; }
-        await Guard(async () =>
+        await StepAsync("Discard draft", null, async step =>
         {
             if ((Windows.OfType<DraftWindow>().FirstOrDefault(w => w.Draft == id)?.Compose ?? Inline?.Invoke(id)) is { } view) await view.DiscardAsync(async last => await RemoveAsync(id = last));
             else await RemoveAsync(id);
@@ -560,7 +685,8 @@ public sealed partial class Desk
                 await Work.Drafts.DiscardAsync(id, Work.Life);
             }
             Discarded?.Invoke(id);
-            Offer("Draft discarded", "Discard draft", async () => { if (await Work.Drafts.RestoreAsync(id, Work.Life) is { } d) await OpenDraftAsync(d.Id); });
+            step.Drafts = true;
+            Offer(step, "Draft discarded", "Discard draft", async () => { if (await Work.Drafts.RestoreAsync(id, Work.Life) is { } d) await OpenDraftAsync(d.Id); });
         }, "Could not discard the draft.");
     }
 
@@ -638,12 +764,12 @@ public static class Files
     {
         var bad = Path.GetInvalidFileNameChars();
         // Bidi overrides can disguise an extension, so they never reach the disk or the screen.
-        var clean = Tidy(new string(name.Where(c => !bad.Contains(c) && !PlainMarks.Steers(c)).ToArray()));
+        var clean = Tidy(new string(FileNames.Readable(name).Where(c => !bad.Contains(c)).ToArray()));
         if (clean.Length == 0) clean = "attachment";
         string stem = Path.GetFileNameWithoutExtension(clean), extension = Path.GetExtension(clean);
         if (extension.Length > 20) { stem = clean; extension = ""; }
         if (System.Text.RegularExpressions.Regex.IsMatch(stem, @"^(con|prn|aux|nul|com\d|lpt\d)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) stem = "_" + stem;
-        return (stem.Length > 150 ? Tidy(stem[..150]) : stem) + extension;
+        return (stem.Length > 150 ? Tidy(FileNames.Head(stem, 150)) : stem) + extension;
     }
     /// <summary>Windows ignores dots and spaces at the end of a name, so what stands before them would be the real extension.</summary>
     static string Tidy(string name)

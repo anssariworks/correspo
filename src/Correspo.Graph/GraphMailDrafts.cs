@@ -12,36 +12,39 @@ internal sealed class GraphMailDrafts(GraphClient client, GraphMailFolders tree,
 {
     static readonly string whole = GraphMailMapping.Query(false).Replace("$select=", "$select=body,");
 
-    public async Task<(OnlineDraft? Draft, bool Kept)> FindAsync(string? id, string mark, CancellationToken cancel)
+    public async Task<(OnlineDraft? Draft, DraftFate Fate)> FindAsync(string? id, string mark, CancellationToken cancel)
     {
         if (id != null)
             try { return await SeenAsync(await client.GetAsync($"me/messages/{Id(id)}?{whole}", cancel, GraphClient.LastingIds).ConfigureAwait(false), cancel).ConfigureAwait(false); }
             catch (GraphException ex) when (ex.Error == MailError.NotFound) { }
         if (mark.Length == 0) return default;
         // Its message id came with it. The other mark was set a moment later, and is only missing when the line broke in between.
-        foreach (string filter in new[] { $"internetMessageId eq '<{Quoted(mark)}>'", $"singleValueExtendedProperties/Any(ep: ep/id eq '{Extra.Draft}' and ep/value eq '{Quoted(mark)}')" })
-        {
-            var found = await client.GetAsync("me/mailFolders/drafts/messages?$select=id&$top=1&$filter=" + Uri.EscapeDataString(filter), cancel, GraphClient.LastingIds).ConfigureAwait(false);
-            if (List(found, "value").Select(m => Text(m, "id")).FirstOrDefault(i => i.Length > 0 && i != id) is { } other) return await FindAsync(other, "", cancel).ConfigureAwait(false);
-        }
+        string named = $"internetMessageId eq '<{Quoted(mark)}>'", noted = $"singleValueExtendedProperties/Any(ep: ep/id eq '{Extra.Draft}' and ep/value eq '{Quoted(mark)}')";
+        foreach (string filter in new[] { named, noted }) if (await InAsync("drafts", filter).ConfigureAwait(false) is { } other) return await FindAsync(other, "", cancel).ConfigureAwait(false);
+        // Another program may send a draft as a new item. It carries its message id wherever it goes, and only by that can a folder with years of mail be searched quickly.
+        if (id != null) foreach (var (place, fate) in new[] { ("sentitems", DraftFate.Sent), ("deleteditems", DraftFate.Deleted) }) if (await InAsync(place, named).ConfigureAwait(false) != null) return (null, fate);
         return default;
+        async Task<string?> InAsync(string place, string filter)
+        {
+            var found = await client.GetAsync($"me/mailFolders/{place}/messages?$select=id&$top=1&$filter=" + Uri.EscapeDataString(filter), cancel, GraphClient.LastingIds).ConfigureAwait(false);
+            return List(found, "value").Select(m => Text(m, "id")).FirstOrDefault(i => i.Length > 0 && i != id);
+        }
         static string Quoted(string text) => text.Replace("'", "''");
     }
 
-    async Task<(OnlineDraft?, bool)> SeenAsync(JsonElement m, CancellationToken cancel)
+    async Task<(OnlineDraft?, DraftFate)> SeenAsync(JsonElement m, CancellationToken cancel)
     {
-        if (!GraphMailSending.IsDraft(m)) return (null, true);
+        if (!GraphMailSending.IsDraft(m)) return (null, DraftFate.Sent);
         // A draft that was deleted for good can stay readable by its id for a while, in a folder that nobody sees.
         string place = Text(m, "parentFolderId"); if (await tree.KindAsync(place, cancel).ConfigureAwait(false) is not { } kind) return default;
-        if (kind is FolderKind.Deleted or FolderKind.Junk) return (null, true);
-        List<string> files = []; var said = new StringBuilder();
-        if (Yes(m, "hasAttachments"))
-            await foreach (var page in client.PagesAsync($"me/messages/{Id(Text(m, "id"))}/attachments?$select=id,name,size,isInline&$top=100", cancel, GraphClient.LastingIds).ConfigureAwait(false))
-                foreach (var file in List(page, "value")) { said.Append(Text(file, "name")).Append(' ').Append(Number(file, "size")).Append('\n'); if (!Yes(file, "isInline")) files.Add(Text(file, "name")); }
-        foreach (var role in new[] { "toRecipients", "ccRecipients", "bccRecipients" }) said.Append(role).Append(string.Join(',', List(m, role).Select(p => Address(p).Address.ToLowerInvariant()))).Append('\n');
-        said.Append(Text(m, "subject")).Append('\n').Append(Part(m, "body") is { } body ? Text(body, "content") : "");
+        if (kind is FolderKind.Deleted or FolderKind.Junk) return (null, DraftFate.Deleted);
+        List<string> files = [], held = []; var body = Part(m, "body"); string said = body is { } b ? Text(b, "content") : "";
+        if (Yes(m, "hasAttachments") || said.Contains("cid:", StringComparison.OrdinalIgnoreCase))
+            await foreach (var page in client.PagesAsync($"me/messages/{Id(Text(m, "id"))}/attachments?$select=id,name,isInline&$top=100", cancel, GraphClient.LastingIds).ConfigureAwait(false))
+                foreach (var file in List(page, "value")) { held.Add(Text(file, "id")); if (!Yes(file, "isInline")) files.Add(Text(file, "name")); }
         var header = GraphMailMapping.Header(m, new(owner.Id, place, null, "", kind), owner, clock.LocalTimeZone, files, null);
-        return (new(header, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(said.ToString())))[..24]), false);
+        return (new(header, DraftWords.Of(header.To, header.Cc, header.Bcc, header.Subject, said, body is not { } w || Text(w, "contentType") != "text", files),
+            held.Count == 0 ? "" : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', held.Order(StringComparer.Ordinal)))))[..24]), DraftFate.Here);
     }
 
     public async Task<OnlineDraft> PutAsync(Submission s, string? over, CancellationToken cancel)

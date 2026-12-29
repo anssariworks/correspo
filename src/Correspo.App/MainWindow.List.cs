@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 
 namespace Correspo.Shell;
 
@@ -23,20 +22,24 @@ public sealed partial class MainWindow
     internal Rows<MessageItem> Rows => rows;
     internal string ListTitle => title.Text;
     internal string ListSummary => summary.Text;
-    double Extent => Look().Height + 4;
     /// <summary>Rows a command acts on: the list selection, or the message in the reader when the list has none.</summary>
     internal IReadOnlyList<MessageRow> Chosen => InCalendar || news != null ? [] : aside != null ? [aside.Row] : list.SelectedItems.Count > 0 ? Selection : active == null && reader.Row != null ? [reader.Row] : [];
     /// <summary>The emails selected in the list, also while a tab covers the one that is open. The list's own menu and keys act on these.</summary>
     IReadOnlyList<MessageRow> Selection => list.SelectedItems.Cast<MessageItem>().OrderBy(i => i.Position).Select(i => i.Row).ToList();
-    RowLook Look() => new(Pref.Compact, place.Scope.Kind == ScopeKind.Subject, [.. (place.Scope.Kind == ScopeKind.Search ? Terms(place.Scope.Query ?? "") : []).Union(Terms(narrow))]) { Owners = Owners() };
-    /// <summary>Plain words of a query, for highlighting. Operators and exclusions are left out.</summary>
-    internal static string[] Terms(string text) => Regex.Matches(text, "(-?)(?:(\\w+):)?(?:\"([^\"]*)\"?|(\\S+))").Where(m => m.Groups[1].Length == 0 && (!m.Groups[2].Success || m.Groups[2].Value.ToLowerInvariant() is "subject" or "from" or "body"))
-        .Select(m => (m.Groups[3].Success ? m.Groups[3].Value : m.Groups[4].Value).Trim('(', ')')).Where(t => t.Length > 1 && t is not ("OR" or "AND" or "NOT")).Distinct().ToArray();
-
-    /// <summary>The words to look for inside an email that is opened from a search. Who it is from and other conditions are not part of its text.</summary>
-    internal IReadOnlyList<string> Searched() => [.. new[] { place.Scope.Kind == ScopeKind.Search ? place.Scope.Query ?? "" : "", narrow }.SelectMany(BodyTerms).Distinct(StringComparer.OrdinalIgnoreCase)];
-    internal static IEnumerable<string> BodyTerms(string text) => Regex.Matches(text, "(-?)(?:(\\w+):)?(?:\"([^\"]*)\"?|(\\S+))").Where(m => m.Groups[1].Length == 0 && (!m.Groups[2].Success || m.Groups[2].Value.ToLowerInvariant() is "subject" or "body"))
-        .Select(m => m.Groups[3].Success ? "\"" + m.Groups[3].Value.Trim() + "\"" : m.Groups[4].Value.Trim('(', ')')).Where(t => t.Any(char.IsLetterOrDigit) && t is not ("OR" or "AND" or "NOT"));
+    RowLook Look() => new(Pref.Compact, place.Scope.Kind == ScopeKind.Subject, Sought) { Owners = Owners() };
+    /// <summary>What is looked for in all mail and in this list. Read once for each text, because the list asks whenever it moves.</summary>
+    SearchWords Sought
+    {
+        get
+        {
+            var now = (place.Scope.Kind == ScopeKind.Search ? place.Scope.Query ?? "" : "", narrow);
+            if (now != sought.Of) sought = (now, SearchWords.Of(now.Item1, now.Item2));
+            return sought.Words;
+        }
+    }
+    ((string All, string Here) Of, SearchWords Words) sought = (("", ""), SearchWords.None);
+    /// <summary>What to look for inside an email that is opened from a search. Who it is from and other conditions are not part of its text.</summary>
+    internal IReadOnlyList<string> Searched() => Sought.InText;
 
     void BuildList()
     {
@@ -59,12 +62,15 @@ public sealed partial class MainWindow
             if (collapse is { } one) { collapse = null; if (Row(e) == one) { list.SelectedItem = one; list.FocusRow(one); } }
             // The highlighted email opens again when a draft covers it.
             if (Row(e) is { } i && list.SelectedItems.Count == 1 && list.SelectedItem == i && (i.Key.IsLocalDraft ? active?.Id != i.Key.DraftId : Covered || Desk.Writable(i.Row))) _ = OpenAsync(i);
+            // An email that a list opened by itself was asked for once somebody clicks on it.
+            else if (Row(e) is { } mine && mine.Key == reader.Row?.Key && list.SelectedItem == mine) picked = true;
         };
         list.ContextMenu = new ContextMenu();
         list.ContextMenuOpening += (_, e) => { e.Handled = true; if (list.SelectedItems.Count > 0) Pop(list, Commands.Menu(this, Selection), System.Windows.Controls.Primitives.PlacementMode.MousePoint); };
         list.AddHandler(MessageRowView.CommandEvent, new EventHandler<RowCommandArgs>((_, e) =>
         {
             e.Handled = true; var h = e.Item.Header;
+            if (e.Command == RowCommand.Delete && !Once(MailCommand.Delete, list.IsMouseOver)) return;
             // The row's flag switches between flagged and not flagged. Marking complete is the reader's and the menu's.
             _ = Commands.RunAsync(this, e.Command switch
             {
@@ -183,7 +189,7 @@ public sealed partial class MainWindow
         await LoadAsync(true, true, still, still);
     }
     /// <summary>The count beside a subject opens the whole correspondence and keeps the email that is being read.</summary>
-    internal void OpenSubject(MessageRow row) => _ = OpenSubjectAsync(row);
+    internal void OpenSubject(MessageRow row) => _ = Desk.Guard(() => OpenSubjectAsync(row), "Could not open the subject.");
     internal async Task OpenSubjectAsync(MessageRow row)
     {
         var id = await Desk.Work.Mailbox.SubjectOfAsync(row.Key, CancellationToken.None) ?? row.SubjectId;
@@ -206,7 +212,8 @@ public sealed partial class MainWindow
     internal static Place Start => new(ListScope.Latest, BoxFilter.Inbox);
     internal void ShowLatest() { Restore(); Go(Start); }
     /// <summary>The same from a notice or a reminder, which appear while the user is somewhere else.</summary>
-    internal void Bring(MessageKey key) { Restore(); _ = Desk.Guard(() => OpenMessageAsync(key), "Could not open the message."); }
+    internal void Bring(MessageKey key) { Restore(); Follow(key); }
+    void Follow(MessageKey key) => _ = Desk.Guard(() => OpenMessageAsync(key), "Could not open the message.");
 
     // ---- Loading -----------------------------------------------------------------------------------------------------
 
@@ -234,18 +241,18 @@ public sealed partial class MainWindow
             // Unread mail that was read during this visit is still part of the list the search ends in.
             // A search of that list finds them like its other rows.
             if (same && wanted.Scope.Kind == ScopeKind.Unread && sticky.Count > 0) { result = within.Length == 0 ? await KeepReadAsync(result, false) : await FindReadAsync(result, within, wanted.Filter, token); if (mine != load) return; }
-            var next = Items(result); var target = Find(next, wanted.Selected);
+            var next = Items(result, out var parts); var target = Find(next, wanted.Selected);
             var other = target == null && (searching || same || wanted.Apart) ? await ApartAsync(wanted.Selected) : null;
             bool found = target != null;
             // The email to return to may have been filed since. Its neighbour takes its place then, and the list stays where it was.
             if (target == null && other == null && !searching && restore && wanted.Selected is { IsLocalDraft: false } gone)
-                target = (await work.Mailbox.HeaderAsync(gone, CancellationToken.None) is { } h ? next.SkipWhile(i => i.Header.Date > h.Date) : next.Skip((int)(wanted.ListOffset / Extent))).FirstOrDefault(i => !i.Header.Draft) ?? next.LastOrDefault(i => !i.Header.Draft);
+                target = (await work.Mailbox.HeaderAsync(gone, CancellationToken.None) is { } h ? next.SkipWhile(i => i.Header.Date > h.Date) : next.Skip(list.IndexAt(wanted.ListOffset))).FirstOrDefault(i => !i.Header.Draft) ?? next.LastOrDefault(i => !i.Header.Draft);
             if (mine != load || work != Desk.Work) return;
             choosing = true;
-            list.SetValue(MessageRowView.LookProperty, Look()); lastExtent = Extent;
+            list.SetValue(MessageRowView.LookProperty, Look()); dense = Pref.Compact;
             // People are suggested from the whole list, so its headers are kept while only matches are shown.
             if (within.Length == 0) basis = null; else if (shownNarrow.Length == 0) basis ??= [.. rows.Select(r => r.Header)];
-            rows.Replace(next); MarkOutgoing(); shownNarrow = within;
+            rows.Replace(next); list.Parts = parts; MarkOutgoing(); shownNarrow = within;
             place = place with { Apart = target == null && other != null, ReaderOffset = found || other != null ? place.ReaderOffset : 0 };
             Describe(result, before, within);
             // While searching, results never replace the open email on their own. Choosing one does.
@@ -283,7 +290,7 @@ public sealed partial class MainWindow
             listed = settled = mine;
             choosing = false;
             if (ex is not MailException) Desk.Record(ex);
-            rows.Replace([]); empty.Text = "This list could not be loaded. " + Desk.Explain(ex);
+            rows.Replace([]); list.Parts = []; empty.Text = "This list could not be loaded. " + Desk.Explain(ex);
         }
     }
     /// <summary>The open email when the list beside it doesn't hold it. Null when it no longer exists.</summary>
@@ -294,7 +301,8 @@ public sealed partial class MainWindow
         var mailbox = Desk.Work.Mailbox;
         return await mailbox.HeaderAsync(k, CancellationToken.None) is { } h ? new(h, await mailbox.SubjectOfAsync(k, CancellationToken.None) ?? "", SubjectText.Display(h.Subject)) : null;
     }
-    List<MessageItem> Items(MessageList result)
+    /// <param name="parts">The places of the rows that begin a part of the list.</param>
+    List<MessageItem> Items(MessageList result, out IReadOnlyList<int> parts)
     {
         var now = Desk.Work.Now; var next = new List<MessageItem>(result.Rows.Count); var live = new HashSet<MessageKey>();
         foreach (var r in result.Rows)
@@ -304,13 +312,36 @@ public sealed partial class MainWindow
             next.Add(item);
         }
         if (rowsByKey.Count > live.Count + 2000) foreach (var k in rowsByKey.Keys.Where(k => !live.Contains(k)).ToArray()) rowsByKey.Remove(k);
-        return next;
+        parts = Divide(next, now); return next;
     }
+    static readonly string[] days = ["Today", "Yesterday", "Older"];
+    internal const string Itself = "In the email itself", Quotes = "Only in the quoted emails";
+    /// <summary>Says over which rows a part of the list begins. A list that holds nothing but older mail has nothing to tell apart. In a search, who says it counts for more than the day.</summary>
+    List<int> Divide(List<MessageItem> next, DateTimeOffset now)
+    {
+        var today = now.ToLocalTime().Date; int part = -1; var begins = new List<int>(3); day = today; tomorrow.Stop(); tomorrow.Interval = today.AddDays(1) - now.ToLocalTime().DateTime + TimeSpan.FromSeconds(1); tomorrow.Start();
+        int quoted = next.FindIndex(i => i.Row.Quoted);
+        if (quoted >= 0)
+        {
+            for (int i = 0; i < next.Count; i++) { bool head = i == 0 || i == quoted; next[i].Head = head ? new(i < quoted ? Itself : Quotes, i == 0) : null; if (head) begins.Add(i); }
+            return begins;
+        }
+        for (int i = 0; i < next.Count; i++)
+        {
+            // Never back again: the parts follow the order of the list, whatever single rows in it say.
+            var at = part == 2 ? default : next[i].Header.Date.ToLocalTime().Date; int here = part == 2 ? 2 : Math.Max(part, at >= today ? 0 : at == today.AddDays(-1) ? 1 : 2);
+            bool head = here != part && !(part < 0 && here == 2); next[i].Head = head ? new(days[here], begins.Count == 0) : null; if (head) begins.Add(i); part = here;
+        }
+        return begins;
+    }
+    /// <summary>At midnight "Today" becomes "Yesterday". There is one wait until then, and a look whenever somebody comes back to the window, because a PC that sleeps counts no time.</summary>
+    readonly DispatcherTimer tomorrow = new(); DateTime day;
+    internal void Turned() { if (Desk.Connected && !closing && day != default && Desk.Work.Now.ToLocalTime().Date != day) refresh.Start(); }
     static MessageItem? Find(IReadOnlyList<MessageItem> items, MessageKey? key) => key is not { } k ? null : items.FirstOrDefault(i => i.Key == k) ?? items.FirstOrDefault(i => i.Row.Copies?.Contains(k) == true);
     void Reveal(MessageItem item)
     {
-        int at = rows.IndexOf(item); if (at < 0 || list.Scroll is not { } view) return;
-        double top = at * Extent, bottom = top + Extent;
+        int at = rows.IndexOf(item); if (at < 0 || list.Scroll is not { } view) return; list.UpdateLayout();
+        double top = list.TopOf(at), bottom = list.TopOf(at + 1);
         if (top < view.VerticalOffset) list.ScrollTo(top); else if (bottom > view.VerticalOffset + view.ViewportHeight) list.ScrollTo(bottom - view.ViewportHeight);
     }
     /// <param name="before">The state of the mailbox when the list was asked for.</param>
@@ -329,33 +360,53 @@ public sealed partial class MainWindow
         };
         title.Bidi(name); title.ToolTip = name;
         bool found = s.Kind == ScopeKind.Search || within.Length > 0;
-        string where = within.Length == 0 ? "all mail" : s.Kind switch
+        string where = within.Length == 0 ? faces.FirstOrDefault(f => f.Id == place.Account)?.Label ?? "all mail" : s.Kind switch
         {
             ScopeKind.Subject => "this subject", ScopeKind.Folder => "this folder", ScopeKind.Unread => "unread mail", ScopeKind.Flagged => "flagged mail", ScopeKind.Drafts => "drafts", ScopeKind.Search => "these results",
             _ => s.Kind == ScopeKind.Sent || place.Filter == BoxFilter.Sent ? "sent mail" : "latest mail"
         };
         string text = found ? $"{(result.Rows.Count == 0 ? "No matches" : Plural(result.Rows.Count, "match", "matches"))} in {where}" : Plural(result.Rows.Count, "message");
+        // A search of all mail leaves these out, and nobody would know that they are there.
+        if (result.Away > 0) text += $", {result.Away:N0} {(result.Rows.Count > 0 ? "more " : "")}in Deleted Items or Junk";
         int unread = result.Rows.Count(r => r.Header.Unread); if (unread > 0 && result.Notice == null) text += $", {unread:N0} unread";
         // A partial list is always labelled, so nobody mistakes it for the whole answer.
         bool shut = !result.Complete && asking;
         if (shut) text = "Sign in again to get the rest of your mail.";
         else if (result.Notice != null) text = found ? $"{text}{(result.Complete ? "" : " so far")}. {result.Notice}" : result.Notice;
-        summary.Text = text; summary.ToolTip = text; summary.TextWrapping = result.Notice != null ? TextWrapping.Wrap : TextWrapping.NoWrap; summary.SetResourceReference(TextBlock.ForegroundProperty, result.Complete && result.Notice == null ? "Sub" : "Warn");
+        summary.Text = text; summary.ToolTip = text; summary.TextWrapping = result.Notice != null || result.Away > 0 ? TextWrapping.Wrap : TextWrapping.NoWrap; summary.SetResourceReference(TextBlock.ForegroundProperty, result.Complete && result.Notice == null ? "Sub" : "Warn");
         ArrangeHeading();
         empty.Text = result.Rows.Count > 0 ? "" : within.Length > 0 ? result.Complete ? "Nothing here matches. Esc shows the whole list again." : "Nothing found yet. Message text is still being indexed." : s.Kind switch
         {
-            ScopeKind.Search => result.Complete ? "Nothing matches. Try fewer words." : "Nothing found yet. Message text is still being indexed.",
+            ScopeKind.Search => result.Complete ? "Nothing matches." : "Nothing found yet. Message text is still being indexed.",
             ScopeKind.Subject when place.Apart => "Everything in this subject is in Deleted Items or Junk Email.",
             ScopeKind.Unread => "You're up to date.", ScopeKind.Drafts => "No drafts.", ScopeKind.Flagged => "Nothing is flagged.",
             _ => !result.Complete ? shut ? "Sign in again to get your mail." : "Mail is still arriving." : place.Filter switch { BoxFilter.Inbox => "No received mail here.", BoxFilter.Sent => "Nothing sent here.", _ => "No messages here." }
         };
     }
 
-    /// <summary>Brings the list up to date without moving the reader, the selection or the rows under the pointer.</summary>
+    /// <summary>Which question to the mailbox the list on screen answers. A slower answer to an earlier one must not come after it.</summary>
+    int asks, answered;
+    /// <summary>New mail came since the last look at the list, so rows are about to move down.</summary>
+    bool grows; int held; long aimed; Point aim;
+#if CHECKS
+    /// <summary>A pointer for checks, which leave the real one to the person at this PC.</summary>
+    internal bool Aiming; internal void Nudge() => aimed = Environment.TickCount64;
+    bool Pointed => Aiming || list.IsMouseOver;
+#else
+    bool Pointed => list.IsMouseOver;
+#endif
+    /// <summary>With the list at its top, new mail pushes the rows down. Not while somebody is just about to press one: that waits until the pointer rests, and three seconds at most.</summary>
+    void Renew()
+    {
+        refresh.Stop();
+        if (grows && held < 20 && leaving.Count == 0 && list.Offset <= 1 && Pointed && Environment.TickCount64 - aimed < 700) { held++; refresh.Start(); return; }
+        held = 0; grows = false; _ = RefreshAsync();
+    }
+    /// <summary>Brings the list up to date without moving the reader or the selection. The rows keep their place too, unless the list stands at its top.</summary>
     internal async Task RefreshAsync()
     {
         if (!Desk.Connected || closing) return;
-        int mine = load; var work = Desk.Work; var token = listing.Token; var wanted = place; var status = work.Mailbox.Status; string within = shownNarrow;
+        int mine = load, turn = ++asks; var work = Desk.Work; var token = listing.Token; var wanted = place; var status = work.Mailbox.Status; string within = shownNarrow;
         try
         {
             var result = await work.Mailbox.ListAsync(Narrowed(wanted, within), wanted.Filter, token);
@@ -363,15 +414,16 @@ public sealed partial class MainWindow
             if (wanted.Scope.Kind == ScopeKind.Unread) result = await KeepReadAsync(result, within.Length > 0);
             // The Unread filter is the Unread list of the place it is used in: what is read under it stays until the filter is left.
             else if (AsksUnread(within) || wanted.Scope is { Kind: ScopeKind.Search, Query: { } asked } && AsksUnread(asked)) result = await KeepReadAsync(result, true, true);
-            if (mine != load) return;
-            if (within.Length == 0) basis = null;
-            var next = Items(result);
-            double offset = list.Offset; int first = (int)(offset / Extent); double into = offset - first * Extent;
+            if (mine != load || turn < answered) return;
+            answered = turn; if (within.Length == 0) basis = null;
+            // Read before the new headings are known, which move the rows themselves.
+            double offset = list.Offset; int first = list.IndexAt(offset); double into = offset - list.TopOf(first);
             var anchor = offset > 1 && first < rows.Count ? rows[first] : null;
+            var next = Items(result, out var parts);
             var before = list.SelectedItems.Cast<MessageItem>().ToList(); int was = list.SelectedItem is MessageItem s0 ? rows.IndexOf(s0) : -1; bool focus = list.IsKeyboardFocusWithin;
             choosing = true;
-            rows.Merge(next); MarkOutgoing();
-            var still = before.Where(next.Contains).ToList();
+            rows.Merge(next); list.Parts = parts; MarkOutgoing();
+            var there = next.ToHashSet(); var still = before.Where(there.Contains).ToList();
             if (still.Count == 0 && before.Count == 1)
             {
                 // A moved message may come back under a new key. The internet message id proves it is the same email.
@@ -389,13 +441,17 @@ public sealed partial class MainWindow
             }
             // An open email that comes back into the list is selected there again.
             if (before.Count == 0 && !Covered && reader.Row is { } alone && next.FirstOrDefault(i => i.Key == alone.Key) is { } back) still.Add(back);
-            if (arriving && offset < 2 && !Covered && next.FirstOrDefault(i => !i.Header.Draft) is { } newest && (still.Count == 0 || still.Count == 1 && still[0] != newest)) still = [newest];
+            if (arriving && offset < 2 && !Covered && next.FirstOrDefault(i => !i.Header.Draft) is { } newest && (still.Count == 0 || still.Count == 1 && still[0] != newest))
+            {
+                // The list exchanges the email it opened by itself. Nobody has moved on from it, so it doesn't count as read.
+                still = [newest]; displayed = null; reading.Stop();
+            }
             arriving &= !result.Complete;
             // Deleted from outside its list, or while an answer to it is being written.
             bool removed = reader.Row is { } r && leaving.Contains(r.Key) && next.All(i => i.Key != r.Key) && (still.Count == 0 || Covered);
             if (!still.SequenceEqual(list.SelectedItems.Cast<MessageItem>())) list.SelectMany(still);
             choosing = false; leaving.IntersectWith(next.Select(i => i.Key));
-            if (anchor != null && next.IndexOf(anchor) is >= 0 and var top) list.ScrollTo(top * Extent + into);
+            if (anchor != null && next.IndexOf(anchor) is >= 0 and var top) list.ScrollToRow(top, into);
             place = place with { Apart = still.Count == 0 && reader.Row != null && !removed && !(mineGone && next.Count == 0) };
             Describe(result, status, within);
             if (removed) { displayed = null; reader.Clear(); }
@@ -403,7 +459,7 @@ public sealed partial class MainWindow
             {
                 if (place.Selected != still[0].Key) place = place with { Selected = still[0].Key, ReaderOffset = 0 };
                 if (focus) list.FocusRow(still[0]);
-                if (reader.Row?.Key == still[0].Key) reader.Update(still[0].Row);
+                if (reader.Coming(still[0].Key) || reader.Row?.Key == still[0].Key) reader.Update(still[0].Row);
                 else if (!Covered || replacement == null) { double read = replacement == null && reader.Row?.Header.InternetMessageId == still[0].Header.InternetMessageId ? await reader.OffsetAsync() : 0; if (!Covered) await OpenAsync(still[0], read, false); }
                 if (replacement != null) Reveal(replacement);
             }
@@ -429,8 +485,8 @@ public sealed partial class MainWindow
         foreach (var r in rows) sticky.Add(r.Key);
         var have = result.Rows.Select(r => r.Key).ToHashSet(); var kept = new List<MessageRow>();
         foreach (var key in (searched ? rows.Select(r => r.Key) : sticky).Where(k => !have.Contains(k) && !leaving.Contains(k)).ToArray())
-            if (rowsByKey.TryGetValue(key, out var item) && await Desk.Work.Mailbox.HeaderAsync(key, CancellationToken.None) is { } h && h.FolderId == item.Header.FolderId && !(read && h.Unread)) kept.Add(item.Row with { Header = h }); else sticky.Remove(key);
-        return kept.Count == 0 ? result : result with { Rows = result.Rows.Concat(kept).OrderByDescending(r => r.Header.Date).ToList() };
+            if (rowsByKey.TryGetValue(key, out var item) && await Desk.Work.Mailbox.HeaderAsync(key, CancellationToken.None) is { } h && h.FolderId == item.Header.FolderId && !(read && h.Unread)) kept.Add(searched ? item.Row with { Header = h } : item.Row with { Header = h, Snippet = null, Quoted = false }); else sticky.Remove(key);
+        return kept.Count == 0 ? result : result with { Rows = MessageList.InOrder(result.Rows.Concat(kept)) };
     }
     /// <summary>In Unread, an email read during this visit is still a row of the list, so the search of the list finds it like the others.</summary>
     async Task<MessageList> FindReadAsync(MessageList result, string within, BoxFilter box, CancellationToken token)
@@ -441,46 +497,73 @@ public sealed partial class MainWindow
         // The Store no longer counts them as unread. It is asked about all mail, and only what this list was showing is taken from the answer.
         var found = await Desk.Work.Mailbox.ListAsync(In(ListScope.Search(within), place.Account), box, token);
         var kept = found.Rows.Where(r => read.Contains(r.Key) && r.Header.FolderId == rowsByKey[r.Key].Header.FolderId).ToList();
-        return kept.Count == 0 ? result : result with { Rows = result.Rows.Concat(kept).OrderByDescending(r => r.Header.Date).ToList() };
+        return kept.Count == 0 ? result : result with { Rows = MessageList.InOrder(result.Rows.Concat(kept)) };
     }
     void OnRemoving(IReadOnlyList<MessageKey> keys) { foreach (var k in keys) leaving.Add(k); }
     void OnMailboxChanged(MailboxChange change) => Dispatcher.InvokeAsync(() =>
     {
         if (closing) return;
-        if (mails.Count > 0) _ = FollowTabsAsync(change);
-        if (!refresh.IsEnabled) refresh.Start();
+        if (mails.Count > 0) _ = AloneAsync(() => FollowTabsAsync(change));
+        grows |= change.Added.Count > 0; if (!refresh.IsEnabled) refresh.Start();
         // The first time a mailbox is opened its accounts are known a moment later.
         if ((change.Aspects & MailboxAspect.Accounts) != 0) { ShowAccounts(); list.SetValue(MessageRowView.LookProperty, Look()); }
         if ((change.Aspects & (MailboxAspect.Subjects | MailboxAspect.Drafts | MailboxAspect.Messages)) != 0) { subjectsDue ??= LaterAsync(async () => { subjectsDue = null; await LoadSubjectsAsync(); }); }
         if ((change.Aspects & (MailboxAspect.Folders | MailboxAspect.Accounts | MailboxAspect.Messages | MailboxAspect.Drafts)) != 0) foldersDue ??= LaterAsync(() => { foldersDue = null; if (!closing) ShowFolders(); return Task.CompletedTask; });
-        if (change.Added.Count is > 0 and <= 20 && Desk.Work.Mailbox.Status.LastSync != null) _ = AnnounceAsync(change.Added);
+        if (change.Added.Count > 0) { if (Desk.Work.Mailbox.Status.LastSync != null) _ = AloneAsync(() => AnnounceAsync(change.Added)); else arrivals.Begin(change.Added.Select(k => k.Account), Desk.Work.Now); }
     });
     Task? subjectsDue, foldersDue;
-    static async Task LaterAsync(Func<Task> run) { await Task.Delay(180); await run(); }
+    async Task LaterAsync(Func<Task> run) { await Task.Delay(180); await AloneAsync(run); }
+    /// <summary>Work that nobody waits for. When its mailbox is closed meanwhile, there is nothing left to do and nothing to report.</summary>
+    async Task AloneAsync(Func<Task> run)
+    {
+        try { await run(); }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+        catch (Exception ex) { Desk.Record(ex); }
+    }
     async Task AnnounceAsync(IReadOnlyCollection<MessageKey> added)
     {
-        var fresh = new List<MessageHeader>(); var work = Desk.Work;
+        var fresh = new List<MessageHeader>(); var work = Desk.Work; var news = arrivals; var line = news.Line;
         // Junk needs no announcement, and neither does what the user sent to one of their own accounts.
-        bool Wanted(MessageHeader h) => work.Now - h.Received < TimeSpan.FromMinutes(5) && !work.Mailbox.Accounts.Any(a => a.IsSelf(h.From.Address)) && work.Mailbox.Folders.FirstOrDefault(f => f.Account == h.Key.Account && f.Id == h.FolderId)?.Kind is not (FolderKind.Junk or FolderKind.Deleted);
-        foreach (var k in added) if (await work.Mailbox.HeaderAsync(k, CancellationToken.None) is { Unread: true, Outgoing: false, Draft: false } h && Wanted(h)) fresh.Add(h);
+        bool Wanted(MessageHeader h) => !work.Mailbox.Accounts.Any(a => a.IsSelf(h.From.Address)) && work.Mailbox.Folders.FirstOrDefault(f => f.Account == h.Key.Account && f.Id == h.FolderId)?.Kind is not (FolderKind.Junk or FolderKind.Deleted);
+        foreach (var k in added) if (await work.Mailbox.HeaderAsync(k, CancellationToken.None) is { Outgoing: false, Draft: false } h && news.Fresh(h, line, work.Now) && h.Unread && Wanted(h)) fresh.Add(h);
         // The same email in two of my mailboxes is one piece of news.
         fresh = fresh.DistinctBy(h => h.InternetMessageId.Length > 0 ? h.InternetMessageId : h.Key.ToString()).ToList();
         if (fresh.Count == 0 || closing || work != Desk.Work) return;
-        Show(new(fresh.Count == 1 ? $"New from {fresh[0].From.Display}: {SubjectText.Display(fresh[0].Subject)}" : $"{fresh.Count} new messages"));
+        if (!Pending) Show(new(fresh.Count == 1 ? $"New from {fresh[0].From.Display}: {SubjectText.Display(fresh[0].Subject)}" : $"{fresh.Count:N0} new messages"));
         if (IsActive) return;
+        if (!Pref.UnreadDot) { TaskbarItemInfo ??= new(); TaskbarItemInfo.Overlay = Notices.Dot(false); }
+        await NoticeAsync(work, fresh);
+    }
+    async Task NoticeAsync(Workspace work, List<MessageHeader> fresh)
+    {
         if (!Pref.Notifications) return; var now = work.Now; fresh = await Notices.WantedAsync(Desk, fresh); if (fresh.Count == 0 || closing || work != Desk.Work || IsActive) return;
         if (Notices.Quiet(Pref, now, Pref.QuietMeetings && CalendarBook.For(Desk).Reminders.Meeting(now)) != null) return;
-        if (MailNotice.Show(this, fresh) && Pref.NoticeSound) Notices.Sound();
-        if (!Pref.TaskbarCount) { TaskbarItemInfo ??= new(); TaskbarItemInfo.Overlay = Notices.Dot(); }
+        if (MailNotice.Away) { missed.AddRange(fresh); lookOut.Interval = LookAgain; lookOut.Start(); } else if (MailNotice.Show(this, fresh) && Pref.NoticeSound) Notices.Sound();
+    }
+    /// <summary>Which mail is news. Every mailbox that is opened begins anew.</summary>
+    Arrivals arrivals = new(default);
+    /// <summary>What came while the PC was locked, most of it right after it woke up. Nobody would have seen a notice then.</summary>
+    readonly List<MessageHeader> missed = [];
+    /// <summary>A screen saver ends without a word to anybody, so Correspo looks by itself. Only while there is something to tell.</summary>
+    internal static TimeSpan LookAgain = TimeSpan.FromSeconds(30);
+    DispatcherTimer lookOut { get { if (field == null) { field = new(); field.Tick += (_, _) => { if (missed.Count == 0 || closing) field.Stop(); else _ = AloneAsync(BackAsync); }; } return field; } }
+    void OnSession(object sender, Microsoft.Win32.SessionSwitchEventArgs e) { if (e.Reason is Microsoft.Win32.SessionSwitchReason.SessionUnlock or Microsoft.Win32.SessionSwitchReason.ConsoleConnect) Dispatcher.InvokeAsync(async () => { await Task.Delay(1500); await AloneAsync(BackAsync); }); }
+    /// <summary>Somebody is at the PC again: one notice for all that is still unread.</summary>
+    internal async Task BackAsync()
+    {
+        if (missed.Count == 0 || closing || !Desk.Connected || MailNotice.Away) return;
+        var work = Desk.Work; var waiting = missed.ToArray(); missed.Clear(); var fresh = new List<MessageHeader>();
+        foreach (var h in waiting) if (await work.Mailbox.HeaderAsync(h.Key, CancellationToken.None) is { Unread: true } now) fresh.Add(now);
+        if (fresh.Count > 0 && !closing && work == Desk.Work && !IsActive) await NoticeAsync(work, fresh);
     }
     int badge = -1; bool? counting;
-    /// <summary>The number was switched on or off.</summary>
-    void Counted() { if (counting is { } was && was != Pref.TaskbarCount && Desk.Connected) _ = Desk.Guard(() => BadgeAsync(null), "The unread emails could not be counted."); }
-    /// <summary>The number on the taskbar button counts the unread mail of all accounts, whichever is on screen.</summary>
+    /// <summary>The circle was switched on or off.</summary>
+    void Counted() { if (counting is { } was && was != Pref.UnreadDot && Desk.Connected) _ = Desk.Guard(() => BadgeAsync(null), "The unread emails could not be counted."); }
+    /// <summary>A red circle on the taskbar button while there is unread mail in any account, whichever is on screen. How many it is, only the window's tip says.</summary>
     async Task BadgeAsync(int? known)
     {
-        var work = Desk.Work; counting = Pref.TaskbarCount; int n = !Pref.TaskbarCount ? 0 : known ?? (await work.Mailbox.ListAsync(new ListScope(ScopeKind.Unread), BoxFilter.All, work.Life)).Rows.Count(m => m.Header.Unread); if (closing || work != Desk.Work || n == badge) return;
-        badge = n; if (n == 0 && TaskbarItemInfo == null) return; TaskbarItemInfo ??= new(); TaskbarItemInfo.Overlay = n > 0 ? Notices.Count(n) : null; TaskbarItemInfo.Description = n > 0 ? $"{n:N0} unread" : "";
+        var work = Desk.Work; counting = Pref.UnreadDot; int n = !Pref.UnreadDot ? 0 : known ?? (await work.Mailbox.ListAsync(new ListScope(ScopeKind.Unread), BoxFilter.All, work.Life)).Rows.Count(m => m.Header.Unread); if (closing || work != Desk.Work || n == badge) return;
+        badge = n; if (n == 0 && TaskbarItemInfo == null) return; TaskbarItemInfo ??= new(); TaskbarItemInfo.Overlay = n > 0 ? Notices.Dot(true) : null; TaskbarItemInfo.Description = n > 0 ? $"{n:N0} unread" : "";
     }
 
     // ---- Selection and reading ---------------------------------------------------------------------------------------
@@ -518,13 +601,18 @@ public sealed partial class MainWindow
             if (mine != load && place.Selected != item.Key || (list.SelectedItem as MessageItem)?.Key is { } now && now != item.Key && now.DraftId != id) return;
             if (id is { } draft) { place = place with { Selected = MessageKey.ForDraft(item.Key.Account, draft), Apart = false }; ShowDraft(draft, false); if (rows.FirstOrDefault(i => i.Key == place.Selected) is { } own && list.SelectedItem != own) { choosing = true; list.SelectedItem = own; choosing = false; } return; }
         }
-        await ReadAsync(item.Row, offset);
+        await ReadAsync(item.Row, offset, chosen);
     }
-    async Task ReadAsync(MessageRow row, double offset)
+    /// <summary>Somebody asked for the email on screen. One that a list opened by itself has perhaps not even been looked at.</summary>
+    bool picked; long since;
+    /// <summary>On screen for this long, in milliseconds, an email counts as seen, whoever opened it.</summary>
+    const int Glance = 3000;
+    async Task ReadAsync(MessageRow row, double offset, bool chosen = true)
     {
+        bool same = reader.Row is { } r && (r.Key == row.Key || r.Header.InternetMessageId.Length > 0 && r.Header.InternetMessageId == row.Header.InternetMessageId), asked = chosen || picked && same;
         // My own copy that takes over from another one is still the same email, and nobody has moved on from it.
         if (displayed is { } d && d.Key != row.Key && d.Header.InternetMessageId is { Length: > 0 } id && id == row.Header.InternetMessageId) { if (kept == d.Key) kept = row.Key; displayed = null; }
-        LeaveMessage(row.Key); ShowReader();
+        LeaveMessage(row.Key); picked = asked; ShowReader();
         if (reader.Row?.Key == row.Key && reader.Body.Shown == row.Key) { reader.Update(row); if (offset > 0) await reader.Body.ScrollToAsync(offset); return; }
         await reader.ShowAsync(row, offset);
     }
@@ -532,17 +620,17 @@ public sealed partial class MainWindow
     void ReturnToReader()
     {
         if (list.SelectedItems.Count > 1) { ShowSummary(); return; }
-        var item = list.SelectedItem as MessageItem; bool draft = (item?.Key ?? place.Selected) is { IsLocalDraft: true }; var key = draft ? reader.Row?.Key : item?.Key ?? place.Selected ?? reader.Row?.Key;
+        var item = list.SelectedItem as MessageItem; bool draft = (item?.Key ?? place.Selected) is { IsLocalDraft: true }; var key = draft ? reader.Row?.Key : item?.Key ?? place.Selected ?? reader.Row?.Key; bool own = false;
         if (item == null || draft)
         {
-            item = rows.FirstOrDefault(i => i.Key == key);
+            item = rows.FirstOrDefault(i => i.Key == key); bool listed = item != null;
             // The email of the last place doesn't belong beside this list.
             if (item == null && draft && place.Scope.Kind is not (ScopeKind.Drafts or ScopeKind.Search)) item = rows.FirstOrDefault(i => !i.Header.Draft);
             choosing = true; if (item != null) list.SelectedItem = item; else list.UnselectAll(); choosing = false;
-            place = place with { Selected = item?.Key ?? key, Apart = item == null && key != null };
+            place = place with { Selected = item?.Key ?? key, Apart = item == null && key != null }; own = item != null && !listed;
         }
         ShowReader();
-        if (item != null) _ = OpenAsync(item); else if (key != reader.Row?.Key) _ = BesideAsync(key);
+        if (item != null) _ = OpenAsync(item, 0, !own); else if (key != reader.Row?.Key) _ = BesideAsync(key);
         ShowCommands(); Summarise();
     }
     /// <summary>Opens an email that the list doesn't hold.</summary>
@@ -554,16 +642,17 @@ public sealed partial class MainWindow
     }
     void OnDisplayed(MessageRow row)
     {
+        if (displayed?.Key != row.Key) since = Environment.TickCount64;
         displayed = row; reading.Stop(); if (kept != row.Key) kept = null;
         if (row.Header.Unread && kept == null && Pref.MarkRead == MarkRead.AfterDelay && Desk.Work.Can(Capability.ChangeState)) { reading.Interval = TimeSpan.FromSeconds(Math.Max(.05, Pref.MarkReadSeconds)); reading.Start(); }
     }
-    /// <summary>Outlook's default: an email counts as read when the selection moves on from it.</summary>
+    /// <summary>Outlook's default: an email counts as read when the selection moves on from it. A walk through some folders reads nothing.</summary>
     void LeaveMessage(MessageKey? next)
     {
         reading.Stop();
         if (displayed is not { } d || d.Key == next) return;
         displayed = null; bool keep = kept == d.Key; if (keep) kept = null;
-        if (keep || Pref.MarkRead != MarkRead.WhenLeaving) return;
+        if (keep || Pref.MarkRead != MarkRead.WhenLeaving || !picked && Environment.TickCount64 - since < Glance) return;
         var now = reader.Row?.Key == d.Key ? reader.Row : d;
         if (now.Header.Unread) _ = Desk.SetUnreadAsync([now], false, true);
     }

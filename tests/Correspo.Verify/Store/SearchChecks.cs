@@ -37,16 +37,18 @@ public sealed class StoreSearchChecks : IChecks
         await w.OpenAsync(suite);
         async Task Finds(string expected, string query, string id) => suite.Equal(expected, await w.Find(query), id);
 
-        await Finds("approve reply", "cove photo", "words match in any part of the message, all of them");
+        await Finds("", "cove photo", "words that don't stand side by side aren't found, though each of them is somewhere in the message");
+        await Finds("approve", "cafe photo", "words that do are found, without quotation marks");
         await Finds("approve meeting", "approve", "a word is found inside the body, and deleted mail stays out");
         await Finds("approve reply", "\"cove energy\"", "a phrase needs its words together");
         await Finds("", "\"energy cove\"", "a phrase needs its words in order");
         await Finds("meeting reply", "cove -photo", "an exclusion removes whole words only, so photographs stay");
-        await Finds("bank reply", "ar26 -approve -مراجعة", "exclusions combine, in Arabic too");
+        await Finds("reply", "ar26 -approve -مراجعة", "exclusions combine, in Arabic too, where the article makes no other word of it");
         await Finds("bank reply", "party OR correction", "OR takes either");
         await Finds("approve reply", "nora (party OR layout)", "brackets group");
-        await Finds("approve bank reply", "from:omar correction OR cove photo", "OR binds loosest");
-        await Finds("approve", "vert divid", "unfinished words match while typing");
+        await Finds("approve bank", "from:omar correction OR cafe photo", "OR binds loosest");
+        await Finds("approve", "vertical divid", "an unfinished word matches while typing");
+        await Finds("", "vert divid", "only the last word may be unfinished");
         await Finds("approve", "\"second lay", "an unfinished phrase matches while typing");
         await Finds("bank", "subject:eridia", "part of a word is found in a subject");
         await Finds("approve reply", "ove.exam", "part of an address is found");
@@ -94,7 +96,7 @@ public sealed class StoreSearchChecks : IChecks
         await Finds("approve", "CAFE", "accents and case don't matter");
         await Finds("approve reply", "Cove Energy | AR26 | Design", "bars from a pasted subject are ignored");
         await Finds("meeting", "10:30", "a time is not an operator");
-        await Finds("approve", "layout: approve", "an unknown operator is an ordinary word");
+        await Finds("approve reply", "route: 03", "an unknown operator is an ordinary word beside the next one");
         await Finds("", "received:yest approve", "a half-typed date is ordinary words");
         await Finds("arabic bank", "omar AND OR", "a dangling OR changes nothing");
         // The short forms the search of a list offers.
@@ -174,16 +176,18 @@ public sealed class StoreSearchChecks : IChecks
         suite.Check(broke == null && slow.Elapsed.TotalSeconds < 10, "review: quotes, stars, minus signs, brackets, NEAR, OR, a lone colon and very long input all run, and quickly", $"{broke} after {slow.Elapsed.TotalSeconds:0.0} s");
         static string Short(string text) => text.Length > 40 ? text[..40] + "…" : text;
         suite.Equal(" /  /  /  /  /  / ", string.Join(" / ", await Task.WhenAll(new[] { "zzyzx *", "zzyzx OR", "\"zzyzx", "zzyzx)", "(zzyzx", "zzyzx -", "zzyzx NEAR(nora tala)" }.Select(q => w.Find(q)))), "review: an operator sign beside a word that matches nothing never widens the answer to everything");
-        suite.Equal("t1 / t1 / n1 s1", $"{await w.Find("NEAR star")} / {await w.Find("\"(brackets)\"")} / {await w.Find("nora -omar")}", "review: NEAR and brackets are found as the words they are, and a minus excludes");
+        suite.Equal("t1 / t1 / n1 s1", $"{await w.Find("NEAR the star")} / {await w.Find("\"(brackets)\"")} / {await w.Find("nora -omar")}", "review: NEAR and brackets are found as the words they are, and a minus excludes");
         { var cut = await Ask(string.Concat(Enumerable.Repeat("nora ", 600))); suite.Check(cut is { Complete: false, Notice: "This search is very long, so only its first part was used." }, "review: a search that is too long to use whole says so", cut.Notice); }
 
         // ---- Defect: an expression the search knows, with a value it can't read, is searched as loose words without a word about it ----
         // "before:31/2/2026" becomes the words "before" and "31 2 2026". The answer is "No matches", or mail that happens to hold those words, and nothing says why.
-        foreach (var (query, what) in new[] { ("before:31/2/2026", "a day that doesn't exist"), ("after:12/25/2026", "a date written month first"), ("before:3.12.2026", "a date written with dots"), ("is:urgent", "a state that doesn't exist"), ("has:picture", "a thing mail can't be asked for") })
+        foreach (var (query, what) in new[] { ("before:31/2/2026", "a day that doesn't exist"), ("after:29/2/2026", "a day only other years have"), ("before:mayday", "a word that only begins like a month"), ("is:urgent", "a state that doesn't exist"), ("has:picture", "a thing mail can't be asked for") })
         {
             var got = await Ask(query); string name = query[..query.IndexOf(':')];
             suite.Check(got.Notice is { } said && said.Contains(name + ":", StringComparison.OrdinalIgnoreCase), $"review: {query}, {what}, says that it wasn't understood", $"{got.Rows.Count} rows ({string.Join(' ', got.Rows.Select(r => r.Key.Id))}), notice: {got.Notice ?? "none"}");
         }
+        suite.Equal($"{await w.Find("before:10/3/2026")} | {await w.Find("after:10/3/2026")} | {await w.Find("before:17/3/2026")}", $"{await w.Find("before:10.3.2026")} | {await w.Find("after:2026/3/10")} | {await w.Find("before:3/17/2026")}", "a day may be written with dots, with the year first, and month first where nothing else makes sense");
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US"); string american = await w.Find("before:3/10/2026"); CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-GB"); suite.Equal(await w.Find("before:10/3/2026"), american, "on a PC that writes the month first, the same day is typed that way");
         // received: takes "last week" without quotes. after: and before: must either do the same or say that they didn't.
         { var loose = await Ask("after:last week"); string quoted = await w.Find("after:\"last week\"");
           suite.Check(string.Join(' ', loose.Rows.Select(r => r.Key.Id).Order(StringComparer.Ordinal)) == quoted || loose.Notice != null, "review: after:last week without quotes means last week, or says that it wasn't understood", $"{loose.Rows.Count} rows ({string.Join(' ', loose.Rows.Select(r => r.Key.Id))}) against {quoted}, notice: {loose.Notice ?? "none"}"); }
@@ -219,6 +223,12 @@ public sealed class StoreSearchChecks : IChecks
         suite.Equal("23 22:00-28 21:00", Range("24/3/2026..28/3/2026").Replace("28 22:00", "28 21:00"), "a range is measured in local time");
         suite.Equal("28 22:00-04 21:00", Range("this week", DayOfWeek.Sunday), "a week starts on the local first day");
         suite.Equal("none none none none", string.Join(' ', new[] { "31/2/2026", "..", "yesterdayish", "3/2026" }.Select(t => Range(t))), "impossible dates are refused");
+        string Days(string text, bool monthFirst = false) => DateWords.Parse(text, now, TimeZoneInfo.Utc, DayOfWeek.Monday, monthFirst) is { } r ? $"{new DateTime(r.From):yyyy-MM-dd} {new DateTime(r.To).AddDays(-1):yyyy-MM-dd}" : "none";
+        suite.Equal("2026-03-05 2026-03-05, 2026-05-03 2026-05-03, 2026-03-27 2026-03-27, 2026-03-27 2026-03-27", $"{Days("5/3/2026")}, {Days("5/3/2026", true)}, {Days("27/3/2026", true)}, {Days("3/27/2026")}", "a day is read as Windows writes it, and one that only makes sense the other way round is read that way");
+        suite.Check(!DateWords.MonthFirst(new("en-GB")) && DateWords.MonthFirst(new("en-US")) && !DateWords.MonthFirst(new("ar-AE")) && !DateWords.MonthFirst(new("de-DE")), "which way that is comes from Windows");
+        suite.Equal("2026-03-29 2026-03-29, 2026-03-23 2026-03-23, 2026-03-27 2026-03-27", $"{Days("sunday")}, {Days("monday")}, {Days("fri")}", "a weekday is the last one that has begun");
+        suite.Equal("2026-01-01 2026-01-31, 2025-12-01 2025-12-31, 2025-02-01 2025-02-28, 2025-01-01 2025-12-31", $"{Days("january")}, {Days("december")}, {Days("feb 2025")}, {Days("2025")}", "so is a month, unless its year is named, and a year is a year");
+        suite.Equal("none none none", string.Join(' ', new[] { "mo", "monday 2025", "marchy" }.Select(t => Days(t))), "other words aren't taken for days");
         suite.Check(DateWords.Parse("9999-12-31", now, beirut, DayOfWeek.Monday) is { To: long.MaxValue } && DateWords.Parse("<1/1/0001", now, beirut, DayOfWeek.Monday) is { To: 0 }, "the ends of the calendar don't overflow");
     }
 
@@ -231,7 +241,7 @@ public sealed class StoreSearchChecks : IChecks
         using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
         connection.Open();
         using var db = new Db(connection);
-        db.Script(Schema.Steps[0]);
+        foreach (string step in Schema.Steps) db.Script(step);
         for (int i = 0; i < 3000 && failure == null; i++)
         {
             string text = string.Concat(Enumerable.Range(0, random.Next(1, 14)).Select(_ => pieces[random.Next(pieces.Length)]));
@@ -239,8 +249,8 @@ public sealed class StoreSearchChecks : IChecks
             {
                 if (new SearchQuery(text, context).Root is not { } root) continue;
                 var values = new List<object?>();
-                string where = new SearchSql(values, [], []).Condition(root);
-                db.Once("SELECT m.id FROM message m WHERE " + where, r => r.GetInt64(0), values);
+                var sql = new SearchSql(values, [], [], (table, expression) => SearchSql.Occurs(db, table, expression)); string where = sql.Condition(root), own = sql.Own(root);
+                db.Once($"SELECT m.id, {own} FROM message m WHERE {where}", r => r.GetInt64(0), values);
             }
             catch (Exception ex) { failure = text + " — " + ex.Message; }
         }

@@ -1,6 +1,6 @@
 # Correspo privacy policy
 
-28 December 2026
+29 December 2026
 
 Correspo is a mail program for Windows, published by Hassan Al Anssari. The Microsoft Store shows the publisher as Anssari. In this policy, "we" means the publisher and "you" means the person who uses Correspo.
 
@@ -25,7 +25,8 @@ Correspo sends, moves or deletes something only when you do so, or when you have
 Correspo keeps its data in the folder `%LOCALAPPDATA%\Correspo` of your Windows account:
 
 - a copy of your mail's addresses, subjects and text, and of the pictures in the text of newer emails, so that lists, search and opening are fast;
-- drafts with their files, and mail that waits to be sent. Drafts are also kept in your mailbox: see "Drafts";
+- drafts with their files, and mail that waits to be sent. If you wish, drafts are also kept in your mailbox: see "Drafts";
+- for emails you deleted, the folder each one was in, so that it can be brought back. Subjects and text aren't in that list;
 - your settings, signatures and the people you have written to;
 - words you often use, if suggestions are switched on: see "Suggestions while you write";
 - files you opened from an email, so that they open at once the next time. The working copies that other programs open are deleted when Correspo starts again;
@@ -71,7 +72,7 @@ Correspo uses your mail only for what you see and do in it: reading, searching, 
 
 ## Drafts
 
-What you write is saved on your PC, and a moment later also in the Drafts folder of your own mailbox, so that you can go on with it on another device. That way unfinished emails, with their files and recipients, reach your mail service before you send them. Preferences, Writing has a switch. When it is off, new drafts stay on your PC.
+What you write is saved on your PC. In Preferences, Writing you can switch on that it is also saved in the Drafts folder of your own mailbox, so that you can go on with it on another device. Unfinished emails, with their files and recipients, then reach your mail service before you send them. This is off until you switch it on. In versions 1.1.0 and 1.2.0 it was on from the start; drafts that went to your mailbox then are still there.
 
 ## When Correspo reaches somebody else
 
@@ -83,7 +84,7 @@ What you write is saved on your PC, and a moment later also in the Drafts folder
 
 **Unsubscribe.** The button appears only on mailing lists that offer it, and Correspo does nothing before you confirm. Then it tells the address the list has named that you want no more of these emails. That server sees your internet address and which subscription it is about. Some lists take it on their own page or by email instead. Then your browser opens that page, or an email is prepared that you send yourself.
 
-**Updates.** A copy that was installed with the setup program asks GitHub at its start and once a day whether there is a newer version. GitHub sees your internet address, as every website does, and nothing about you or your mail. You can switch this off in Preferences, About. GitHub's rules are in its [privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). A copy from the Microsoft Store never asks GitHub. The Store updates it.
+**Updates.** A copy that was installed with the setup program asks GitHub at its start and once a day whether there is a newer version, and downloads it if there is one. GitHub sees your internet address, as every website does, and nothing about you or your mail. You can switch this off in Preferences, About. GitHub's rules are in its [privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). A copy from the Microsoft Store never asks GitHub. The Store updates it.
 
 **Windows.** Emails are drawn by Microsoft Edge WebView2, a part of Windows. What Windows and its parts report to Microsoft is up to your Windows settings and Microsoft's [privacy statement](https://www.microsoft.com/en-us/privacy/privacystatement).
 

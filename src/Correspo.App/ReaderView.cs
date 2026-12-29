@@ -176,7 +176,7 @@ public sealed partial class ReaderView : Grid, IDisposable
         if (Row != null) Faces.Show(face, initials, desk.Connected ? desk.Work : null, Row.Header.Key.Account, Row.Header.From);
         // The choice to load pictures counts for the open email as well. The other way round it keeps what it already shows.
         if (Row != null && rendered is { BlockedImages: > 0 } && Welcome(desk, Row.Header)) remote = true;
-        if (Row != null && rendered != null && restyled != Look) _ = RenderAsync(null);
+        if (Row != null && rendered != null && restyled != Look) Redraw();
     }
     /// <summary>Beside the title the buttons must leave it this much room, and on the sender's line they must leave the name this much.</summary>
     const double TitleRoom = 420, NameRoom = 112;
@@ -229,21 +229,26 @@ public sealed partial class ReaderView : Grid, IDisposable
         AllowRemoteImages = remote, DarkSurface = dark, PlainText = plain, Background = dark ? Palette.Hex("Paper") : White, Hardest = dark ? Palette.Hex("ColumnHover") : "", Foreground = dark ? Palette.Hex("Ink") : "#1B1B1B", Link = dark ? Palette.Hex("ForwardBlue") : "#0B63B6"
     };
     string ColoursHint => Dark ? "Show original colours" : "Show with a dark background";
-    void Flip() { flipped = !flipped; if (Row != null && Content != null) _ = RenderAsync(null); }
+    void Redraw() => _ = desk.Guard(() => RenderAsync(null), "Could not show the email again.");
+    void Flip() { flipped = !flipped; if (Row != null && Content != null) Redraw(); }
 
     /// <summary>Clears the pane, for example when a filter leaves no message.</summary>
     public void Clear()
     {
-        version++; loading.Cancel(); wait.End(); Row = null; content = null; rendered = null; pictures = null; flipped = false;
+        version++; loading.Cancel(); wait.End(); Row = null; coming = null; content = null; rendered = null; pictures = null; flipped = false;
         Lay(); body.Clear(); files.Show([]); page.Visibility = Visibility.Hidden; CloseFind();
     }
 
+    /// <summary>Asked for, while the email before it is still on screen for a moment.</summary>
+    MessageRow? coming;
+    /// <summary>This email is on its way already. Asking for it once more would only make it begin anew.</summary>
+    internal bool Coming(MessageKey key) => coming?.Key == key;
     /// <summary>Opens exactly this row. Returns true once its own body is visible, false when a newer request replaced it.</summary>
     public async Task<bool> ShowAsync(MessageRow row, double offset = 0)
     {
         if (disposed) return false;
         int mine = ++version; var watch = System.Diagnostics.Stopwatch.StartNew(); long read = 0;
-        loading.Cancel(); loading = new(); var token = loading.Token;
+        loading.Cancel(); loading = new(); var token = loading.Token; coming = row;
         var load = desk.Work.Mailbox.ContentAsync(row.Key, token); _ = WatchAsync(row, token);
         bool swapped = false;
         void Swap()
@@ -251,7 +256,7 @@ public sealed partial class ReaderView : Grid, IDisposable
             // Order matters: no frame may show the new header above the old body.
             // The next email starts in the theme's colours again, and the empty pane behind it has them before the old page goes, so nothing flashes white.
             flipped = false; Lay();
-            body.Clear(); Row = row; content = null; rendered = null; pictures = null; remote = false; plain = false; wide = false; spare = false; expand.IsChecked = false;
+            body.Clear(); Row = coming ?? row; coming = null; content = null; rendered = null; pictures = null; remote = false; plain = false; wide = false; spare = false; expand.IsChecked = false;
             failure.Visibility = Visibility.Collapsed; if (find.IsVisible && sought.Length > 0 && findBox.Text == sought && sought == Wanted()) findResult.Text = ""; else CloseFind(); Header(); bars.Children.Clear(); files.Show([]); page.Visibility = Visibility.Visible; swapped = true; wait.Begin();
         }
         try
@@ -259,7 +264,8 @@ public sealed partial class ReaderView : Grid, IDisposable
             // Fast messages swap once. Slow ones show their own header while the body loads.
             if (await Task.WhenAny(load, Task.Delay(80, CancellationToken.None)) != load) { if (mine != version) return false; Swap(); }
             var next = await load; read = watch.ElapsedMilliseconds;
-            if (mine != version || next.Key != row.Key) return false;
+            if (mine != version) return false;
+            if (next.Key != row.Key) { coming = null; return false; }
             if (!swapped) Swap();
             content = next; remote = Welcome(desk, row.Header);
             files.Show(ItemsOf(row, next));
@@ -268,7 +274,7 @@ public sealed partial class ReaderView : Grid, IDisposable
             if (there) desk.Timings.Note($"opened from {next.Origin.ToString().ToLowerInvariant()} in {watch.ElapsedMilliseconds} ms: text {read} ms, page {watch.ElapsedMilliseconds - read} ms, {next.Html.Length / 1024} KB, {next.Attachments.Count(a => a.Inline)} pictures, {next.Attachments.Count(a => a.Listed)} files");
             return there;
         }
-        catch (OperationCanceledException) { return false; }
+        catch (OperationCanceledException) { if (mine == version) coming = null; return false; }
         catch (Exception ex)
         {
             if (mine != version) return false;
@@ -294,6 +300,7 @@ public sealed partial class ReaderView : Grid, IDisposable
     /// <summary>Takes newer flags, categories or read state for the same message without touching its body or scroll position.</summary>
     public void Update(MessageRow row)
     {
+        if (Coming(row.Key)) { coming = row; return; }
         if (Row?.Key != row.Key) return;
         Row = row; Header(); if (Content != null) ShowBars();
     }
@@ -620,7 +627,7 @@ public sealed partial class ReaderView : Grid, IDisposable
         if (c.Problem != null) Add("\uE7BA", c.Problem, true, ("View details", () => MessageSource.Show(desk, window, row)));
         if (rendered is { BlockedImages: > 0 } r && !remote)
         {
-            void Show() { remote = true; _ = RenderAsync(null); }
+            void Show() { remote = true; Redraw(); }
             (string, Action)[] choices = [("Show pictures", Show)];
             // A sender Outlook can't name has no address to remember, and an empty one would stand for everybody like that.
             // Junk mail always asks, so there the promise would be empty.
@@ -628,10 +635,10 @@ public sealed partial class ReaderView : Grid, IDisposable
             Add("\uE91B", $"{Plural(r.BlockedImages, "remote picture")} from {(r.RemoteHosts.Count == 1 ? r.RemoteHosts[0] : Plural(r.RemoteHosts.Count, "server"))} blocked. {(InJunk(h) ? "In junk mail, pictures load only when you ask." : "Loading them tells the sender you opened this.")}", false, choices);
         }
         if (remote && !plain && pictures?.Missing is > 0 and var missing)
-            bars.Children.Add(Aside($"{Plural(missing, "picture")} could not be loaded.", "Try again", () => { pictures = null; _ = RenderAsync(null); }));
+            bars.Children.Add(Aside($"{Plural(missing, "picture")} could not be loaded.", "Try again", () => { pictures = null; Redraw(); }));
         AddLeave(row, c);
         if (rendered?.Notice != null) Add("\uE946", rendered.Notice, false);
-        if (plain) Add("\uE8A4", "Showing plain text.", false, ("Show original", () => { plain = false; _ = RenderAsync(null); }));
+        if (plain) Add("\uE8A4", "Showing plain text.", false, ("Show original", () => { plain = false; Redraw(); }));
     }
 
 #if CHECKS
@@ -705,7 +712,7 @@ public sealed partial class ReaderView : Grid, IDisposable
         foreach (var item in Commands.Menu(window, [row])) yield return item;
         yield return new Separator();
         if (Palette.IsDark) yield return Option(ColoursHint, Flip, icon: Symbol(Dark ? Icons.Sun : Icons.Moon)).Id("Reader.Menu.Colours");
-        yield return Option("Plain text", () => { plain = !plain; _ = RenderAsync(null); }, check: plain);
+        yield return Option("Plain text", () => { plain = !plain; Redraw(); }, check: plain);
         if (Row?.Key == row.Key && Content is { } source && source.Attachments.Count(a => a.Leftover) is > 0 and var unused)
             yield return Option($"Show {(unused == 1 ? "1 picture" : unused + " pictures")} the text doesn't use", () => { if (Row?.Key != row.Key) return; spare = !spare; files.Show(ItemsOf(row, source, spare)); }, check: spare).Id("Reader.Menu.Unused");
         var zoom = new MenuItem { Header = "Zoom" }.Signed();
@@ -756,7 +763,7 @@ public sealed partial class ReaderView : Grid, IDisposable
 
     // ---- The words of a search of all mail, in the email that was opened from it ----
 
-    /// <summary>The words the list was searched for when this email was opened from it. One in quotation marks is meant as it stands.</summary>
+    /// <summary>What the list was searched for when this email was opened from it. Words side by side are one entry, and one in quotation marks is meant as it stands.</summary>
     public Func<IReadOnlyList<string>>? Searched { get; set; }
     /// <summary>What the search put into the box, and the same words after somebody closed the box on them.</summary>
     string sought = "", waived = ""; bool filling;
@@ -768,7 +775,7 @@ public sealed partial class ReaderView : Grid, IDisposable
         if (text.Length == 0 || text == waived || key == null || body.Shown != key) { if (find.IsVisible && sought.Length > 0 && findBox.Text == sought) CloseFind(); if (text.Length == 0) sought = waived = ""; return; }
         if (find.IsVisible && findBox.Text.Length > 0 && findBox.Text != sought) return;
         waived = ""; filling = true; findBox.Text = sought = text; filling = false; if (asked) findBox.SelectAll();
-        var (at, of) = await body.SeekAsync(words, jump); if (Row?.Key != key || findBox.Text != text) return;
+        var (at, of) = await body.SeekAsync([.. words.Select(SearchWords.Pattern)], jump); if (Row?.Key != key || findBox.Text != text) return;
         if (of > 0) find.Visibility = Visibility.Visible;
         Tell(at, of);
     }
@@ -789,7 +796,7 @@ public sealed partial class ReaderView : Grid, IDisposable
     {
         var key = Row?.Key; string text = findBox.Text;
         if (key == null || body.Shown != key) return;
-        if (text.Length > 0 && text == sought) { var (at, of) = next ? await body.SeekOnAsync(back) : await body.SeekAsync(Searched?.Invoke() ?? [], true); if (Row?.Key == key && findBox.Text == text) Tell(at, of); return; }
+        if (text.Length > 0 && text == sought) { var (at, of) = next ? await body.SeekOnAsync(back) : await body.SeekAsync([.. (Searched?.Invoke() ?? []).Select(SearchWords.Pattern)], true); if (Row?.Key == key && findBox.Text == text) Tell(at, of); return; }
         int n = await body.FindAsync(text, next, back);
         if (Row?.Key == key && findBox.Text == text && (n == 0 || text.Length == 0)) findResult.Text = text.Length == 0 ? "" : "None";
     }

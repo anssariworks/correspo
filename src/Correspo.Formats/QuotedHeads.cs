@@ -33,15 +33,32 @@ static partial class QuotedHeads
         return [.. found.Select(f => f.Head)];
     }
 
-    /// <summary>What stands above the first quoted email of a plain text, and above lines marked as quoted.</summary>
-    public static string Above(string text)
+    /// <summary>
+    /// What the sender wrote in a plain text: all that stands above the first quoted email. Where the quoted lines are marked one by one, it goes on
+    /// with what was written between and under them. An email quoted without such marks, as Outlook does it, reaches to the end: nothing tells an answer inside it from the rest.
+    /// </summary>
+    public static string Own(string text)
     {
         var lines = PlainText.Normalise(text).Split('\n'); var tidy = lines.Select(l => Space().Replace(l, " ").Trim()).ToList();
-        int end = Heads(tidy).Select(h => h.First).Append(lines.Length).First(), marked = tidy.FindIndex(l => l.StartsWith('>') || Parting().IsMatch(l));
-        return string.Join('\n', lines.Take(marked >= 0 ? Math.Min(end, marked) : end)).TrimEnd();
+        var heads = Heads(tidy).ToDictionary(h => h.First, h => h.Last); var own = new List<string>();
+        int Next(int i) { do i++; while (i < lines.Length && tidy[i].Length == 0); return i; }
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (tidy[i].StartsWith('>')) continue;
+            // A line that is only drawn parts an agenda or a form as well. Above a header it belongs to the older email.
+            if (heads.TryGetValue(i, out int last) || Parting().IsMatch(tidy[i]) || Drawn().IsMatch(tidy[i]) && heads.ContainsKey(Next(i)))
+            {
+                i = Math.Max(i, last); int next = Next(i);
+                if (next < lines.Length && (tidy[next].StartsWith('>') || heads.ContainsKey(next))) continue;
+                break;
+            }
+            own.Add(lines[i]);
+        }
+        return string.Join('\n', own).TrimEnd();
     }
-    /// <summary>The line some programs draw above a quoted email.</summary>
-    [GeneratedRegex(@"^(?:_{10,}|-{2,}\s*(?:Original Message|Forwarded message|Ursprüngliche Nachricht|Message d'origine|الرسالة الأصلية)\s*-{2,}|Begin forwarded message:)$", RegexOptions.IgnoreCase)] private static partial Regex Parting();
+    [GeneratedRegex("^_{10,}$")] private static partial Regex Drawn();
+    /// <summary>The line some programs write above a quoted email.</summary>
+    [GeneratedRegex(@"^(?:-{2,}\s*(?:Original Message|Forwarded message|Ursprüngliche Nachricht|Message d'origine|الرسالة الأصلية)\s*-{2,}|Begin forwarded message:)$", RegexOptions.IgnoreCase)] private static partial Regex Parting();
 
     /// <summary>Each header with the numbers of its first and its last line.</summary>
     static IEnumerable<(QuotedHead Head, int First, int Last)> Heads(IReadOnlyList<string> lines)

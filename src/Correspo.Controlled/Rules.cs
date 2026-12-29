@@ -6,15 +6,19 @@ static class Rules
     public static List<MailRule> All(Work w, string mailbox) =>
         w.Rows("SELECT body FROM rule WHERE mailbox=$1 ORDER BY position, id", r => Work.Unpack<MailRule>(r.GetString(0)), mailbox);
 
-    public static MailRule Save(Work w, string mailbox, MailRule rule)
+    public static MailRule Save(Work w, string mailbox, MailRule rule, MailRule? opened = null)
     {
+        if (!string.IsNullOrEmpty(rule.Id))
+        {
+            var now = All(w, mailbox).Find(r => r.Id == rule.Id) ?? throw new MailException(MailError.NotFound, "That rule no longer exists.");
+            if (opened != null) rule = FieldChanges.Onto(opened, rule, now, FieldChanges.Rule);
+        }
         if (string.IsNullOrWhiteSpace(rule.Name)) throw new MailException(MailError.Invalid, "Give the rule a name.");
         if (rule.Then.Nothing) throw new MailException(MailError.Invalid, "Choose at least one thing for the rule to do.");
         foreach (var folder in new[] { rule.Then.MoveTo, rule.Then.CopyTo }.OfType<string>())
             if (Mailboxes.FolderOf(w, folder) is not { Kind: not FolderKind.Outbox } target || target.Account != mailbox) throw new MailException(MailError.NotFound, "The rule's folder no longer exists.");
         if (rule.Then.Outgoing.Any(p => !Reserved.Allows(p.Address))) throw new MailException(MailError.Invalid, Reserved.Refusal);
         if (string.IsNullOrEmpty(rule.Id)) rule = rule with { Id = w.NewId("r", mailbox) };
-        else if (w.Text("SELECT mailbox FROM rule WHERE id=$1", rule.Id) is { } owner && owner != mailbox) throw new MailException(MailError.NotFound, "That rule no longer exists.");
         w.Run("INSERT INTO rule VALUES($1, $2, $3, $4) ON CONFLICT(id) DO UPDATE SET position=excluded.position, body=excluded.body", rule.Id, mailbox, rule.Order, Work.Pack(rule));
         return rule;
     }
@@ -71,8 +75,9 @@ static class AutomaticAnswers
 
     public static AutomaticReplies Get(Work w, string mailbox) => w.Text("SELECT replies FROM mailbox WHERE id=$1", mailbox) is { } json ? Work.Unpack<AutomaticReplies>(json) : Default;
 
-    public static void Set(Work w, string mailbox, AutomaticReplies value)
+    public static AutomaticReplies Set(Work w, string mailbox, AutomaticReplies value, AutomaticReplies? opened = null)
     {
+        if (opened != null) value = FieldChanges.Onto(opened, value, Get(w, mailbox).At(w.Now), FieldChanges.Replies);
         if (value.Mode == AutoReplyMode.Scheduled && (value.Start is not { } start || value.End is not { } end || end <= start))
             throw new MailException(MailError.Invalid, "Choose a start and a later end for scheduled automatic replies.");
         var old = Get(w, mailbox);
@@ -80,6 +85,7 @@ static class AutomaticAnswers
         bool afresh = (old.Mode, old.Start, old.End) != (value.Mode, value.Start, value.End);
         w.Run("UPDATE mailbox SET replies=$1, period=period+$2 WHERE id=$3", Work.Pack(value), afresh, mailbox);
         w.Touched.Add(mailbox);
+        return value;
     }
 
     public static void Consider(Work w, Drop drop, Parsed parsed)
@@ -138,11 +144,12 @@ static class People
         return new[] { p.Address.Name, p.Address.Address, p.Title, p.Company, p.Department }.Any(field => field != null && compare.IndexOf(field, word, Loose) >= 0) ? 1 : 0;
     }
 
-    public static Person Save(Work w, string mailbox, Person person)
+    public static Person Save(Work w, string mailbox, Person person, Person? opened = null)
     {
         if (string.IsNullOrWhiteSpace(person.Address.Address) && string.IsNullOrWhiteSpace(person.Address.Name)) throw new MailException(MailError.Invalid, "Give the contact a name or an address.");
         if (person.Id == null) person = person with { Id = w.NewId("c", mailbox) };
         else if (w.Text("SELECT mailbox FROM contact WHERE id=$1", person.Id) != mailbox) throw new MailException(MailError.NotFound, "That contact no longer exists.");
+        else if (opened != null) person = FieldChanges.Onto(opened, person, Contacts(w, mailbox).First(p => p.Id == person.Id), FieldChanges.Contact);
         w.Run("INSERT INTO contact VALUES($1, $2, $3) ON CONFLICT(id) DO UPDATE SET person=excluded.person", person.Id, mailbox, Work.Pack(person));
         w.Touched.Add(mailbox);
         return person;

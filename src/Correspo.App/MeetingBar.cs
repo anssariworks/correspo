@@ -148,7 +148,7 @@ public sealed class MeetingBar : Border
         DateTime a = CalendarTime.In(start, zone).DateTime, b = CalendarTime.In(end, zone).DateTime, mine = CalendarTime.In(start, book.Zone).DateTime;
         return (a.Date != mine.Date ? CalendarTime.Day(a) + ", " : "") + CalendarTime.Clock(a) + "–" + CalendarTime.Clock(b);
     }
-    async Task AnswerAsync(ResponseStatus r, ReplyMode mode) { if (found is { } e && await book.RespondAsync(window, e, r, mode) != null) await LoadAsync(); }
+    async Task AnswerAsync(ResponseStatus r, ReplyMode mode) { if (found is { } e && await book.RespondAsync(window, e, r, mode, SeriesScope.ThisOccurrence) != null) await LoadAsync(); }
 
     static string Past(ResponseStatus r) => r switch { ResponseStatus.Accepted => "accepted", ResponseStatus.Tentative => "tentatively accepted", ResponseStatus.Declined => "declined", _ => "answered" };
     static (string, string) Look(ResponseStatus r) => r switch { ResponseStatus.Accepted => (Icons.Tick, "ArchiveGreen"), ResponseStatus.Tentative => ("\uE897", "Warn"), ResponseStatus.Declined => (Icons.Close, "Problem"), _ => (Icons.Calendar, "Accent") };

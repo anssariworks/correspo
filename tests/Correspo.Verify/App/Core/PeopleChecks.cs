@@ -40,6 +40,11 @@ sealed class PeopleChecks : IChecks
         await core.ExecuteScriptAsync("editor.focus()"); await Write("Hello @Dana"); await Task.Delay(900); await World.SettleAsync(200); await World.ShotAsync(main, Path.Combine(s.Evidence, "mention.png")); await Write("\n"); 
         s.Check(await World.SoonAsync(() => v.To.People.Any(p => p.Same(Mail.Dana))), "somebody mentioned with @ is added to To", Who(v.To)); int count = v.To.People.Count;
         string text = System.Text.RegularExpressions.Regex.Replace(await v.Editor.HtmlAsync(), "<[^>]*>", "").Replace("&nbsp;", " ").Replace('\u00a0', ' '); s.Check(text.Contains("Hello @Dana"), "their name stands in the text", text.Trim());
+        // The list may still show the answer to the letters before, and a quick Enter must not take somebody who doesn't fit any more.
+        await Write("and @"); await Task.Delay(700); await World.SettleAsync(100);
+        async Task<string> Listed() => await core.ExecuteScriptAsync("document.getElementById('people').hidden ? '' : [...document.getElementById('people').children].map(r => r.textContent).join('|')");
+        s.Check((await Listed()).Contains('|'), "an @ alone offers several people", await Listed()); int rest = v.To.People.Count;
+        await Write("zzz\n"); await World.SettleAsync(500); s.Equal(rest, v.To.People.Count, "a name that fits nobody, and Enter at once, adds nobody"); await World.ShotAsync(main, Path.Combine(s.Evidence, "mention-nobody.png"));
         await Write("and @Dana"); await Task.Delay(900); await Write("\n"); await World.SettleAsync(500); s.Equal(count, v.To.People.Count, "mentioned twice, they are a recipient once");
         s.Equal(0, World.Unhandled.Count, "no unhandled errors with people");
     }

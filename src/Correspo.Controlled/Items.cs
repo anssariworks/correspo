@@ -65,11 +65,13 @@ static class Items
             flag.State == FlagState.Flagged && flag.Reminder > w.Now ? flag.Reminder : null, w.Stamp(key.Account), key.Id);
 
     /// <summary>A draft by its key, or by the message id it was put there with. Other programs edit it in place, and then it keeps its key.</summary>
-    public static (OnlineDraft?, bool) Draft(Work w, string mailbox, string? id, string mark)
+    public static (OnlineDraft?, DraftFate) Draft(Work w, string mailbox, string? id, string mark)
     {
         string drafts = Mailboxes.Folder(w, mailbox, FolderKind.Drafts); var found = id == null ? null : Get(w, new(mailbox, id));
         if (found == null && mark.Length > 0) found = Where(w, "mailbox=$1 AND folder=$2 AND internet_id=$3", mailbox, drafts, mark).FirstOrDefault();
-        return found == null ? default : found.FolderId == drafts ? (new(found, Convert.ToHexString(SHA256.HashData(Mime(w, found.Key.Id)), 0, 8)), false) : (null, true);
+        // Another program may send a draft as a new item. It carries its message id wherever it goes.
+        if (found == null && id != null && mark.Length > 0 && Where(w, "mailbox=$1 AND folder=$2 AND internet_id=$3", mailbox, Mailboxes.Folder(w, mailbox, FolderKind.Sent), mark).Count > 0) return (null, DraftFate.Sent);
+        return found == null ? default : found.FolderId == drafts ? (new(found, Convert.ToHexString(SHA256.HashData(Mime(w, found.Key.Id)), 0, 8)), DraftFate.Here) : (null, found.Draft ? DraftFate.Deleted : DraftFate.Sent);
     }
     public static OnlineDraft PutDraft(Work w, Submission s, string? over)
     {
@@ -119,10 +121,10 @@ static class Items
                 if (overtaken(key, Aspect.Flag)) return Overtaken();
                 SetFlag(w, key, flag);
                 return Edited(Aspect.Flag);
-            case MailChange.SetCategories { Categories: var categories }:
-                string[] wanted = [.. categories.Select(c => c.Trim()).Where(c => c.Length > 0).Distinct(StringComparer.CurrentCultureIgnoreCase)];
+            case MailChange.SetCategories categories:
+                string[] wanted = [.. categories.Onto(item.Categories).Select(c => c.Trim()).Where(c => c.Length > 0).Distinct(StringComparer.CurrentCultureIgnoreCase)];
                 if (item.Categories.SequenceEqual(wanted)) return Done();
-                if (overtaken(key, Aspect.Categories)) return Overtaken();
+                if (categories.Opened == null && overtaken(key, Aspect.Categories)) return Overtaken();
                 Set(w, key, "categories", wanted.Length == 0 ? null : Work.Pack(wanted));
                 return Edited(Aspect.Categories);
             case MailChange.AnswerReceipt { Send: var send }:

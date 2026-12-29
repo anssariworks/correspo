@@ -124,7 +124,8 @@ public sealed record MailRule(string Id, string Name, bool Enabled, int Order, R
 public interface IMailRules
 {
     Task<IReadOnlyList<MailRule>> RulesAsync(string account, CancellationToken cancel);
-    Task<MailRule> SaveRuleAsync(string account, MailRule rule, CancellationToken cancel);
+    /// <param name="opened">The rule as it was when the person began to change it. Only what differs is stored, see <see cref="FieldChanges"/>.</param>
+    Task<MailRule> SaveRuleAsync(string account, MailRule rule, CancellationToken cancel, MailRule? opened = null);
     Task DeleteRuleAsync(string account, string id, CancellationToken cancel);
     /// <summary>Whether a rule can flag a message, and whether it can ask that a message has no attachment. What a service can't do isn't offered.</summary>
     bool Flags => true;

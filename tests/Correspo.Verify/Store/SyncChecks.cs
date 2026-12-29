@@ -204,6 +204,19 @@ public sealed class StoreSyncChecks : IChecks
         w.Provider.Connect(Connection.Online);
         await suite.Until(() => w.Box.Status is { Problem: null, Busy: false, IndexComplete: true }, "recovery");
         suite.Check((await w.Ids(ListScope.Latest)) is ["second", _], "a returning connection syncs at once");
+
+        // What the service refuses today, it may allow in a minute. Only a lost sign-in waits for the user.
+        async Task<int> FailAsync(MailError error)
+        {
+            w.Provider.BeforePage = (_, _) => Task.FromException(new MailException(error, "No.")); try { await w.Box.SyncAsync(None); } catch (MailException) { }
+            await suite.Until(() => !w.Box.Status.Busy, "the failure"); return w.Provider.SyncCalls;
+        }
+        int asked = await FailAsync(MailError.AccessDenied); await suite.Until(() => w.Clock.Waiting > 0, "the retry after a refusal");
+        w.Clock.Advance(TimeSpan.FromSeconds(20)); w.Provider.Announcement("a"); await Task.Delay(100); suite.Equal(asked, w.Provider.SyncCalls, "a refusal is no reason to hurry");
+        w.Clock.Advance(TimeSpan.FromSeconds(10)); w.Provider.Announcement("a"); await suite.Until(() => w.Provider.SyncCalls > asked && !w.Box.Status.Busy, "news to get through"); suite.Check(true, "half a minute later, news from the service gets through");
+        asked = await FailAsync(MailError.AccessDenied); await suite.Until(() => w.Clock.Waiting > 0, "the retry after another refusal"); w.Provider.BeforePage = null; w.Clock.Advance(TimeSpan.FromMinutes(5)); await suite.Until(() => w.Box.Status is { Problem: null, Busy: false }, "the refusal to pass"); suite.Check(w.Provider.SyncCalls > asked, "a refusal that has passed is noticed without anybody asking");
+        asked = await FailAsync(MailError.SignInRequired); w.Clock.Advance(TimeSpan.FromMinutes(30)); w.Provider.Announcement("a"); await Task.Delay(120); suite.Equal(asked, w.Provider.SyncCalls, "a lost sign-in isn't tried again behind the user's back");
+        w.Provider.BeforePage = null; await w.Box.SyncAsync(None); suite.Equal(null, w.Box.Status.Problem, "and it works again as soon as somebody asks");
     }
 
     static async Task Accounts(Suite suite)

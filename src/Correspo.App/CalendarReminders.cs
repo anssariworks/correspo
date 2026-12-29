@@ -59,6 +59,8 @@ sealed class CalendarReminders
         var mail = !book.Work.Can(Capability.ChangeState) ? [] : flagged.Where(m => m.Header.Flag.Reminder is { } at && at <= now && Open(Key(m), at)).Select(m => new Reminder(Key(m), m.Header.Flag.Reminder!.Value, null, m));
         return events.Concat(mail).OrderBy(r => r.Start).ToList();
     }
+    /// <summary>Days. What somebody missed while Correspo was closed is waiting at the next start, after a holiday too.</summary>
+    const int Longest = 30;
     /// <summary>Whether the user is in a meeting: something in one of their own calendars that others see as busy, and that lasts less than a day.</summary>
     internal bool Meeting(DateTimeOffset now) => upcoming != null && book.Lay(upcoming).Any(i => i.Event is { Cancelled: false, AllDay: false, ShowAs: BusyStatus.Busy or BusyStatus.OutOfOffice } && i.Event.MyResponse != ResponseStatus.Declined && StartOf(i) <= now && EndOf(i) > now);
     internal async Task CheckAsync()
@@ -77,11 +79,14 @@ sealed class CalendarReminders
             {
                 // Shared calendars belong to a team, so their events don't call for the user's attention.
                 var own = book.Accounts.Where(a => !a.Shared).Select(a => a.Id).ToList(); stale = false;
-                var found = await book.FetchAsync(book.Today.AddDays(-2), book.Today.AddDays(16), own, book.Work.Life);
+                var from = book.Today.AddDays(-Math.Clamp((int)Math.Ceiling((now - book.State.Checked).TotalDays) + 1, 2, Longest));
+                var found = await book.FetchAsync(from, book.Today.AddDays(16), own, book.Work.Life);
                 upcoming = found.Or(upcoming, true); loaded = now; if (found.Problem != null) stale = true;
             }
             if (stopped) return;
             var due = Due();
+            // Everything until now has been looked at, or nobody wants to hear of it. So the next look back doesn't have to go further than this.
+            if ((!book.State.Remind || due.Count == 0 && upcoming != null && !stale) && now - book.State.Checked > TimeSpan.FromHours(12)) { book.State.Checked = now; book.Keep(); }
             if (due.Count == 0) { window?.Close(); }
             else
             {

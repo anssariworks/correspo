@@ -190,7 +190,7 @@ abstract class ToolWindow : FrameWindow
         Account = Work.Primary ?? throw new MailException(MailError.Offline, "No account is available yet.");
         ShowActivated = opener.ShowActivated;
         // At large text sizes the same window has room for the same content.
-        var area = SystemParameters.WorkArea;
+        var area = Screens.Room(opener);
         Width = Math.Min(width * TextScale, area.Width); Height = Math.Min(height * TextScale, area.Height);
         leastHeight = minHeight; MinHeight = Math.Min(minHeight * TextScale, area.Height);
         WindowStartupLocation = WindowStartupLocation.Manual;
@@ -278,7 +278,7 @@ abstract class ToolWindow : FrameWindow
     }
     protected override void Restyle()
     {
-        MinHeight = Math.Min(leastHeight * TextScale, SystemParameters.WorkArea.Height);
+        MinHeight = Math.Min(leastHeight * TextScale, Area.Height);
         Tools.Accent(this);
         // Read here so that Compact shows at once in a window that is already open.
         head.Height = Metric.CommandBar; head.Margin = new(Space.X2, 0, Space.X3, 0);
@@ -325,11 +325,11 @@ abstract class ToolDialog : Dialog
     /// <summary>What a dialog needs around its content: the title band, the margins of the content, the buttons and their margins, and a little air.</summary>
     static double Chrome => Metric.TitleBar + Space.X4 + Space.X2 + Space.X4 + Metric.Command + Space.X6 + Space.X4;
     /// <summary>Room for the title and the buttons, which never scroll away.</summary>
-    double Room => Math.Max(120, SystemParameters.WorkArea.Height / TextScale - Chrome);
+    double Room => Math.Max(120, Area.Height / TextScale - Chrome);
     protected ToolDialog(FrameWindow owner, string title, double width, double height = double.NaN) : base(owner, title, width, height)
     {
         ShowActivated = owner.ShowActivated;
-        var area = SystemParameters.WorkArea;
+        var area = Area;
         // Every dialog grows with the text size by itself. This one may also be made narrower again, down to what its form needs.
         least = Math.Min(width, 440); MinWidth = Math.Min(least * TextScale, area.Width);
         if (!double.IsNaN(height)) { page = Body; return; }
@@ -337,7 +337,7 @@ abstract class ToolDialog : Dialog
         base.Put(scroll = new ScrollViewer { Content = page, MaxHeight = Room, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Margin = new(-Space.X2, 0, -Space.X2, 0) });
     }
     // The text size and the density can change while the dialog is open, and both change the room its content has.
-    protected override void Restyle() { base.Restyle(); MinWidth = Math.Min(least * TextScale, SystemParameters.WorkArea.Width); if (scroll != null) scroll.MaxHeight = Room; Tools.Accent(this); }
+    protected override void Restyle() { base.Restyle(); MinWidth = Math.Min(least * TextScale, Area.Width); if (scroll != null) scroll.MaxHeight = Room; Tools.Accent(this); }
     public new T Put<T>(T element, double top = 0) where T : FrameworkElement
     {
         if (top > 0) element.Margin = new(element.Margin.Left, top, element.Margin.Right, element.Margin.Bottom);

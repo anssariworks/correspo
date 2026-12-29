@@ -57,13 +57,6 @@ static class Notices
     }
     [DllImport("winmm.dll", CharSet = CharSet.Unicode)] static extern bool PlaySoundW(string sound, nint module, uint flags);
 
-    /// <summary>The number of unread emails on the taskbar button.</summary>
-    internal static ImageSource Count(int n)
-    {
-        string text = n > 99 ? "99" : n.ToString(CultureInfo.InvariantCulture); var white = Brushes.White; var red = ColorOf("#D13438"); var picture = new DrawingGroup();
-        picture.Children.Add(new GeometryDrawing(red, null, new RectangleGeometry(new(0, 0, 16, 16), 8, 8)));
-        var letters = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(new("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), text.Length > 1 ? 10 : 12, white, 1).BuildGeometry(new()); var box = letters.Bounds;
-        letters = letters.Clone(); letters.Transform = new TranslateTransform(8 - box.X - box.Width / 2, 8 - box.Y - box.Height / 2); picture.Children.Add(new GeometryDrawing(white, null, letters)); var image = new DrawingImage(picture); image.Freeze(); return image;
-    }
-    internal static ImageSource Dot() { var dot = new DrawingImage(new GeometryDrawing(ColorOf("#E8872D"), null, new EllipseGeometry(new Point(8, 8), 7, 7))); dot.Freeze(); return dot; }
+    /// <summary>The circle on the taskbar button: red while there is unread mail, and in the colour of the mark for mail that came since Correspo was last in front.</summary>
+    internal static ImageSource Dot(bool unread) { var dot = new DrawingImage(new GeometryDrawing(ColorOf(unread ? "#D13438" : "#E8872D"), null, new EllipseGeometry(new Point(8, 8), 7, 7))); dot.Freeze(); return dot; }
 }

@@ -11,7 +11,7 @@ Done on 23 and 24 December 2026, before version 0.5.0. A reviewer who had not wr
 | An invitation whose answer got lost could go out a second time | It keeps one identity. Repeating it invites nobody twice, and the window says so |
 | A reply could go to another organisation than the sender's, because the email asked for it | A line in the draft shows both addresses |
 | A sender could use somebody else's address as a display name | The real address is shown in place of that name |
-| Bcc recipients inside a saved email that is attached were passed on | They are removed from the attached copy |
+| Bcc recipients inside a saved email that is attached were passed on | They are removed from the attached copy, however deeply one email lies in another. Correspo does not look inside `.msg` and zip files |
 | A cloud file with an unusable link left the message without a word | Send refuses and names the file |
 | A note such as "Add at least one recipient" could vanish at once if Send was pressed right after typing | It stays until something changes |
 | A draft with a save conflict was sent in one of its two versions | Send stops and says where the other version is |

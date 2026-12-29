@@ -60,11 +60,12 @@ sealed partial class PreferencesWindow
             FilePick.Open(this, "Bring back from a file", "Settings of Correspo (*.json)|*.json", start: Path.GetDirectoryName(Desk.Kept.Place)); if (files.Length == 0) return;
         KeptSettings.Kept kept; try { kept = await KeptSettings.ReadAsync(files[0]); } catch (Exception ex) when (ex is MailException or IOException or UnauthorizedAccessException) { Say(ex.Message, true); return; }
         if (Dialog.Ask(this, "Bring these settings back?", "This file has " + KeptSettings.Describe(kept) + " What you have chosen here until now is replaced. Your accounts and signatures here stay.", "Bring back", "Cancel") != 0) return;
-        string? kind = null; if (!await Desk.Guard(async () => kind = await Desk.Kept.BringAsync(kept), "The settings could not be brought back.")) return;
+        string? kind = null, left = null; if (!await Desk.Guard(async () => kind = await Desk.Kept.BringAsync(kept), "The settings could not be brought back.")) return;
         var home = main; saved = true; Close(); if (IsVisible) return;
         // Signatures go into the mailbox that is open, and new accounts open it anew.
-        if (kind != null && Desk.Holds(kind)) await Desk.Guard(() => Desk.Kept.TakeInAsync(Desk.Work), "The signatures could not be brought back."); else if (kind != null && home != null) await home.SwitchAsync(kind);
-        Desk.Say("Your settings are back.");
+        if (kind != null && Desk.Holds(kind)) { if (!await Desk.Guard(async () => left = await Desk.Kept.TakeInAsync(Desk.Work), "Your settings are back, but the signatures could not be brought back.")) return; }
+        else if (kind != null && home != null) { await home.SwitchAsync(kind); left = Desk.NotTaken; if (!Desk.Holds(kind)) return; }
+        Desk.Say("Your settings are back." + (left == null ? "" : " " + left), problem: left != null);
     }
 #if CHECKS
     internal static string? Brought;
@@ -89,7 +90,7 @@ sealed partial class PreferencesWindow
     {
         accounts.Children.Clear();
         var own = Desk.Accounts.All; menus = own.Count > 0;
-        if (Desk.Accounts.Damaged) accounts.Children.Add(Wrapped("Correspo can't read its list of accounts. The file is still there, and nothing was written over it: accounts.json in the folder accounts of your data folder.", "Problem", Type.Body));
+        if (Desk.Accounts.Damaged) accounts.Children.Add(Wrapped("Correspo can't read its list of accounts. Bring your settings back from a file, or add your account again. Your mail is safe with your mail service, and the unreadable list is kept in your data folder.", "Problem", Type.Body));
         foreach (var a in own)
         {
             string kind = Workspace.KindOf(a.Id); bool here = Desk.Work?.OwnerOf(a.Id) != null;
@@ -163,7 +164,7 @@ sealed partial class PreferencesWindow
     void ShowSenders(MailAccount account, Action<FrameworkElement, double> put)
     {
         put(LabelText("Also send from", "Ink", Type.Body), Space.X5);
-        put(Wrapped("For a shared address, such as an office mailbox. Your mail administrator has to allow it first."), 2);
+        put(Wrapped(account.Service == MailService.Google ? "For a second address of yours. Add it in Gmail's own settings first, under Accounts, and confirm it there. Gmail sends from your main address in place of one it doesn't know, and says nothing." : "For a shared address, such as an office mailbox. Your mail administrator has to allow it first."), 2);
         foreach (var a in account.Also)
         {
             var away = IconButton("Remove " + a.Address, Icons.Close, () => Keep(account with { Also = [.. account.Also.Where(o => o != a)] })).Id("Accounts.Unsend." + a.Address);
@@ -201,7 +202,7 @@ sealed partial class PreferencesWindow
     internal async Task RemoveAsync(MailAccount a)
     {
         if (switchingHere || Main is not { } window) return;
-        if (Dialog.Warn(this, $"Remove {a.Address} from this PC?", "The copy of its mail on this PC is deleted, and so are the drafts written here. A draft that isn't in the mailbox yet is lost. The mailbox itself stays as it is, and you can add the account again.", "Remove", "Cancel") != 0) return;
+        if (Dialog.Warn(this, $"Remove {a.Address} from this PC?", "The copy of its mail on this PC is deleted, and so are the drafts written here. A draft that isn't in the mailbox yet is lost. The mailbox itself stays as it is, and you can add the account again." + (Desk.Accounts.All.Count == 1 && Desk.Kept.Place is { } file && File.Exists(file) ? " The file with your settings in your documents keeps the address and your signatures, so that you can bring them back. Delete that file if you don't want this." : ""), "Remove", "Cancel") != 0) return;
         switchingHere = true;
         try
         {
@@ -210,7 +211,7 @@ sealed partial class PreferencesWindow
             if (Desk.Work?.OwnerOf(a.Id) == null) await Task.Run(Go);
             else if (!window.Reconsider()) await Desk.SwitchAsync(Desk.Accounts.All.Count > 1 ? Workspace.Together : Workspace.Practice, Go);
             if (Desk.Accounts.Find(a.Id) != null) { Say($"{a.Address} is still open, so it wasn't removed.", true); return; }
-            foreach (var s in new[] { Desk.Pref, start, draft }) s.ForgetAccount(a.Id); Desk.SavePreferences(); Desk.Saved.Forget(a.Id); Say($"{a.Address} was removed from this PC.");
+            foreach (var s in new[] { Desk.Pref, start, draft }) s.ForgetAccount(a.Id); Desk.SavePreferences(); Desk.Saved.Forget(a.Id); _ = Desk.Places.ForgetAsync(a.Id); Say($"{a.Address} was removed from this PC.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Desk.Record(ex); Say("The account is signed out, but some of its files are in use and stay in your data folder. Remove them after you restart Correspo.", true); }
         catch (MailException ex) { Say(ex.Message, true); }

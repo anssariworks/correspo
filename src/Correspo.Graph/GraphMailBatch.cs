@@ -65,15 +65,16 @@ internal static class GraphMailBatch
                     }
                     var body = Part(answer, "body") ?? default;
                     if (status < 300) { replies[i] = new(status, body, null, doubt[i]); continue; }
-                    doubt[i] |= status >= 500 && !asking;
+                    // 501 is a plain no: the service doesn't know how to do this, and never will.
+                    bool failed = status >= 500 && status != 501; doubt[i] |= failed && !asking;
                     if (status == 401 && round == 1) { again.Add(i); continue; } // The sign-in ran out on the way. The batch itself renews it.
-                    if (status == 429 && round < Rounds || status >= 500 && calls[i].Again && round < 3)
+                    if (status == 429 && round < Rounds || failed && calls[i].Again && round < 3)
                     {
                         client.Hold(Wait(answer) ?? TimeSpan.FromSeconds(Math.Pow(2, round)));
                         again.Add(i);
                     }
                     // The batch was accepted, so the sign-in is good and the service is there. Whatever still goes wrong inside concerns this one request.
-                    else Settle(i, GraphClient.Refusal(status == 401 ? 403 : Math.Min(status, 500), Part(body, "error") is { } e ? Text(e, "code") : "", Part(body, "error") is { } w ? Text(w, "message") : "", calls[i].Method));
+                    else Settle(i, GraphClient.Refusal(status == 401 ? 403 : failed ? 500 : status, Part(body, "error") is { } e ? Text(e, "code") : "", Part(body, "error") is { } w ? Text(w, "message") : "", calls[i].Method));
                 }
             }
             open = [.. again];

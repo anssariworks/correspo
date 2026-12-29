@@ -68,6 +68,13 @@ sealed class ImapOutboxChecks : IChecks
                 post.Close(); await w.RestartAsync(); await post.OpenAsync();
                 await post.PassAsync(TimeSpan.FromMinutes(2), () => post.Settled(id));
                 s.Check(post.Last.GetValueOrDefault(id)?.State == DraftState.Checking && Delivered(w, "Tide") == (fault == Fault.CutAfter ? 1 : 0), $"{name}, {command.Trim()} {fault}: the outbox says that it can't know, and sends nothing twice", $"{post.Last.GetValueOrDefault(id)} {Delivered(w, "Tide")}");
+                // After ten minutes nothing more comes from asking. Then the writer decides, and either answer ends it.
+                await post.PassAsync(TimeSpan.FromMinutes(20), () => post.Last.GetValueOrDefault(id)?.Open == true); var open = post.Last.GetValueOrDefault(id); int there = Delivered(w, "Tide");
+                s.Check(open is { State: DraftState.Checking, Open: true, CanCancel: false } && open.Message.Contains("Nobody can tell", StringComparison.Ordinal), $"{name}, {command.Trim()} {fault}: after a while it says so openly", $"{open}");
+                bool went = fault == Fault.CutAfter; s.Check(await post.Outbox.DecideAsync(id, went, default), $"{name}, {command.Trim()} {fault}: the writer can decide");
+                await post.PassAsync(TimeSpan.FromMinutes(2), () => post.Last.GetValueOrDefault(id)?.Open != true && (went ? post.Settled(id) : true)); var state = (await post.Drafts.GetAsync(id, default))?.State;
+                s.Check(went ? post.Last.GetValueOrDefault(id)?.State == DraftState.Sent && Delivered(w, "Tide") == there : state is DraftState.Editing or DraftState.Failed && Delivered(w, "Tide") == there, $"{name}, {command.Trim()} {fault}: {(went ? "it arrived, so it counts as sent" : "it is a draft again")}, and nothing goes out by that", $"{post.Last.GetValueOrDefault(id)} {state} {Delivered(w, "Tide")}");
+                post.Close(); await w.RestartAsync(); await post.OpenAsync(); await post.PassAsync(TimeSpan.FromMinutes(1), () => false); s.Equal(there, Delivered(w, "Tide"), $"{name}, {command.Trim()} {fault}: and that stays so after a restart");
             }
             else s.Check(last?.State == DraftState.Sent && count == 1 && w.Server.Deliveries[^1].To.Count == 2 && !w.Server.Deliveries[^1].Text.Contains("quiet", StringComparison.Ordinal), $"{name}, {command.Trim()} {fault}: sent once", $"{last} {count}");
         }

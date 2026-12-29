@@ -13,7 +13,7 @@ namespace Correspo.Verify;
 public sealed partial class SurfaceEditorChecks : IChecks
 {
     public string Area => "Editor surface";
-    public int Minimum => 229 - skipped; // 218, the 8 of the BreakWriting review and 3 for the fix of its colour finding
+    public int Minimum => 231 - skipped; // 218, the 8 of the BreakWriting review and 3 for the fix of its colour finding
     int skipped; // checks this run reported as untested instead
     public TimeSpan Limit => TimeSpan.FromMinutes(5);
     public int Order => 101;
@@ -61,6 +61,7 @@ public sealed partial class SurfaceEditorChecks : IChecks
             await Isolation(host);
             await Speed();
             await Evidence();
+            await Hang();
             await Crash();
             reading = Record(() => view.HtmlAsync());
         }
@@ -1279,7 +1280,8 @@ public sealed partial class SurfaceEditorChecks : IChecks
         stage.Chord(Key.M, Key.LeftCtrl, Key.LeftShift);
         bool swallowed = stage.Chord(Key.S, Key.LeftAlt) && stage.Chord(Key.Left, Key.LeftAlt);
         bool typed = !stage.Chord(Key.E, Key.LeftCtrl, Key.LeftAlt) && !stage.Chord(Key.NumPad1, Key.LeftAlt); // AltGr+E types a character on some layouts, Alt with the number pad a character code
-        suite.Equal("Control+Return Control+S Control+K Control+N Control-Shift+M swallowed typed", string.Join(' ', keys).Replace("Shift-Control", "Control-Shift") + (swallowed ? " swallowed" : " ALT REACHED THE PAGE") + (typed ? " typed" : " ALTGR LOST"), "Send, save, link and new mail are offered, formatting and typing are not, and Alt with a key reaches neither the page nor the application");
+        // Ctrl+Z is offered once the text has nothing left to take back, so that it can bring back a draft that was thrown away.
+        suite.Equal("Control+Return Control+S Control+K Control+N Control+Z Control-Shift+M swallowed typed", string.Join(' ', keys).Replace("Shift-Control", "Control-Shift") + (swallowed ? " swallowed" : " ALT REACHED THE PAGE") + (typed ? " typed" : " ALTGR LOST"), "Send, save, link and new mail are offered, formatting and typing are not, and Alt with a key reaches neither the page nor the application");
         suite.Equal(0, stage.Escaped.Count, "No key typed in the editor is replayed to the window behind it");
         await stage.PressAsync("Ctrl+Enter");
         await stage.PressAsync("Ctrl+S");
@@ -1421,6 +1423,14 @@ public sealed partial class SurfaceEditorChecks : IChecks
         var path = Path.Combine(suite.Evidence, "editor.png");
         using (var png = File.Create(path)) await view.CaptureAsync(png);
         suite.Check(new FileInfo(path).Length > 10_000, "The editor can be captured for evidence");
+    }
+
+    /// <summary>Whoever closes a window asks the page first whether it has anything new. A page that hangs may not hold them up.</summary>
+    async Task Hang()
+    {
+        await Load(P("Draft")); var hung = stage.Core.ExecuteScriptAsync("for(const from=Date.now();Date.now()-from<4000;);"); await Task.Delay(100);
+        var clock = Stopwatch.StartNew(); await view.CatchUpAsync(); long took = clock.ElapsedMilliseconds; bool still = !hung.IsCompleted; await hung;
+        suite.Check(still && took is > 1500 and < 3000, "A page that hangs holds nobody up for longer than two seconds", $"{took} ms, still hung {still}"); suite.Check((await Html()).Contains("Draft", StringComparison.Ordinal), "and it goes on afterwards");
     }
 
     async Task Crash()

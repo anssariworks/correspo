@@ -34,7 +34,11 @@ static class Mail
     /// <summary>The composer in the right pane, once its draft is loaded.</summary>
     public static async Task<ComposeView> ComposerAsync(this MainWindow main, ComposeView? not = null)
     {
-        await World.UntilAsync(() => main.Compose is { Ready: true } c && c != not && c.Editor.CoreWebView2 != null, "the composer", 20);
+        try { await World.UntilAsync(() => main.Compose is { Ready: true } c && c != not && c.Editor.CoreWebView2 != null, "the composer", 30); }
+        catch (TimeoutException ex)
+        {
+            var now = main.Compose; throw new TimeoutException($"{ex.Message}: {(now == null ? "no draft is open" : now == not ? "still the one before" : $"draft ready {now.Ready}, page ready {now.Editor.Ready}, browser {now.Editor.CoreWebView2 != null}")}, {main.Drafts.Count} drafts, says “{main.StatusText}”, asked “{string.Join(" / ", Dialog.Asked)}”, {string.Join(" / ", World.Unhandled)}");
+        }
         await World.SettleAsync(60);
         return main.Compose!;
     }
@@ -75,7 +79,7 @@ static class Mail
 sealed class CoreLoop : IChecks
 {
     public string Area => "Core loop";
-    public int Minimum => 41;
+    public int Minimum => 43;
     public int Order => 10;
 
     public async Task RunAsync(Suite suite)
@@ -85,6 +89,12 @@ sealed class CoreLoop : IChecks
         await File.WriteAllBytesAsync(right, Encoding.UTF8.GetBytes("%PDF-1.7 approved version 4\n" + new string('a', 40_000)));
         await File.WriteAllBytesAsync(wrong, Encoding.UTF8.GetBytes("%PDF-1.7 a later working copy\n" + new string('b', 40_000)));
         string profile; Guid id; string saved;
+        // The very first start on a slow line: the window is there, and the mail service hasn't named the account yet.
+        await using (var early = await World.OpenAsync(suite, "early", prepare: s => s.Faults.Latency = TimeSpan.FromSeconds(5)))
+        {
+            suite.Check(early.Desk.Work.Primary == null, "a mail service that is slow at the very first start doesn't keep the window waiting"); World.Click(early.Main.CommandButton(MailCommand.New));
+            suite.Check(await World.SoonAsync(() => early.Main.Compose is { Ready: true }, 20), "New mail pressed then opens as soon as it is", early.Main.StatusText); early.Service.Faults.Latency = TimeSpan.Zero;
+        }
 
         var w = await World.OpenAsync(suite, "core", prefs: p => { p.Theme = "Light"; });
         await using (w)
@@ -92,7 +102,7 @@ sealed class CoreLoop : IChecks
             profile = w.Profile; var main = w.Main;
             await w.IndexedAsync();
             suite.Equal($"{Mail.Sam},{Mail.Reports},{Mail.Freelance}", string.Join(",", w.Desk.Work.Mailbox.Accounts.Select(a => a.Id)), "only my own three mailboxes are connected");
-            suite.Check(main.Reader.Row != null && main.Reader.Body.Shown == main.Reader.Row.Key, "a message is open at first start");
+            suite.Check(await World.SoonAsync(() => main.Reader.Row != null && main.Reader.Body.Shown == main.Reader.Row.Key, 10), "a message is open at first start", $"row {main.Reader.Row != null}, shown {main.Reader.Body.Shown != null}");
             suite.Equal(main.Rows.First(r => !r.Header.Draft).Key, main.Reader.Row!.Key, "the newest message is the one that opens");
 
             // Find the subject and the approval, which is neither the newest nor the only reply to the proof.

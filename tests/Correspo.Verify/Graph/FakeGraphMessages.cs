@@ -22,6 +22,9 @@ sealed class Item
     public bool Late;
     /// <summary>When a message that was sent for later goes out.</summary>
     public DateTimeOffset? Due;
+    /// <summary>When the service touches it again by itself, and how often it has.</summary>
+    public readonly List<DateTimeOffset> Stirs = [];
+    public int Turn;
     public bool Draft => (bool)Fields["isDraft"]!;
     public bool Read => (bool)Fields["isRead"]!;
     public string Subject => (string)Fields["subject"]!;
@@ -61,6 +64,48 @@ sealed partial class FakeGraph
             Deliver(i, due);
         }
     }
+    /// <summary>
+    /// How long after a draft was made, changed or given a file the service touches it again by itself: a new change key, the same words in other HTML, other sizes for its files, and it is reported as changed.
+    /// People, subject, words and file names stay. Nothing by default, which is calmer than any real service.
+    /// </summary>
+    public TimeSpan[] Restless = [];
+    /// <summary>That a draft has files is known at once in the list of its files, and in the draft itself only when the service has touched it again. Not proven of the real one.</summary>
+    public bool LateFiles;
+    /// <summary>How often the service touched a draft by itself.</summary>
+    public int Stirred;
+    /// <summary>The time of the last change, whoever made it. The service has only this one, so a draft it touched by itself looks newer.</summary>
+    void Edited(Item i) => i.Fields["lastModifiedDateTime"] = Stamp(clock.GetUtcNow());
+    void Unsettle(Item i) { if (i.Draft) foreach (var after in Restless) i.Stirs.Add(clock.GetUtcNow() + after); }
+    void Stir()
+    {
+        foreach (var i in Items.Where(i => i.Stirs.Count > 0).ToArray())
+        {
+            if (i.Stirs.RemoveAll(at => at <= clock.GetUtcNow()) == 0 || !i.Draft || i.Folder != "drafts") continue;
+            i.Turn++; Stirred++; if (MimeMessage.Load(new MemoryStream(i.Mime)).HtmlBody is { } html) Reword(i, null, Restyled(html, i.Turn), true);
+            foreach (var f in i.Files) f["size"] = Convert.FromBase64String((string)f["contentBytes"]!).Length + 90 + i.Turn % 5 * 7;
+            i.Fields["hasAttachments"] = i.Files.Any(f => !(bool)f["isInline"]!); i.Fields["changeKey"] = NewId("K"); Edited(i); Note(i, i.Folder);
+        }
+    }
+    /// <summary>The same words as another program writes them: a note of its own in the head, a frame around the text, other quotes, letters as numbers, line breaks between the paragraphs.</summary>
+    static string Restyled(string html, int turn)
+    {
+        html = Regex.Replace(html, "<meta name=\"?'?servicepass[^>]*>", ""); if (!html.Contains("<html", StringComparison.OrdinalIgnoreCase)) html = $"<html><head></head><body>{html}</body></html>";
+        if (!html.Contains("<head", StringComparison.OrdinalIgnoreCase)) html = Regex.Replace(html, "<html[^>]*>", m => m.Value + "<head></head>", RegexOptions.IgnoreCase);
+        html = Regex.Replace(html, "</head>", $"<meta name=\"servicepass\" content=\"{turn}\"></head>", RegexOptions.IgnoreCase);
+        int at = html.IndexOf("<body", StringComparison.OrdinalIgnoreCase); at = at < 0 ? 0 : html.IndexOf('>', at) + 1; string head = html[..at], body = html[at..];
+        if (!body.Contains("service-frame")) { int end = body.LastIndexOf("</body", StringComparison.OrdinalIgnoreCase); if (end < 0) end = body.Length; body = "<div class=\"service-frame\">" + body[..end] + "</div>" + body[end..]; }
+        if (turn % 2 == 1)
+        {
+            body = Regex.Replace(body, "<[a-zA-Z][^>]*>", m => Regex.Replace(m.Value, "=\"([^\"']*)\"", "='$1'"));
+            body = string.Concat(body.Select(c => c > 127 && !char.IsSurrogate(c) ? $"&#{(int)c};" : c.ToString())); body = Regex.Replace(body, "</(p|div|li|tr|table|ul|ol|blockquote)>(?!\r)", "$0\r\n", RegexOptions.IgnoreCase);
+        }
+        else
+        {
+            body = Regex.Replace(body, "<[a-zA-Z][^>]*>", m => Regex.Replace(m.Value, "='([^\"']*)'", "=\"$1\""));
+            body = Regex.Replace(body, "&#(\\d+);", m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) is > 127 and < 0xD800 and var c ? ((char)c).ToString() : m.Value); body = Regex.Replace(body, ">\\r\\n", ">");
+        }
+        return head + body;
+    }
     /// <summary>Recipients the service leaves out without a word.</summary>
     public Func<string, bool> Omits = _ => false;
     readonly Dictionary<string, (Item Item, JsonObject File, List<byte> Bytes)> uploads = [];
@@ -69,7 +114,7 @@ sealed partial class FakeGraph
     bool Visible(Item i) => i.From <= clock.GetUtcNow();
     void Delay(Item i, TimeSpan by) => (i.From, i.Late) = (clock.GetUtcNow() + by, by > TimeSpan.Zero);
     bool Hidden(Item i) => i.Folder == Recoverable;
-    public Item[] In(string folder) { lock (gate) { Leave(); return [.. Items.Where(i => i.Folder == folder && Visible(i))]; } }
+    public Item[] In(string folder) { lock (gate) { Leave(); Stir(); return [.. Items.Where(i => i.Folder == folder && Visible(i))]; } }
     static string Stamp(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
     static JsonObject Person(MailboxAddress p) => new() { ["emailAddress"] = new JsonObject { ["name"] = p.Name ?? "", ["address"] = p.Address } };
@@ -114,7 +159,7 @@ sealed partial class FakeGraph
             var item = Make(mime, folder, draft, received ?? clock.GetUtcNow());
             with?.Invoke(item);
             Items.Add(item);
-            Note(item, folder);
+            Note(item, folder); Unsettle(item);
             return item;
         }
     }
@@ -133,6 +178,22 @@ sealed partial class FakeGraph
         }
     }
     public void Destroy(Item item) { lock (gate) { Items.Remove(item); Note(item, item.Folder); } }
+    /// <summary>Another device sends a draft. It is the same item from then on, in Sent Items and no draft any more, and keeps its lasting id. That is documented for a draft sent through Graph, and not proven of a phone.</summary>
+    /// <param name="anew">The harder case: the draft goes for good, and what lies in Sent Items is another item with the same message id.</param>
+    public Item Dispatch(Item item, bool anew = false)
+    {
+        lock (gate)
+        {
+            if (!item.Draft || item.Due != null) throw new InvalidOperationException("Only a draft can be sent from another device.");
+            var going = item;
+            if (anew)
+            {
+                going = Make(item.Mime, "drafts", true, clock.GetUtcNow()); going.Fields = (JsonObject)item.Fields.DeepClone(); going.Files.Clear(); going.Files.AddRange(item.Files); going.Added.AddRange(item.Added); foreach (var (name, value) in item.Extra) going.Extra[name] = value;
+                Items.Remove(item); Note(item, item.Folder); Items.Add(going);
+            }
+            Deliver(going, clock.GetUtcNow()); going.Fields["changeKey"] = NewId("K"); return going;
+        }
+    }
 
     /// <summary>Messages whose recall was requested. How it goes is told only in a mail, long afterwards.</summary>
     public readonly List<string> Recalled = [];
@@ -243,7 +304,7 @@ sealed partial class FakeGraph
         foreach (var name in (string[])["from", "sender"]) item.Fields[name] = Person(new MailboxAddress(World.Mira.Name, World.Mira.Address));
         Delay(item, DraftDelay);
         Items.Add(item);
-        Note(item, "drafts");
+        Note(item, "drafts"); Unsettle(item);
         return Ok(Show(item, [], lasting), 201);
     }
 
@@ -266,7 +327,7 @@ sealed partial class FakeGraph
             else item.Fields[name] = name.EndsWith("Recipients") ? new JsonArray([.. value!.AsArray().Where(p => !Omits((string)p!["emailAddress"]!["address"]!)).Select(p => p!.DeepClone())]) : value?.DeepClone();
         if (!before && item.Read && !item.Draft && (bool)item.Fields["isReadReceiptRequested"]!) OwnReceipts++;
         if (set.ContainsKey("subject")) Reword(item, item.Subject, null, false);
-        item.Fields["changeKey"] = NewId("K");
+        item.Fields["changeKey"] = NewId("K"); if (!onlyRead) { Edited(item); Unsettle(item); }
         Note(item, item.Folder, onlyRead);
         return null;
     }
@@ -290,7 +351,21 @@ sealed partial class FakeGraph
         item.Mime = World.Bytes(message); if (subject != null) item.Fields["subject"] = subject;
     }
     /// <summary>Another device writes something else into a draft.</summary>
-    public void Rewrite(Item item, string subject, string html) { lock (gate) { Reword(item, subject, html, true); item.Fields["changeKey"] = NewId("K"); Note(item, item.Folder); } }
+    public void Rewrite(Item item, string subject, string html) { lock (gate) { Reword(item, subject, html, true); item.Fields["changeKey"] = NewId("K"); Edited(item); Unsettle(item); Note(item, item.Folder); } }
+
+    /// <summary>Another device puts another file in the place of one, under the same name. It is a new file with an id of its own.</summary>
+    public void Swap(Item item, string name, byte[] bytes)
+    {
+        lock (gate)
+        {
+            var old = item.Files.Single(f => (string)f["name"]! == name); var next = (JsonObject)old.DeepClone(); next["id"] = NewId("F"); next["size"] = bytes.Length; next["contentBytes"] = Convert.ToBase64String(bytes);
+            item.Files[item.Files.IndexOf(old)] = next; if (item.Added.IndexOf(old) is >= 0 and var at) item.Added[at] = next;
+            else { var message = MimeMessage.Load(new MemoryStream(item.Mime)); message.Attachments.OfType<MimePart>().Single(p => p.FileName == name).Content = new MimeContent(new MemoryStream(bytes)); item.Mime = World.Bytes(message); }
+            item.Fields["changeKey"] = NewId("K"); Edited(item); Unsettle(item); Note(item, item.Folder);
+        }
+    }
+    /// <summary>The bytes of a file as they lie in the mailbox.</summary>
+    public byte[] Bytes(Item item, string name) { lock (gate) return Convert.FromBase64String((string)item.Files.Single(f => (string)f["name"]! == name)["contentBytes"]!); }
 
     Answer Delete(Item item)
     {
@@ -311,8 +386,8 @@ sealed partial class FakeGraph
         var file = new JsonObject { ["@odata.type"] = "#microsoft.graph.fileAttachment", ["id"] = NewId("F"), ["name"] = (string?)given["name"], ["contentType"] = (string?)given["contentType"], ["size"] = bytes.Length, ["isInline"] = (bool?)given["isInline"] ?? false, ["contentId"] = (string?)given["contentId"], ["contentBytes"] = Convert.ToBase64String(bytes) };
         item.Files.Add(file);
         item.Added.Add(file);
-        item.Fields["hasAttachments"] = item.Files.Any(f => !(bool)f["isInline"]!);
-        Note(item, item.Folder);
+        if (!LateFiles) item.Fields["hasAttachments"] = item.Files.Any(f => !(bool)f["isInline"]!);
+        Edited(item); Unsettle(item); Note(item, item.Folder);
         return Ok(new JsonObject { ["id"] = (string)file["id"]!, ["name"] = (string)file["name"]! }, 201);
     }
 

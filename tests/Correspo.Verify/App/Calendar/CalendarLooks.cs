@@ -51,6 +51,12 @@ sealed class CalendarLooks : IChecks
         await CalendarKit.WithAsync<Dialog>(() => ZoneDialog.Ask(w.Main, book.Work.Clock.GetUtcNow()), async d => { await ToolBench.ShotsAsync(w, suite, d, "dialog-zone"); CalendarKit.Press(d, "Cancel"); });
         await CalendarKit.WithAsync<ProposeDialog>(() => ProposeDialog.Ask(w.Main, book, sign.Event, planned.AddHours(2), planned.AddHours(3)), async d => { await World.SettleAsync(600); await ToolBench.ShotsAsync(w, suite, d, "dialog-propose"); CalendarKit.Press(d, "Cancel"); });
         await CalendarKit.WithAsync<CommentDialog>(() => CommentDialog.Ask(w.Main, "Cancel this meeting?", $"A cancellation of “{call.Event.Title}” goes to 3 people.", "Comment (optional)", "Send cancellation", "Keep the meeting"), async d => { d.Comment.Text = "The proofs are late."; await ToolBench.ShotsAsync(w, suite, d, "dialog-comment"); CalendarKit.Press(d, "Keep the meeting"); });
+        var answer = Dialog.Answer; Dialog.Answer = null; CalendarEvent Later(int minutes, string place) => call.Event with { Start = call.Event.Start.AddMinutes(minutes), End = call.Event.End.AddMinutes(minutes), Location = place };
+        await CalendarKit.WithAsync<Dialog>(() => ClashDialog.Ask(w.Main, book, new EventClash(EventPart.Time | EventPart.Location | EventPart.Description, call.Event, Later(90, "Studio 1"), Later(60, "Room 9")), "Keep editing"), async d =>
+        {
+            await ToolBench.ShotsAsync(w, suite, d, "dialog-clash"); string said = CalendarInvites.Texts(d); suite.Check(said.Contains("now “Room 9”. Yours: “Studio 1”.") && said.Contains("Time: now ") && said.Contains("Description: different there too."), "the question about the same thing changed twice names both", said); CalendarKit.Press(d, "Keep editing");
+        });
+        Dialog.Answer = answer;
         var stage = new ReadingStage(w.Desk); await stage.ShowAsync(await CalendarKit.RowAsync(w.Desk, CalendarKit.Sam, "the sign-off invitation", h => h.Subject.Contains("Sign-off meeting"))); await World.ShotAsync(stage, Shot("bar-invitation-dark")); stage.Close();
         suite.Check(World.Unhandled.Count == 0, "no unhandled errors", string.Join("\n", World.Unhandled.Take(3)));
         Dialog.Answer = null;

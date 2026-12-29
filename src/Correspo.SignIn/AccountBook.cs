@@ -55,7 +55,7 @@ public sealed partial class AccountBook
     {
         folder = Path.Combine(profile, "accounts"); file = Path.Combine(folder, "accounts.json"); Vault = new(folder);
     }
-    /// <summary>True when the list on disk can't be read. Nothing is written over it then.</summary>
+    /// <summary>True when the list on disk can't be read. It is put aside, not written over, when somebody adds an account again.</summary>
     public bool Damaged { get; private set; }
     public IReadOnlyList<MailAccount> All { get { lock (gate) return Load(); } }
     public MailAccount? Find(string id) => All.FirstOrDefault(a => a.Id == id);
@@ -91,14 +91,15 @@ public sealed partial class AccountBook
     {
         Damaged = false;
         if (!File.Exists(file)) return [];
-        try { return JsonSerializer.Deserialize<List<MailAccount>>(File.ReadAllText(file), json) is { } all ? [.. all.Where(a => a.Id != null && IdForm().IsMatch(a.Id))] : []; }
+        try { return JsonSerializer.Deserialize<List<MailAccount>>(SafeFile.Text(file), json) is { } all ? [.. all.Where(a => a.Id != null && IdForm().IsMatch(a.Id))] : []; }
         catch (JsonException) { Damaged = true; return []; }
     }
     void Write(List<MailAccount> all)
     {
-        if (Damaged) throw new MailException(MailError.Invalid, "The list of accounts on this PC is damaged, so Correspo leaves it alone. It is in the folder accounts of your Correspo data.");
         Directory.CreateDirectory(folder); string part = file + ".new";
-        File.WriteAllText(part, JsonSerializer.Serialize(all, json)); File.Move(part, file, true);
+        using (var f = new FileStream(part, FileMode.Create, FileAccess.Write)) { f.Write(JsonSerializer.SerializeToUtf8Bytes(all, json)); f.Flush(true); }
+        if (Damaged) File.Move(file, $"{file}.unreadable", true);
+        File.Move(part, file, true); Damaged = false;
     }
     [GeneratedRegex(@"^[0-9a-f]{12}\z")] private static partial Regex IdForm();
 }

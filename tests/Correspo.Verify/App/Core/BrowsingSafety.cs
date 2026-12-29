@@ -39,7 +39,7 @@ static class Browse
 sealed class BrowsingSafety : IChecks
 {
     public string Area => "Browsing safety";
-    public int Minimum => 48;
+    public int Minimum => 46;
     public int Order => 12;
 
     public async Task RunAsync(Suite suite)
@@ -119,14 +119,17 @@ sealed class BrowsingSafety : IChecks
         // ---- The count on an email in Deleted Items ----
         await main.SubjectAsync("route 03", Mail.Route); var route = main.Rows.Last(r => !r.Header.Draft && !r.Header.Outgoing); await Run(MailCommand.Delete, route);
         const string lone = "Nothing else has this subject"; await w.DeliverAsync(Mail.Jonas, Mail.Sam, lone, "<p>Hello</p>"); await Latest(); await World.UntilAsync(() => main.Rows.Any(r => r.Header.Subject == lone), "the email", 20); await Run(MailCommand.Delete, main.Row(h => h.Subject == lone, lone));
+        // Deleted emails aren't counted, so the title of one without any other leads nowhere and is no link.
         var bin = w.Desk.Work.Folder(Mail.Sam, FolderKind.Deleted)!; var deleted = new Place(ListScope.Folder(bin.Account, bin.Id));
-        foreach (var (id, what) in new[] { (route.Header.InternetMessageId, "a deleted email of a long correspondence"), ("", "a deleted email without any other") })
+        await main.NavigateAsync(deleted); await World.SettleAsync(150); await main.OpenAsync(main.Row(h => h.Subject == lone, lone)); await World.SettleAsync(900); suite.Check(!main.Reader.Count.IsVisible, "a deleted email without any other shows no count");
         {
-            await main.NavigateAsync(deleted); await World.SettleAsync(150); var item = main.Row(h => id.Length > 0 ? h.InternetMessageId == id : h.Subject == lone, what); await main.OpenAsync(item);
-            World.Click(main.Reader.Count); await World.UntilAsync(() => main.Place.Scope.Kind == ScopeKind.Subject, "the correspondence"); await World.SettleAsync(250);
+            string id = route.Header.InternetMessageId, what = "a deleted email of a long correspondence";
+            await main.NavigateAsync(deleted); await World.SettleAsync(150); var item = main.Row(h => h.InternetMessageId == id, what); await main.OpenAsync(item);
+            // How many there are is counted on the side, and the link stands there once that is known.
+            await World.UntilAsync(() => main.Reader.Count.IsVisible, "the count", 20); World.Click(main.Reader.Count); await World.UntilAsync(() => main.Place.Scope.Kind == ScopeKind.Subject, "the correspondence"); await World.SettleAsync(250);
             suite.Check(main.Reader.Row?.Key == item.Key && main.List.SelectedItem == null && main.Chosen.Single().Key == item.Key, $"the count on {what} keeps it open, and the toolbar acts on it", main.Aim());
-            await main.TravelAsync(false); await World.UntilAsync(() => main.Place.Scope == deleted.Scope && main.Reader.Body.Shown == item.Key, "Deleted Items"); suite.Equal(Browse.Same(item.Key), main.Aim(), "Back returns to it in Deleted Items" + (id.Length > 0 ? "" : ", for that one too"));
-            await main.TravelAsync(true); await World.SettleAsync(250); suite.Equal(item.Key, main.Reader.Row?.Key, "and Forward shows it again" + (id.Length > 0 ? "" : ", for that one too"));
+            await main.TravelAsync(false); await World.UntilAsync(() => main.Place.Scope == deleted.Scope && main.Reader.Body.Shown == item.Key, "Deleted Items"); suite.Equal(Browse.Same(item.Key), main.Aim(), "Back returns to it in Deleted Items");
+            await main.TravelAsync(true); await World.SettleAsync(250); suite.Equal(item.Key, main.Reader.Row?.Key, "and Forward shows it again");
         }
 
         // ---- The open email leaves the list ----

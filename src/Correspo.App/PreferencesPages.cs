@@ -250,8 +250,8 @@ sealed partial class PreferencesWindow
             Pop(pause, [Option("For an hour", () => { draft.PausedUntil = now.AddHours(1); Paused(); }), Option("Until tomorrow", () => { draft.PausedUntil = Notices.Morning(draft, now); Paused(); })]);
         }).Tint("Field").Id("Notices.Pause"); pause.ToolTip = null; form.Setting("Pause for a while", Of(Line(state, pause)), "The bell on a notice does the same.", "snooze hour tomorrow"); Paused();
 
-        form.Section("Taskbar", words: "badge number icon");
-        form.Toggle("Show how many emails are unread", draft.TaskbarCount, v => draft.TaskbarCount = v, "A small number on Correspo's button in the taskbar. When this is off, new mail puts a dot there.", "count badge unread number dot").Id("Notices.Count");
+        form.Section("Taskbar", words: "badge circle icon");
+        form.Toggle("Show a circle while there is unread mail", draft.UnreadDot, v => draft.UnreadDot = v, "A small red circle on Correspo's button in the taskbar. When this is off, an orange one shows new mail until you look at Correspo.", "count badge unread number dot circle").Id("Notices.Count");
         if (Desk.Connected && Desk.Work.Can(Capability.Calendar))
         {
             var calendar = CalendarBook.For(Desk).State; form.Section("Reminders", words: "calendar event meeting alarm");
@@ -316,7 +316,7 @@ sealed partial class PreferencesWindow
         form.Setting("What was learned", forget, "Your sent mail itself stays as it is.", "forget delete clear reset privacy private learned words suggestions");
 
         form.Section("Drafts", words: "draft sync online phone outlook unfinished save");
-        form.Toggle("Keep drafts in the mailbox too", draft.DraftsOnline, v => draft.DraftsOnline = v, "So you can go on with them on your phone or in Outlook. When this is off, new drafts stay on this PC.", "synchronise synchronize sync online cloud device continue").Id("Writing.DraftsOnline");
+        form.Toggle("Keep drafts in the mailbox too", draft.DraftsInMailbox, v => draft.DraftsInMailbox = v, "So you can go on with them on your phone or in Outlook. When this is off, new drafts stay on this PC.", "synchronise synchronize sync online cloud device continue").Id("Writing.DraftsOnline");
 
         form.Section("Sending", words: "send");
         form.Setting("Hold messages before sending", Unit(Seconds("Writing", "Seconds to hold before sending", draft.HoldSeconds, v => draft.HoldSeconds = v).Id("Writing.Hold"), "seconds"), "You can cancel during this time. With 0, a message leaves at once.", "delay undo cancel outbox wait");
@@ -531,10 +531,10 @@ sealed class PreferenceSample : Border
     {
         foreach (var b in new[] { left, right }) { b.CornerRadius = new(s.Rounded ? 11 : 0); b.BorderThickness = new(s.PanelOutlines ? hairline : 0); b.SetResourceReference(BorderBrushProperty, "Line"); }
         CornerRadius = new(s.Rounded ? 15 : 0); BorderThickness = new(s.PanelOutlines ? hairline : 0);
-        if (messages.GetValue(MessageRowView.LookProperty) is not RowLook now || now.Compact != s.Compact) messages.SetValue(MessageRowView.LookProperty, new RowLook(s.Compact, false, []));
+        if (messages.GetValue(MessageRowView.LookProperty) is not RowLook now || now.Compact != s.Compact) messages.SetValue(MessageRowView.LookProperty, new RowLook(s.Compact, false, SearchWords.None));
         // Whole rows only, two tall ones or three compact ones. The panel keeps its size, so nothing below it moves.
         // The list keeps four units between its rows and four at its end.
-        double two = 2 * (new RowLook(false, false, []).Height + Space.X1) + Space.X1, three = 3 * (new RowLook(true, false, []).Height + Space.X1) + Space.X1, tools = filter.Height + filter.Margin.Top + filter.Margin.Bottom;
+        double two = 2 * (new RowLook(false, false, SearchWords.None).Height + Space.X1) + Space.X1, three = 3 * (new RowLook(true, false, SearchWords.None).Height + Space.X1) + Space.X1, tools = filter.Height + filter.Margin.Top + filter.Margin.Bottom;
         messages.Height = s.Compact ? three : two; right.Height = Math.Max(two, three) + tools + right.Padding.Top + right.Padding.Bottom + 2 * hairline;
     }
 }

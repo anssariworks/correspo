@@ -15,6 +15,9 @@ internal sealed partial class GraphPlanner
     public long LargestFile => 150L << 20;
     /// <summary>New files that are up already, for a save that is repeated because it stopped halfway.</summary>
     readonly ConditionalWeakTable<EventFile, string> carried = [];
+    /// <summary>The same files by their ids, with the event they went to. Until that save is complete they count as this person's and not as somebody else's.</summary>
+    readonly Dictionary<string, string> brought = [];
+    void Settled(string id) { untold.Remove(id); foreach (var file in brought.Where(b => b.Value == id).Select(b => b.Key).ToList()) brought.Remove(file); }
 
     async Task<List<EventFile>> FilesAsync(string id, CancellationToken cancel)
     {
@@ -27,19 +30,22 @@ internal sealed partial class GraphPlanner
     public Task<IReadOnlyList<EventFile>> EventFilesAsync(CalendarEvent value, CancellationToken cancel) => Told<IReadOnlyList<EventFile>>(async () => { Meant(account.Id, value.Account); return await FilesAsync(value.Id, cancel).ConfigureAwait(false); });
     public Task<byte[]> EventFileAsync(CalendarEvent value, EventFile file, CancellationToken cancel) => Told(() => { Meant(account.Id, value.Account); return client.SendAsync(HttpMethod.Get, $"me/events/{Id(value.Id)}/attachments/{Id(file.Id)}/$value", null, cancel); });
 
-    /// <summary>What has to go up and what has to go, to leave exactly the files that are wanted.</summary>
-    async Task<(List<EventFile> Add, List<EventFile> Remove)> PlanAsync(string id, bool any, IReadOnlyList<EventFile>? wanted, CancellationToken cancel)
+    /// <summary>What has to go up and what has to go, to leave the files that are wanted, and whether any are there then.</summary>
+    /// <param name="opened">The files the person saw. One that came since from elsewhere stays, and one that went stays away. Without it exactly the wanted files are left.</param>
+    async Task<(List<EventFile> Add, List<EventFile> Remove, bool Any)> PlanAsync(string id, bool any, IReadOnlyList<EventFile>? wanted, IReadOnlyList<EventFile>? opened, CancellationToken cancel)
     {
-        if (wanted == null || !any && wanted.Count == 0) return ([], []);
+        if (wanted == null || !any && wanted.Count == 0) return ([], [], any);
         var there = await FilesAsync(id, cancel).ConfigureAwait(false);
         string At(EventFile f) => f.Id.Length > 0 ? f.Id : carried.TryGetValue(f, out var known) ? known : "";
-        if (wanted.FirstOrDefault(f => f.Id.Length > 0 && !there.Any(t => t.Id == f.Id)) is { } lost) throw new MailException(MailError.NotFound, $"“{lost.Name}” is no longer on the event.");
-        return ([.. wanted.Where(f => !there.Any(t => t.Id == At(f)))], [.. there.Where(t => !wanted.Any(f => At(f) == t.Id))]);
+        bool Seen(string file) => opened == null || opened.Any(o => o.Id == file) || brought.ContainsKey(file);
+        if (opened == null && wanted.FirstOrDefault(f => f.Id.Length > 0 && !there.Any(t => t.Id == f.Id)) is { } lost) throw new MailException(MailError.NotFound, $"“{lost.Name}” is no longer on the event.");
+        List<EventFile> add = [.. wanted.Where(f => f.Id.Length == 0 && !there.Any(t => t.Id == At(f)))], remove = [.. there.Where(t => Seen(t.Id) && !wanted.Any(f => At(f) == t.Id))];
+        return (add, remove, there.Count - remove.Count + add.Count > 0);
     }
     async Task CarryAsync(string id, List<EventFile> add, List<EventFile> remove, CancellationToken cancel)
     {
         foreach (var file in add)
-            try { carried.AddOrUpdate(file, await PutAsync(id, file, cancel).ConfigureAwait(false)); }
+            try { var given = await PutAsync(id, file, cancel).ConfigureAwait(false); carried.AddOrUpdate(file, given); brought[given] = id; }
             catch (GraphException ex) { throw new MailException(ex.Told().Error, $"“{file.Name}” could not be added. {(ex.Error == MailError.Offline ? "Microsoft 365 can't be reached." : ex.Told().Message)}", ex); }
         foreach (var file in remove) await Find(async () => { await client.DeleteAsync($"me/events/{Id(id)}/attachments/{Id(file.Id)}", cancel).ConfigureAwait(false); return default; }).ConfigureAwait(false);
     }

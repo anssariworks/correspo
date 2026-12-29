@@ -42,25 +42,40 @@ public sealed class MessageFormats : IMessageFormats
 
     /// <summary>The name of a file as it may be shown and saved, whatever the sender called it.</summary>
     public static string FileName(string? name, string contentType, int number) => MimeDecoder.Name(name, contentType, number);
+    /// <summary>Whether a page shows neither words nor a picture. A service that hands over the page alone is then asked for the whole email, because its plain text may say something.</summary>
+    public static bool Empty(string html) => Sight.Empty(html);
+    /// <summary>The message without the lines that name hidden recipients, at every level. Every other byte stays as it is.</summary>
+    public static byte[] WithoutHidden(byte[] mime) => HiddenRecipients.Without(mime);
 
     public RenderedMessage Render(MessageContent content, RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(options);
-        return Reader.Render(content, options);
+        using var watch = Patience.Begin(content.Html.Length);
+        try { return Reader.Render(content, options); }
+        catch (Patience.Over) { }
+        watch.Dispose();
+        // Its words are read from the source in one go, and what is shown is built of nothing but them.
+        var words = content.Text.Length > 0 ? content.Text : Sight.Plain(content.Html);
+        return Reader.Render(content with { Text = words }, options with { PlainText = true }, heads: false) with { Notice = "This email is built in a way that takes too long to show. These are its words, without its look and its pictures." };
     }
 
     public string EditableHtml(MessageContent content)
     {
         ArgumentNullException.ThrowIfNull(content);
-        return MailHtml.Fragment(Markup(content));
+        using var watch = Patience.Begin(content.Html.Length);
+        // Whoever goes on writing must not lose the look of his text without a word.
+        try { return MailHtml.Fragment(Markup(content), own: true); }
+        catch (Patience.Over e) { throw new MailException(MailError.TooLarge, "This email is built in a way that takes too long to read, so it can't be written on.", e); }
     }
 
     public string Quote(MessageHeader header, MessageContent content)
     {
         ArgumentNullException.ThrowIfNull(header);
         ArgumentNullException.ThrowIfNull(content);
-        return Quotation.Build(header, MailHtml.Fragment(Markup(content)));
+        using var watch = Patience.Begin(content.Html.Length);
+        try { return Quotation.Build(header, MailHtml.Fragment(Markup(content), own: false)); }
+        catch (Patience.Over) { watch.Dispose(); return Quotation.Build(header, Plain.ToHtml(content.Text.Length > 0 ? content.Text : Sight.Plain(content.Html))); }
     }
 
     public byte[] Encode(OutgoingMessage message)
@@ -69,10 +84,14 @@ public sealed class MessageFormats : IMessageFormats
         return MimeEncoder.Encode(message);
     }
 
-    public string PlainText(string html) => Plain.FromHtml(html ?? "");
-    public string Unquoted(string text) => QuotedHeads.Above(text ?? "");
+    public string PlainText(string html)
+    {
+        using var watch = Patience.Begin(html?.Length ?? 0);
+        try { return Plain.FromHtml(html ?? ""); } catch (Patience.Over) { return Sight.Plain(html ?? ""); }
+    }
+    public string Unquoted(string text) => QuotedHeads.Own(text ?? "");
     public string CleanPaste(string clipboardHtml, PasteMode mode) => Paste.Clean(clipboardHtml ?? "", mode);
-    public string Sanitise(string fragment) => MailHtml.Fragment(fragment ?? "");
+    public string Sanitise(string fragment) => MailHtml.Fragment(fragment ?? "", own: true);
 
     static string Markup(MessageContent content) => content.Html.Length > 0 ? content.Html : Plain.ToHtml(content.Text);
 }
@@ -80,7 +99,8 @@ public sealed class MessageFormats : IMessageFormats
 /// <summary>Builds the reader's document. Its content policy repeats every restriction, so a mistake in cleaning still can't run or fetch anything.</summary>
 static class Reader
 {
-    public static RenderedMessage Render(MessageContent content, RenderOptions options)
+    /// <param name="heads">Whether the emails quoted in a plain text are looked up.</param>
+    public static RenderedMessage Render(MessageContent content, RenderOptions options, bool heads = true)
     {
         var paper = Colour.Parse(options.Background) ?? Colour.White;
         var ink = Colour.Parse(options.Foreground) ?? Colour.Ink;
@@ -88,16 +108,16 @@ static class Reader
         if (options.PlainText)
         {
             var text = content.Text.Length > 0 ? content.Text : PlainText.FromHtml(content.Html);
-            using var plain = MailHtml.Parse(PlainText.ToHtml(text)); var named = plain.Body is { } lines ? QuotedHeads.Find(lines) : [];
+            using var plain = MailHtml.Parse(PlainText.ToHtml(text)); var named = heads && plain.Body is { } lines ? QuotedHeads.Find(lines) : [];
             return new(content.Key, Document(plain.Body?.InnerHtml ?? "", paper, ink, link, options.DarkSurface), 0, []) { Paper = paper.Css, Quotes = named };
         }
 
         var parts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var a in content.Attachments)
-            if (a.ContentId is { Length: > 0 } id) parts.TryAdd(id.Trim('<', '>', ' '), RenderedMessage.PartPrefix + Uri.EscapeDataString(a.Id));
+            if (a.Drawable && a.ContentId is { Length: > 0 } id) parts.TryAdd(id.Trim('<', '>', ' '), RenderedMessage.PartPrefix + Uri.EscapeDataString(a.Id));
         var images = new ImageRules(options.AllowRemoteImages, parts);
         using var document = MailHtml.Parse(content.Html.Length > 0 ? content.Html : PlainText.ToHtml(content.Text));
-        MailHtml.Clean(document, images); IReadOnlyList<QuotedHead> quotes = [];
+        MailHtml.Clean(document, images, own: false); IReadOnlyList<QuotedHead> quotes = [];
         if (document.Body is { } body)
         {
             quotes = QuotedHeads.Find(body); Fonts.Settle(body);

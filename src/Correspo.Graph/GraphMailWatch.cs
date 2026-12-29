@@ -71,8 +71,8 @@ internal sealed class GraphMailWatch : IAsyncDisposable
     {
         var asked = known.Links.Where(l => all || known.Tree.Any(f => f.Id == l.Key && f.Kind == FolderKind.Inbox)).Select(l => l.Value).ToArray();
         var replies = await client.BatchAsync([.. asked.Select(link => Call.Get(link, $"{GraphClient.LastingIds}, odata.maxpagesize=1"))], closing.Token).ConfigureAwait(false);
-        // A folder that is gone or has to be read again differs too. Any other trouble says nothing.
-        if (replies.Any(r => r.Problem == null ? List(r.Body, "value").Any() : r.Missing || GraphMailSync.IsExpired(r.Problem))) return true;
+        // An empty page with more behind it is news as well. A folder that is gone or has to be read again differs too. Any other trouble says nothing.
+        if (replies.Any(r => r.Problem == null ? List(r.Body, "value").Any() || Text(r.Body, "@odata.nextLink").Length > 0 : r.Missing || GraphMailSync.IsExpired(r.Problem))) return true;
         foreach (var reply in replies) reply.Need();
         return all && !(await tree.ListAsync(closing.Token).ConfigureAwait(false)).Select(f => (f.Id, f.ParentId, f.Name)).ToHashSet().SetEquals(known.Tree.Select(f => (f.Id, f.ParentId, f.Name)));
     }

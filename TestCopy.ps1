@@ -4,7 +4,7 @@ The app folder dist\Correspo-win-arm64 and the data in %LOCALAPPDATA%\Correspo a
 -Look takes the colours, sizes and other plain choices from a settings.json. Accounts, addresses, signatures and places are left out.
 #>
 [CmdletBinding()]
-param([string]$Look, [string]$Before='1.1.0')
+param([string]$Look, [string]$Before='1.2.0')
 $ErrorActionPreference='Stop'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
 $version=([xml](Get-Content -LiteralPath "$PSScriptRoot\Directory.Build.props")).SelectSingleNode('/Project/PropertyGroup/Version').InnerText

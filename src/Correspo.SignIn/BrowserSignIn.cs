@@ -79,26 +79,36 @@ public sealed class BrowserSignIn : IDisposable
     async Task<string> CodeAsync(TcpListener[] doors, string state, CancellationToken cancel)
     {
         var knocks = doors.Select(d => d.AcceptTcpClientAsync(cancel).AsTask()).ToArray();
-        while (true)
+        try
         {
-            var knock = await Task.WhenAny(knocks).ConfigureAwait(false); using var visitor = await knock.ConfigureAwait(false);
-            int at = Array.IndexOf(knocks, knock); knocks[at] = doors[at].AcceptTcpClientAsync(cancel).AsTask();
-            Dictionary<string, string>? said = null;
-            try
+            while (true)
             {
-                using var brief = CancellationTokenSource.CreateLinkedTokenSource(cancel); brief.CancelAfter(TimeSpan.FromSeconds(10));
-                var stream = visitor.GetStream(); said = Query(await LineAsync(stream, brief.Token).ConfigureAwait(false));
-                // Any page and any program on this PC can knock here. Only the answer to this very question counts.
-                bool mine = said != null && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(said.GetValueOrDefault("state", "")), Encoding.UTF8.GetBytes(state));
-                if (!mine) said = null;
-                await AnswerAsync(stream, mine ? 200 : 404, !mine ? "Nothing here" : said!.ContainsKey("code") ? "You are signed in" : "Sign-in was not finished", !mine ? "This address belongs to Correspo while it waits for a sign-in."
-                    : said!.ContainsKey("code") ? "You can close this tab and go back to Correspo." : "Go back to Correspo to see what to do next.", brief.Token).ConfigureAwait(false);
+                var knock = await Task.WhenAny(knocks).ConfigureAwait(false); using var visitor = await knock.ConfigureAwait(false);
+                int at = Array.IndexOf(knocks, knock); knocks[at] = doors[at].AcceptTcpClientAsync(cancel).AsTask();
+                Dictionary<string, string>? said = null;
+                try
+                {
+                    using var brief = CancellationTokenSource.CreateLinkedTokenSource(cancel); brief.CancelAfter(TimeSpan.FromSeconds(10));
+                    var stream = visitor.GetStream(); said = Query(await LineAsync(stream, brief.Token).ConfigureAwait(false));
+                    // Any page and any program on this PC can knock here. Only the answer to this very question counts.
+                    bool mine = said != null && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(said.GetValueOrDefault("state", "")), Encoding.UTF8.GetBytes(state));
+                    if (!mine) said = null;
+                    await AnswerAsync(stream, mine ? 200 : 404, !mine ? "Nothing here" : said!.ContainsKey("code") ? "You are signed in" : "Sign-in was not finished", !mine ? "This address belongs to Correspo while it waits for a sign-in."
+                        : said!.ContainsKey("code") ? "You can close this tab and go back to Correspo." : "Go back to Correspo to see what to do next.", brief.Token).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is IOException or SocketException || ex is OperationCanceledException && !cancel.IsCancellationRequested) { }
+                if (said == null) continue;
+                if (said.GetValueOrDefault("code") is { Length: > 0 } code) return code;
+                throw Refused(said.GetValueOrDefault("error", ""), said.GetValueOrDefault("error_description", ""));
             }
-            catch (Exception ex) when (ex is IOException or SocketException || ex is OperationCanceledException && !cancel.IsCancellationRequested) { }
-            if (said == null) continue;
-            if (said.GetValueOrDefault("code") is { Length: > 0 } code) return code;
-            throw Refused(said.GetValueOrDefault("error", ""), said.GetValueOrDefault("error_description", ""));
         }
+        finally { foreach (var knock in knocks) _ = LeaveAsync(knock); }
+    }
+    /// <summary>Nobody is expected at this door any more. Closing it ends the wait, and whoever slipped in at the last moment is sent away.</summary>
+    static async Task LeaveAsync(Task<TcpClient> knock)
+    {
+        try { (await knock.ConfigureAwait(false)).Dispose(); }
+        catch (Exception ex) when (ex is SocketException or OperationCanceledException or ObjectDisposedException or InvalidOperationException) { }
     }
     static async Task<string> LineAsync(NetworkStream stream, CancellationToken cancel)
     {

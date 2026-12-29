@@ -232,13 +232,22 @@ sealed class RulesPage : DockPanel, IPreferencePage, IDisposable
         if (busy || Obstacle is not null || item.Rule.Fixed) { if ((Obstacle ?? (item.Rule.Fixed ? item.Rule.Obstacle : null)) is { } why) desk.Say(why); item.Update(item.Rule, item.Sentence, item.Broken); return; }
         var rule = item.Rule with { Enabled = on };
         if (on && !RuleEditor.Agree(window, rule, Account.Address, "Turn on")) { item.Update(item.Rule, item.Sentence, item.Broken); return; }
-        _ = ChangeAsync(async () => { await Service.SaveRuleAsync(Account.Id, rule, Work.Life); desk.Say($"{Phrases.Quote(rule.Name)} is {(on ? "on" : "off")}"); return rule.Id; }, $"The rule was not turned {(on ? "on" : "off")}.");
+        _ = ChangeAsync(async () =>
+        {
+            var now = In(await NowAsync(), item); rule = now with { Enabled = on };
+            // What it does now is what gets switched on.
+            if (on && (now.When, now.Except, now.Then) != (item.Rule.When, item.Rule.Except, item.Rule.Then) && !RuleEditor.Agree(window, rule, Account.Address, "Turn on")) return now.Id;
+            await Service.SaveRuleAsync(Account.Id, rule, Work.Life, now); desk.Say($"{Phrases.Quote(rule.Name)} is {(on ? "on" : "off")}"); return rule.Id;
+        }, $"The rule was not turned {(on ? "on" : "off")}.");
     }
+    /// <summary>The rules as they are now. What is on screen may be older, and nothing of it is written back.</summary>
+    async Task<List<MailRule>> NowAsync() => [.. (await Service.RulesAsync(Account.Id, Work.Life)).OrderBy(r => r.Order)];
+    static MailRule In(List<MailRule> now, RuleItem item) => now.Find(r => r.Id == item.Rule.Id) ?? throw new MailException(MailError.NotFound, "That rule no longer exists.");
     async Task EditAsync(RuleItem? item)
     {
         if (busy || (item == null ? !add.IsEnabled : !edit.IsEnabled)) return;
         var editor = new RuleEditor(window, Account, item?.Rule, rows.Count == 0 ? 1 : rows.Max(r => r.Rule.Order) + 1);
-        if (editor.ShowDialog() != true || editor.Saved is not { } saved) return;
+        if (editor.ShowDialog() != true || editor.Saved is not { } saved) { if (editor.Tried) await LoadAsync(item?.Rule.Id); return; }
         await LoadAsync(saved.Id);
         if (Picked is { } now) List.FocusRow(now);
         Report("Rule saved: " + Phrases.Isolate(saved.Name));
@@ -246,33 +255,36 @@ sealed class RulesPage : DockPanel, IPreferencePage, IDisposable
     Task DuplicateAsync() => Picked is not { } item ? Task.CompletedTask : ChangeAsync(async () =>
     {
         // The copy sits right below the original. The rules after it make room from the bottom, so no two ever share a place. Where one of them can't, the copy goes to the end.
-        int at = rows.IndexOf(item); var order = rows.Select(r => r.Rule).ToList(); bool last = rows.Skip(at + 1).Any(r => r.Rule.Fixed);
-        if (!last && rows.Skip(at + 1).FirstOrDefault(r => r.Broken) is { } bad) throw new MailException(MailError.Invalid, Fix(bad));
+        var order = await NowAsync(); var rule = In(order, item); int at = order.IndexOf(rule); bool last = order.Skip(at + 1).Any(r => r.Fixed);
+        if (!last && order.Skip(at + 1).FirstOrDefault(Broken) is { } bad) throw new MailException(MailError.Invalid, Fix(bad));
         var taken = order.Select(r => r.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
-        string name = item.Rule.Name + " copy"; for (int i = 2; taken.Contains(name); i++) name = $"{item.Rule.Name} copy {i}";
-        var twin = item.Rule with { Id = "", Name = name, Enabled = false }; string? made = null;
+        string name = rule.Name + " copy"; for (int i = 2; taken.Contains(name); i++) name = $"{rule.Name} copy {i}";
+        var twin = rule with { Id = "", Name = name, Enabled = false }; string? made = null;
         if (last) made = (await Service.SaveRuleAsync(Account.Id, twin with { Order = order.Max(r => r.Order) + 1 }, Work.Life)).Id; else order.Insert(at + 1, twin);
         for (int i = order.Count - 1; i > at && !last; i--)
-            if (order[i].Id.Length == 0) made = (await Service.SaveRuleAsync(Account.Id, order[i] with { Order = item.Rule.Order + 1 }, Work.Life)).Id;
-            else if (order[i].Order < item.Rule.Order + i - at) await Service.SaveRuleAsync(Account.Id, order[i] with { Order = item.Rule.Order + i - at }, Work.Life);
+            if (order[i].Id.Length == 0) made = (await Service.SaveRuleAsync(Account.Id, order[i] with { Order = rule.Order + 1 }, Work.Life)).Id;
+            else if (order[i].Order < rule.Order + i - at) await Service.SaveRuleAsync(Account.Id, order[i] with { Order = rule.Order + i - at }, Work.Life, order[i]);
         desk.Say($"Duplicated as {Phrases.Quote(name)}. The copy is off until you turn it on.");
         return made;
     }, "The rule was not duplicated.");
-    static string Fix(RuleItem bad) => $"Edit {Phrases.Quote(bad.Rule.Name)} first. Its folder no longer exists.";
+    bool Broken(MailRule r) => RuleText.Broken(r, FolderName);
+    static string Fix(MailRule bad) => $"Edit {Phrases.Quote(bad.Name)} first. Its folder no longer exists.";
     Task MoveAsync(int step)
     {
-        if (Picked is not { } item || rows.IndexOf(item) + step is var to && (to < 0 || to >= rows.Count)) return Task.CompletedTask;
+        if (Picked is not { } item || rows.IndexOf(item) + step is var next && (next < 0 || next >= rows.Count)) return Task.CompletedTask;
         return ChangeAsync(async () =>
         {
-            var order = rows.ToList(); order.Remove(item); order.Insert(to, item);
+            // Counted from where the rules stand now. They may have been moved elsewhere since they were read.
+            var now = await NowAsync(); var rule = In(now, item); int at = now.IndexOf(rule), to = at + step; if (to < 0 || to >= now.Count) return rule.Id;
+            var order = now.ToList(); order.RemoveAt(at); order.Insert(to, rule);
             // The two change places, and all the others keep theirs. Only where two rules share a place are all of them counted anew.
-            var other = rows[to]; var changed = rows.Select(r => r.Rule.Order).Distinct().Count() == rows.Count ? [(Item: item, other.Rule.Order), (Item: other, item.Rule.Order)]
-                : order.Select((r, i) => (Item: r, Order: i + 1)).Where(x => x.Item.Rule.Order != x.Order).ToList();
-            if (changed.FirstOrDefault(x => x.Item.Rule.Fixed).Item is { } held) throw new MailException(MailError.ReadOnly, held.Rule.Obstacle!);
-            if (changed.FirstOrDefault(x => x.Item.Broken).Item is { } bad) throw new MailException(MailError.Invalid, Fix(bad));
-            foreach (var (r, place) in changed) await Service.SaveRuleAsync(Account.Id, r.Rule with { Order = place }, Work.Life);
-            desk.Say($"{Phrases.Quote(item.Rule.Name)} now runs {(to == 0 ? "first" : to == rows.Count - 1 ? "last" : "after " + Phrases.Quote(order[to - 1].Rule.Name))}");
-            return item.Rule.Id;
+            var other = now[to]; var changed = now.Select(r => r.Order).Distinct().Count() == now.Count ? [(Rule: rule, other.Order), (Rule: other, rule.Order)]
+                : order.Select((r, i) => (Rule: r, Order: i + 1)).Where(x => x.Rule.Order != x.Order).ToList();
+            if (changed.FirstOrDefault(x => x.Rule.Fixed).Rule is { } held) throw new MailException(MailError.ReadOnly, held.Obstacle!);
+            if (changed.FirstOrDefault(x => Broken(x.Rule)).Rule is { } bad) throw new MailException(MailError.Invalid, Fix(bad));
+            foreach (var (r, place) in changed) await Service.SaveRuleAsync(Account.Id, r with { Order = place }, Work.Life, r);
+            desk.Say($"{Phrases.Quote(rule.Name)} now runs {(to == 0 ? "first" : to == now.Count - 1 ? "last" : "after " + Phrases.Quote(order[to - 1].Name))}");
+            return rule.Id;
         }, "The rule was not moved.");
     }
     Task DeleteAsync()

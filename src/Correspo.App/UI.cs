@@ -155,9 +155,9 @@ public static class UI
         if (vertical) b.Width = 1; else b.Height = 1;
         return b;
     }
-    /// <summary>A text field without its own frame. The theme's padding would push the text away from its hint, and its least height belongs to the frame that is gone.</summary>
     /// <summary>What a field says now is where its writer starts, so Ctrl+Z stops there and never empties a field the app itself filled.</summary>
     public static void Settled(this TextBox box) { box.IsUndoEnabled = false; box.IsUndoEnabled = true; }
+    /// <summary>A text field without its own frame. The theme's padding would push the text away from its hint, and its least height belongs to the frame that is gone.</summary>
     public static TextBox Bare(this TextBox box) { box.Template = (ControlTemplate)Application.Current.FindResource("BareInput"); box.Padding = new(0); box.MinHeight = 0; return box; }
     public static void Show(this UIElement element, bool visible) => element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 

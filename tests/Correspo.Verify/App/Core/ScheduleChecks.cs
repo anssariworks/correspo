@@ -57,7 +57,7 @@ sealed class ScheduleChecks : IChecks
         {
             suite.Check(d.Day.SelectedDate!.Value + d.Time.Value > w.Desk.Work.Now.LocalDateTime && Writing.Words(d).Contains("Goes out ", StringComparison.Ordinal) && Writing.Words(d).Contains("even when this PC is off", StringComparison.Ordinal), "choosing a time starts with one that is still to come, and says who sends it", Writing.Words(d));
             d.Day.SelectedDate = w.Desk.Work.Now.LocalDateTime.Date.AddDays(1); d.Time.Text = "9:15"; d.Time.Take(); await World.SettleAsync(80);
-            suite.Check(Writing.Words(d).Contains($"Goes out tomorrow at {DateTime.Today.AddHours(9.25).ToString("t", CultureInfo.CurrentCulture)}.", StringComparison.Ordinal), "it says the time back in words", Writing.Words(d)); await ToolBench.ShotsAsync(w, suite, d, "dialog-schedule");
+            suite.Check(Writing.Words(d).Contains($"Goes out tomorrow at {CalendarTime.Clock24(DateTime.Today.AddHours(9.25))}.", StringComparison.Ordinal), "it says the time back in words", Writing.Words(d)); await ToolBench.ShotsAsync(w, suite, d, "dialog-schedule");
             d.Day.SelectedDate = w.Desk.Work.Now.LocalDateTime.Date; d.Time.Text = "0:00"; d.Time.Take(); CalendarKit.Press(d, "Schedule"); await World.SettleAsync(60); suite.Check(d.IsVisible && Writing.Words(d).Contains("has passed", StringComparison.Ordinal), "a time that has passed isn't taken");
             d.Day.SelectedDate = w.Desk.Work.Now.LocalDateTime.Date.AddDays(1); d.Time.Text = "9:15"; d.Time.Take(); CalendarKit.Press(d, "Schedule");
         });

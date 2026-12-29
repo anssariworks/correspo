@@ -54,6 +54,9 @@ Ports 993 and 465 are encrypted from the first byte (TLS). The others begin plai
 ### Worth knowing
 
 - **Gmail.** A passkey alone isn't enough: Google offers app passwords only with 2-Step Verification, and not when that knows only security keys, for most accounts of a company or school, or with Advanced Protection. Changing the Google password ends them all.
+- **Gmail and blind copies.** Gmail files what you send by itself, and its copy in Sent doesn't show who was in Bcc. Look before you send, or keep a note.
+- **Gmail and a second address.** Under "Also send from", an address has to be confirmed in Gmail's own settings first. Gmail doesn't refuse one it doesn't know. It sends from your main address in its place.
+- **Large attachments in a draft.** Everywhere except Microsoft 365 and Outlook.com a draft is stored whole each time. With more than 2 MB of files it goes to the mailbox every ten minutes while you write, and as soon as you close it.
 - **iCloud.** The incoming server wants the name before the @, the outgoing one the whole address. Correspo does both. Enter the iCloud address, not the address of your Apple account if that is another one. Changing the Apple password ends the passwords you made.
 - **Yahoo and AOL** decide for themselves which accounts may make an app password. Yahoo advises a browser you have used there for some days, and no private window.
 - **GMX, WEB.DE and mail.com** switch the access off again when nobody uses it for a long time. GMX gives the same answer to a wrong password and to access that is off, so Correspo names both. Yandex does too.

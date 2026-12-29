@@ -73,7 +73,15 @@ function visit(e, font, size, look, marks) {
 export function state(blocks, look) { look = spelt(look); for (const e of blocks) if (e.isConnected) { const { font, size } = said(e.parentNode); visit(e, font, size, look, null); } }
 
 /** The same for everything the writer wrote: not the email below it, and not a signature. */
-export function stateAll(look, marks) { look = spelt(look); for (const e of [...editor.children]) if (!visit(e, false, false, look, marks)) break; }
+export function stateAll(look, marks) {
+  look = spelt(look);
+  for (const e of [...editor.children]) {
+    if (editor.dir === 'rtl' && !e.matches(marks) && !e.matches(kept)) direct(e);
+    if (!visit(e, false, false, look, marks)) break;
+  }
+}
+/** The editor lends its direction as well. A paragraph that was pasted from a web page often names none, and would lie the wrong way round at the recipient. */
+function direct(e) { if (!e.dir && !e.style.direction && e.textContent.trim()) e.dir = 'rtl'; }
 
 /** A paragraph that was copied out of a quoted email can bring along the mark of the quote. A quote always holds paragraphs, so a paragraph is none. */
 export function unmark() {

@@ -1,4 +1,3 @@
-using System.Text;
 using MimeKit;
 using MimeKit.IO;
 
@@ -12,11 +11,10 @@ internal sealed record Parcel(byte[] Mime, IReadOnlyList<Heavy> Files, bool Read
 {
     /// <summary>Microsoft takes requests of up to about 4 MB, and base64 makes the message a third longer.</summary>
     public const int Whole = 2_500_000;
-    static readonly string[] hidden = ["Bcc", "Resent-Bcc"];
 
     public static Parcel Pack(Submission s)
     {
-        var mime = Without(s.Mime, hidden);
+        var mime = Formats.MessageFormats.WithoutHidden(s.Mime);
         MimeMessage message;
         try { message = MimeMessage.Load(new MemoryStream(mime, false)); }
         catch (Exception ex) when (ex is FormatException or ArgumentException or IOException) { throw new MailException(MailError.Rejected, "The message isn't complete, so it can't be sent.", ex); }
@@ -69,25 +67,5 @@ internal sealed record Parcel(byte[] Mime, IReadOnlyList<Heavy> Files, bool Read
         file.Content?.DecodeTo(bytes);
         var id = file.ContentId is { Length: > 0 } given ? given.Trim('<', '>', ' ') : null;
         return new(file.FileName ?? "attachment", file.ContentType.MimeType, bytes.ToArray(), !file.IsAttachment && id != null, id);
-    }
-
-    /// <summary>The message without some lines of its own header. Every other byte stays as it is.</summary>
-    static byte[] Without(byte[] mime, string[] names)
-    {
-        using var kept = new MemoryStream(mime.Length);
-        bool keep = true;
-        int at = 0;
-        while (at < mime.Length)
-        {
-            int next = Array.IndexOf(mime, (byte)'\n', at) is >= 0 and var end ? end + 1 : mime.Length;
-            var line = mime.AsSpan(at, next - at);
-            if (line.TrimEnd("\r\n"u8).IsEmpty) break;
-            // A line that begins with a space goes on with the one before it.
-            if (line[0] is not ((byte)' ' or (byte)'\t')) keep = line.IndexOf((byte)':') is not (> 0 and var colon) || !names.Contains(Encoding.ASCII.GetString(line[..colon]).Trim(), StringComparer.OrdinalIgnoreCase);
-            if (keep) kept.Write(line);
-            at = next;
-        }
-        kept.Write(mime, at, mime.Length - at);
-        return kept.ToArray();
     }
 }

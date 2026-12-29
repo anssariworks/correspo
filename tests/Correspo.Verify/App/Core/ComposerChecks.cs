@@ -395,7 +395,7 @@ abstract class ComposerSteps
         await WordsAsync(v, "Quoted words"); await Tool(v, "Format.Quote"); await ReportedAsync(() => v.Editor.State.Quote && On(v, "Format.Quote")); bool quote = v.Editor.State.Quote && On(v, "Format.Quote");
         suite.Check(heading && quote, "Styles makes a heading and Quote sets a paragraph apart, and both show that they are on", $"{heading} {quote}");
         // The painter: the look of one word on another, once, and after a double click for as long as it is wanted.
-        await WordsAsync(v, "square"); await Tool(v, "Format.ColorPen", "Format.Bold", "Format.Painter"); bool holding = v.Editor.State.Painting && On(v, "Format.Painter");
+        await WordsAsync(v, "square"); await Tool(v, "Format.ColorPen", "Format.Bold"); if (B(v, "Format.Painter").IsVisible) await Tool(v, "Format.Painter"); else { await KeyAsync(v.Editor, 'C', 2 | 8); await World.SettleAsync(200); } bool holding = v.Editor.State.Painting && On(v, "Format.Painter");
         async Task Paint(string word) { await WordsAsync(v, word); await v.Editor.CoreWebView2!.ExecuteScriptAsync("document.querySelector('[contenteditable]').dispatchEvent(new MouseEvent('mouseup',{bubbles:true}))"); await World.SettleAsync(250); }
         await Paint("Quoted"); var painted = v.Editor.State; bool once = painted is { Bold: true, Strike: true, Color: "#C00000", Painting: false };
         suite.Check(holding && once, "The format painter puts the look of one word on the next one selected, and then rests", $"{holding}; {painted.Bold} {painted.Strike} {painted.Color} {painted.Painting}");

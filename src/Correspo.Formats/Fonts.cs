@@ -29,19 +29,20 @@ static partial class Fonts
     {
         foreach (var element in body.QuerySelectorAll("[style*='font'],font[face]"))
         {
+            Patience.Check();
             if (element.GetAttribute("face") is { Length: > 0 } face && Settled(face) is var better && better != face) element.SetAttribute("face", better.Replace("'", ""));
             if (element.GetAttribute("style") is not { } style || !style.Contains("font", StringComparison.OrdinalIgnoreCase)) continue;
             var all = Css.Declarations(style); bool changed = false;
             for (int i = 0; i < all.Count; i++)
             {
-                string value = all[i].Name switch { "font-family" => Settled(all[i].Value), "font" when Shorthand().Match(all[i].Value) is { Success: true } m => all[i].Value[..m.Length] + Settled(all[i].Value[m.Length..]), _ => all[i].Value };
+                string value = all[i].Name switch { "font-family" => Settled(all[i].Value), "font" when Shorthand.Match(all[i].Value) is { Success: true } m => all[i].Value[..m.Length] + Settled(all[i].Value[m.Length..]), _ => all[i].Value };
                 if (value != all[i].Value) { all[i] = all[i] with { Value = value }; changed = true; }
             }
             if (changed) element.SetAttribute("style", Css.Format(all));
         }
     }
     /// <summary>Everything before the families of a "font" value, which ends with the size.</summary>
-    [GeneratedRegex(@"^.*?\d[\d.]*(?:pt|px|em|rem|%|in|cm|mm|pc)(?:\s*/\s*[\d.]+[a-z%]*)?\s+", RegexOptions.IgnoreCase)] private static partial Regex Shorthand();
+    static readonly Regex Shorthand = new(@"^.*?\d[\d.]*(?:pt|px|em|rem|%|in|cm|mm|pc)(?:\s*/\s*[\d.]+[a-z%]*)?\s+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     /// <summary>
     /// Word writes Times New Roman over the head of a quoted email when it finds no font there, so one head can look unlike all the others around it.

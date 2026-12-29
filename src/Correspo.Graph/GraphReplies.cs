@@ -25,9 +25,10 @@ internal sealed class GraphReplies(GraphClient client, Account account, TimeProv
             Text(e, "externalAudience").ToLowerInvariant() switch { "all" => ExternalAudience.Everyone, "contactsonly" => ExternalAudience.Contacts, _ => ExternalAudience.None });
     }
 
-    public Task SetAutomaticRepliesAsync(string account, AutomaticReplies value, CancellationToken cancel) => Told(async () =>
+    public Task<AutomaticReplies> SetAutomaticRepliesAsync(string account, AutomaticReplies value, CancellationToken cancel, AutomaticReplies? opened = null) => Told(async () =>
     {
         Meant(own, account);
+        if (opened != null) value = FieldChanges.Onto(opened, value, (await AutomaticRepliesAsync(account, cancel).ConfigureAwait(false)).At(clock.GetUtcNow()), FieldChanges.Replies);
         if (value.Mode == AutoReplyMode.Scheduled && (value.Start is not { } start || value.End is not { } end || end <= start))
             throw new MailException(MailError.Invalid, "Choose a start and a later end for scheduled automatic replies.");
         var setting = new JsonObject
@@ -39,7 +40,7 @@ internal sealed class GraphReplies(GraphClient client, Account account, TimeProv
         // UTC names one moment, whatever zone the mailbox or this PC is set to.
         static JsonObject Utc(DateTimeOffset moment) => new() { ["dateTime"] = moment.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff", CultureInfo.InvariantCulture), ["timeZone"] = "UTC" };
         if (value.Mode == AutoReplyMode.Scheduled) (setting["scheduledStartDateTime"], setting["scheduledEndDateTime"]) = (Utc(value.Start!.Value), Utc(value.End!.Value));
-        await client.PatchAsync("me/mailboxSettings", new JsonObject { ["automaticRepliesSetting"] = setting }, cancel).ConfigureAwait(false);
-        return true;
+        var kept = await client.PatchAsync("me/mailboxSettings", new JsonObject { ["automaticRepliesSetting"] = setting }, cancel).ConfigureAwait(false);
+        return Part(kept, "automaticRepliesSetting") is { } now ? Read(now) : value;
     });
 }

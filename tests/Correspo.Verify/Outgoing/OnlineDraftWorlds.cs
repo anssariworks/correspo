@@ -10,7 +10,8 @@ using MimeKit;
 namespace Correspo.Verify.DraftFakes;
 
 /// <summary>A draft as another device shows it.</summary>
-sealed record Seen(string Id, string Subject, string Text, string Bcc, string Files, bool Unread);
+/// <param name="Waiting">It was sent for later and waits among the drafts, so nobody can send it once more.</param>
+sealed record Seen(string Id, string Subject, string Text, string Bcc, string Files, bool Unread, bool Waiting = false);
 
 /// <summary>One mailbox on a stand-in, and another device that uses it too. Nothing here can reach a real mailbox.</summary>
 abstract class Far : IAsyncDisposable
@@ -22,6 +23,18 @@ abstract class Far : IAsyncDisposable
     public abstract MailAddress Friend { get; }
     public abstract Seen[] Drafts();
     public abstract int In(FolderKind kind);
+    /// <summary>What lies in one of the folders Drafts, Sent and Deleted.</summary>
+    public abstract Seen[] Lying(FolderKind kind);
+    readonly HashSet<string> everSent = [];
+    public Seen[] Sent() { var now = Lying(FolderKind.Sent); lock (everSent) everSent.UnionWith(now.Select(x => x.Id)); return now; }
+    /// <summary>What was seen in Sent Items and isn't there any more.</summary>
+    public string[] Lost() { var now = Lying(FolderKind.Sent).Select(x => x.Id).ToHashSet(); lock (everSent) return [.. everSent.Where(id => !now.Contains(id))]; }
+    /// <summary>The other device sends a draft that lies in the mailbox. Its words are what lies there at that moment.</summary>
+    public abstract Task SendAsync(string subject);
+    /// <summary>Time goes by, and the service does what it does in it.</summary>
+    public virtual Task PassAsync(TimeSpan time) => Task.CompletedTask;
+    /// <summary>How soon a check can wait for something that was sent for later.</summary>
+    public virtual TimeSpan Later => TimeSpan.FromSeconds(3);
     /// <summary>Begins a draft on the other device.</summary>
     public abstract Task BeginAsync(MimeMessage draft);
     public abstract Task EditAsync(string subject, string next, string words);
@@ -58,7 +71,15 @@ sealed class PracticeFar : Far
     StoredItem One(string subject) => There.Single(i => ControlledLab.Open(i).Subject == subject);
     public override Seen[] Drafts() => [.. There.Select(i => Look(i.Key.Id, i.Mime, i.Unread))];
     public override int In(FolderKind kind) => lab.In(ControlledLab.Ann, kind).Count;
-    Submission Pack(MimeMessage m) => new(ControlledLab.Ann, Guid.NewGuid().ToString("N"), new("Ann North", ControlledLab.Ann), [], [], [.. m.Bcc.Mailboxes.Select(b => new MailAddress(b.Name, b.Address))], GraphMail.World.Bytes(m), "");
+    public override Seen[] Lying(FolderKind kind) => [.. lab.In(ControlledLab.Ann, kind).Select(i => Look(i.Key.Id, i.Mime, i.Unread))];
+    public override async Task SendAsync(string subject)
+    {
+        var one = One(subject); var m = ControlledLab.Open(one); static MailAddress[] People(InternetAddressList list) => [.. list.Mailboxes.Select(p => new MailAddress(p.Name ?? "", p.Address))]; var (to, cc, bcc) = (People(m.To), People(m.Cc), People(m.Bcc)); m.Bcc.Clear();
+        var said = await other.SubmitAsync(new(ControlledLab.Ann, Guid.NewGuid().ToString("N"), new("Ann North", ControlledLab.Ann), to, cc, bcc, GraphMail.World.Bytes(m), m.MessageId ?? ""), default); if (said.Outcome != SubmitOutcome.Accepted) throw new InvalidOperationException("The phone couldn't send: " + said.Message);
+        await other.ApplyAsync(new MailChange.Purge([one.Key]), default); Sent();
+    }
+    public override Task PassAsync(TimeSpan time) => lab.Pass(time);
+    Submission Pack(MimeMessage m) => new(ControlledLab.Ann, Guid.NewGuid().ToString("N"), new("Ann North", ControlledLab.Ann), [], [], [.. m.Bcc.Mailboxes.Select(b => new MailAddress(b.Name ?? "", b.Address))], GraphMail.World.Bytes(m), "");
     public override Task BeginAsync(MimeMessage draft) => ((IDraftFolder)other).PutDraftAsync(Pack(draft), null, default);
     public override Task EditAsync(string subject, string next, string words)
     {
@@ -73,17 +94,29 @@ sealed class PracticeFar : Far
     public override async ValueTask DisposeAsync() { await other.DisposeAsync(); await lab.DisposeAsync(); }
 }
 
-sealed class GraphFar(TimeSpan? late = null) : Far
+/// <param name="restless">The service touches every draft again by itself, soon after it was saved and once more later.</param>
+/// <param name="slow">How long each answer takes.</param>
+/// <param name="anew">What the phone sends is a new item. The draft itself goes for good.</param>
+sealed class GraphFar(TimeSpan? late = null, bool restless = false, TimeSpan? slow = null, bool anew = false) : Far
 {
-    readonly GraphMail.World world = Made(late);
-    static GraphMail.World Made(TimeSpan? late) { var w = new GraphMail.World(TimeSpan.FromSeconds(20)); w.Graph.DraftDelay = late ?? TimeSpan.Zero; return w; }
+    readonly GraphMail.World world = Made(late, restless, slow);
+    static GraphMail.World Made(TimeSpan? late, bool restless, TimeSpan? slow)
+    {
+        var w = new GraphMail.World(TimeSpan.FromSeconds(20)); w.Graph.DraftDelay = late ?? TimeSpan.Zero; if (restless) w.Graph.Restless = [TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(40)];
+        if (slow is { } wait) w.Graph.Slowness = a => a.Path.Contains("delta") ? TimeSpan.Zero : wait; return w;
+    }
     public GraphMail.FakeGraph Graph => world.Graph;
     public override Account Account => GraphMail.World.Owner;
     public override IMailProvider Provider => world.Provider;
     public override TimeProvider Clock => world.Clock;
     public override MailAddress Friend => GraphMail.World.Layla;
-    GraphMail.Item One(string subject) => world.Graph.In("drafts").Single(i => i.Subject == subject);
-    public override Seen[] Drafts() => [.. world.Graph.In("drafts").Select(i => Look(i.Lasting, i.Mime, !i.Read, i.Fields["bccRecipients"]!.AsArray().Select(p => (string)p!["emailAddress"]!["address"]!)) with { Files = string.Join(',', i.Files.Where(f => !(bool)f["isInline"]!).Select(f => (string)f["name"]!).Order()) })];
+    GraphMail.Item One(string subject) => world.Graph.In("drafts").Single(i => i.Subject == subject && i.Due == null);
+    public override Seen[] Drafts() => At("drafts");
+    Seen[] At(string folder) => [.. world.Graph.In(folder).Select(i => Look(i.Lasting, i.Mime, !i.Read, i.Fields["bccRecipients"]!.AsArray().Select(p => (string)p!["emailAddress"]!["address"]!)) with { Files = string.Join(',', i.Files.Where(f => !(bool)f["isInline"]!).Select(f => (string)f["name"]!).Order()), Waiting = i.Due != null })];
+    public override Seen[] Lying(FolderKind kind) => At(kind switch { FolderKind.Deleted => "deleteditems", FolderKind.Sent => "sentitems", _ => "drafts" });
+    public override Task SendAsync(string subject) { world.Graph.Dispatch(One(subject), anew); Sent(); return Task.CompletedTask; }
+    public override Task PassAsync(TimeSpan time) => world.Run(Task.Delay(time, world.Clock));
+    public override TimeSpan Later => TimeSpan.FromHours(3);
     public override int In(FolderKind kind) => world.Graph.In(kind == FolderKind.Deleted ? "deleteditems" : "sentitems").Length;
     public override Task BeginAsync(MimeMessage draft)
     {
@@ -97,7 +130,8 @@ sealed class GraphFar(TimeSpan? late = null) : Far
     public override ValueTask DisposeAsync() => world.DisposeAsync();
 }
 
-sealed class ImapFar(Suite s, string name, Traits traits) : Far
+/// <param name="anew">The phone gives what it sends a message id of its own, as some do.</param>
+sealed class ImapFar(Suite s, string name, Traits traits, bool anew = false) : Far
 {
     readonly ImapWorld world = new(s, "drafts-" + name, traits);
     StandInStore Mail => world.Server.Mail;
@@ -110,6 +144,13 @@ sealed class ImapFar(Suite s, string name, Traits traits) : Far
     ImapFakes.Letter One(string subject) { lock (Mail.Gate) return Shelf.Slots.Select(x => x.Letter).Single(l => l.Mime.Subject == subject); }
     public override Seen[] Drafts() { lock (Mail.Gate) return [.. Shelf.Slots.Select(x => Look(x.Uid.ToString(), x.Letter.Bytes, !x.Letter.Flags.Contains("\\Seen")))]; }
     public override int In(FolderKind kind) { lock (Mail.Gate) return Mail.Used(kind == FolderKind.Deleted ? "\\Trash" : "\\Sent").Slots.Count; }
+    public override Seen[] Lying(FolderKind kind) { lock (Mail.Gate) return [.. Mail.Used(kind switch { FolderKind.Deleted => "\\Trash", FolderKind.Sent => "\\Sent", _ => "\\Drafts" }).Slots.Select(x => Look(x.Uid.ToString(), x.Letter.Bytes, !x.Letter.Flags.Contains("\\Seen")))]; }
+    /// <summary>The draft disappears, and a copy of what went out appears in Sent.</summary>
+    public override Task SendAsync(string subject)
+    {
+        var old = One(subject); var m = MimeMessage.Load(new MemoryStream(old.Bytes)); if (anew) m.MessageId = Guid.NewGuid().ToString("N") + "@phone.example";
+        Mail.Remove(old); Mail.Deliver(Mail.Used("\\Sent").Name, GraphMail.World.Bytes(m), DateTimeOffset.UtcNow, "\\Seen", "\\Sent"); Sent(); return Task.CompletedTask;
+    }
     void Store(MimeMessage m) => Mail.Deliver(Shelf.Name, GraphMail.World.Bytes(m), DateTimeOffset.UtcNow, "\\Draft \\Seen", "\\Draft");
     public override Task BeginAsync(MimeMessage draft) { Store(draft); return Task.CompletedTask; }
     /// <summary>A message on such a server never changes. Another program stores the new version and takes the old one away, under the same message id.</summary>
@@ -169,7 +210,7 @@ sealed class Near(Far far, string folder) : IAsyncDisposable
         Drafts = new(Path.Combine(folder, "drafts"), Clock); Box = new(mail, Formats, Drafts, Path.Combine(folder, "index"), far.Clock); Planner = new(Box, Drafts, Formats, Clock);
         Outbox = new(mail, Drafts, Formats, Path.Combine(folder, "outbox"), far.Clock);
         Online = new(Box, Drafts, Planner, Formats, Clock) { Wanted = () => Wanted, Open = id => { lock (Open) return Open.Contains(id); } };
-        Online.News += n => { lock (News) News.Add(n); };
+        Online.News += n => { lock (News) News.Add(n); }; Outbox.Objection = Online.ObjectionAsync;
         await far.RunAsync(Box.StartAsync(default)); await far.RunAsync(Outbox.StartAsync(default));
         await far.UntilAsync(() => Box.Status is { IndexComplete: true, Busy: false }, "the index"); Online.Start(TimeSpan.FromSeconds(5));
         return this;

@@ -4,7 +4,7 @@ namespace Correspo.Shell;
 public enum MailCommand
 {
     New, NewMeeting, NewOnline, Reply, ReplyAll, Forward, ForwardAsAttachment, ReplyWithMeeting,
-    Delete, DeletePermanently, Archive, Junk, Move, Copy, ToggleRead, MarkRead, MarkUnread, ToggleFlag, Flag, Complete, ClearFlag, Categorise,
+    Delete, DeletePermanently, BringBack, Archive, Junk, Move, Copy, ToggleRead, MarkRead, MarkUnread, ToggleFlag, Flag, Complete, ClearFlag, Categorise,
     Open, OpenTab, Recall, Resend, Print, SaveAs, Source, WholeSubject, FindFromSender, Undo
 }
 
@@ -14,7 +14,7 @@ public static class Commands
     static Capability Needs(MailCommand c) => c switch
     {
         MailCommand.Delete or MailCommand.DeletePermanently => Capability.Delete,
-        MailCommand.Archive or MailCommand.Junk or MailCommand.Move or MailCommand.Copy => Capability.Move,
+        MailCommand.Archive or MailCommand.Junk or MailCommand.Move or MailCommand.BringBack or MailCommand.Copy => Capability.Move,
         MailCommand.ToggleRead or MailCommand.MarkRead or MailCommand.MarkUnread or MailCommand.ToggleFlag or MailCommand.Flag or MailCommand.Complete or MailCommand.ClearFlag or MailCommand.Categorise => Capability.ChangeState,
         MailCommand.Recall => Capability.Recall,
         MailCommand.NewMeeting or MailCommand.NewOnline or MailCommand.ReplyWithMeeting => Capability.Calendar,
@@ -34,6 +34,7 @@ public static class Commands
         if (Needs(command) != Capability.None && rows.Select(r => r.Key.Account).Distinct().Select(a => desk.Obstacle(Needs(command), a)).FirstOrDefault(w => w != null) is { } no) return no;
         if (rows.Count == 0) return "Select a message first.";
         if (drafts && command is not (MailCommand.Delete or MailCommand.Open or MailCommand.OpenTab or MailCommand.WholeSubject)) return "This is a draft. Open it to edit or send it.";
+        if (command == MailCommand.BringBack && !rows.All(r => desk.Deleted(r.Header))) return "Only messages in Deleted Items can be brought back.";
         if (rows.Count > 1 && command is MailCommand.Reply or MailCommand.ReplyAll or MailCommand.Recall or MailCommand.Resend or MailCommand.Print or MailCommand.Source or MailCommand.ReplyWithMeeting or MailCommand.WholeSubject or MailCommand.FindFromSender)
             return "Select one message for this.";
         if (command == MailCommand.Recall && !rows[0].Header.Outgoing) return "Only messages you sent can be recalled.";
@@ -58,6 +59,7 @@ public static class Commands
             case MailCommand.Forward or MailCommand.ForwardAsAttachment: await ForwardAttachedAsync(window, rows); break;
             case MailCommand.Delete: await desk.DeleteAsync(window, rows, false); break;
             case MailCommand.DeletePermanently: await desk.DeleteAsync(window, rows, true); break;
+            case MailCommand.BringBack: await desk.BringBackAsync(rows); break;
             case MailCommand.Archive: await desk.MoveAsync(rows, FolderKind.Archive, "Archived"); break;
             case MailCommand.Junk: await (InJunk(desk, rows) ? desk.MoveAsync(rows, FolderKind.Inbox, "Moved to Inbox") : desk.MoveAsync(rows, FolderKind.Junk, "Moved to Junk Email")); break;
             case MailCommand.Move: if (FolderPicker.Ask(window, "Move to folder", rows[0].Key.Account) is { } to) await desk.MoveAsync(rows, to); break;
@@ -89,8 +91,12 @@ public static class Commands
             case MailCommand.FindFromSender: Owner(window)?.Find($"from:{Quote(rows[0].Header.From.Address)}"); break;
             case MailCommand.Undo: await desk.UndoAsync(); return;
         }
-        if (window is MessageWindow own && rows.Count == 1 && command != MailCommand.Copy && Needs(command) is Capability.Delete or Capability.Move) await own.LeaveAsync(rows[0]);
-        if (window is MainWindow home && command != MailCommand.Copy && Needs(command) is Capability.Delete or Capability.Move) foreach (var r in rows) await home.LeaveTabAsync(r);
+        await desk.Guard(ThenAsync, "The window could not follow what you did.");
+        async Task ThenAsync()
+        {
+            if (window is MessageWindow own && rows.Count == 1 && command != MailCommand.Copy && Needs(command) is Capability.Delete or Capability.Move) await own.LeaveAsync(rows[0]);
+            if (window is MainWindow home && command != MailCommand.Copy && Needs(command) is Capability.Delete or Capability.Move) foreach (var r in rows) await home.LeaveTabAsync(r);
+        }
     }
     /// <summary>In Junk Email the same command says the opposite and brings the mail back.</summary>
     static bool InJunk(Desk desk, IReadOnlyList<MessageRow> rows) => rows.Count > 0 && rows.All(r => desk.Work.Folder(r.Key.Account, FolderKind.Junk)?.Id == r.Header.FolderId);
@@ -138,6 +144,8 @@ public static class Commands
         yield return Group("Follow up", FlagMenu(window, rows), MailCommand.Flag);
         yield return Group("Categorise", CategoryMenu(window, rows), MailCommand.Categorise);
         yield return new Separator();
+        // Whoever opens this menu in Deleted Items is looking for the way out of it.
+        if (rows.Count > 0 && rows.All(r => !r.Key.IsLocalDraft && desk.Deleted(r.Header))) yield return Item("Bring back", MailCommand.BringBack);
         yield return Item("Archive", MailCommand.Archive, "Backspace");
         yield return Item("Move to…", MailCommand.Move, "Ctrl+Shift+V");
         yield return Item("Copy to…", MailCommand.Copy, "Ctrl+Shift+Y");
@@ -216,7 +224,7 @@ public static class Commands
             else if (rows.Count == 1 && target.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) await File.WriteAllTextAsync(target, await PrintWindow.TextAsync(desk, rows[0]), new System.Text.UTF8Encoding(true), desk.Work.Life);
             else foreach (var r in rows) { string to = rows.Count == 1 ? target : Files.Free(target, Named(r)); await File.WriteAllBytesAsync(to, await desk.ExportAsync(r, desk.Work.Life)); if (rows.Count > 1) await desk.Saved.NoteAsync(desk.Saved.Code(), to, null, r.Header); }
             if (rows.Count == 1) await desk.Saved.NoteAsync(desk.Saved.Code(), target, null, rows[0].Header);
-            if (rows.Count == 1) desk.Say("Saved " + Path.GetFileName(target), "Show in folder", () => _ = FileManager.ShowAsync(desk, target)); else desk.Say("Saved " + Plural(rows.Count, "message"));
+            if (rows.Count == 1) FileManager.Offer(desk, window, "Saved " + Path.GetFileName(target), target); else desk.Say("Saved " + Plural(rows.Count, "message"));
         }, "Could not save the message.");
     }
 }

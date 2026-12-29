@@ -139,7 +139,15 @@ sealed partial class FakeGraphOther
         switch (a.Method, action)
         {
             case ("GET", "instances"): var (from, to) = Window(); return Paged(Occurrences(found).Where(e => Overlaps(e, from, to)), a, query);
-            case ("GET", _): return Json(Shown(found, a));
+            case ("GET", _):
+                var shown = Shown(found, a);
+                // Named by hand, and only for the series itself.
+                if (Events.ContainsKey(id) && found["recurrence"] is JsonObject && changed.GetValueOrDefault(id) is var apart)
+                {
+                    if (query.GetValueOrDefault("$select", "").Contains("cancelledOccurrences")) shown["cancelledOccurrences"] = new JsonArray([.. (apart ?? []).Where(d => d.Value == null).Select(d => (JsonNode)$"OID.{id}.{d.Key:yyyy-MM-dd}")]);
+                    if (query.GetValueOrDefault("$expand", "").Contains("exceptionOccurrences")) shown["exceptionOccurrences"] = new JsonArray([.. (apart ?? []).Where(d => d.Value != null).Select(d => (JsonNode)new JsonObject { ["id"] = d.Value!["id"]!.GetValue<string>() })]);
+                }
+                return Json(shown);
             case ("DELETE", _): if (Is(found, "isOrganizer")) Tell("cancel", Guests(found)); Remove(id); return None(HttpStatusCode.NoContent);
             case ("PATCH", _): return Json(Shown(Change(id, found, a.Body!), a));
             case (_, "cancel"):
@@ -217,7 +225,13 @@ sealed partial class FakeGraphOther
                 var kept = e[name] as JsonArray ?? []; var names = value!.AsArray().Select(p => Said(p!.AsObject(), "id")).ToList();
                 e[name] = new JsonArray([.. kept.Where(p => !names.Contains(Said(p!.AsObject(), "id"))).Concat(value.AsArray()).Select(p => p!.DeepClone())]);
             }
-            else e[name] = value?.DeepClone();
+            else
+            {
+                var old = e[name] as JsonArray; e[name] = value?.DeepClone(); if (name != "attendees") continue;
+                // Whoever stays in the list keeps the answer they gave.
+                foreach (var a in e[name]!.AsArray().Select(a => a!.AsObject())) if (a["status"] == null && old?.FirstOrDefault(o => Of(o!) == Of(a))?["status"] is { } given) a["status"] = given.DeepClone();
+                static string Of(JsonNode a) => a["emailAddress"]!["address"]!.GetValue<string>().ToLowerInvariant();
+            }
         if (changes.ContainsKey("start")) { e["originalStartTimeZone"] = null; e.Remove("originalStartTimeZone"); if (Events.ContainsKey(id)) changed.Remove(id); }
         if (Events.ContainsKey(id)) e["type"] = e["recurrence"] is JsonObject ? "seriesMaster" : "singleInstance";
         Store(e); e["changeKey"] = "k" + ++states;

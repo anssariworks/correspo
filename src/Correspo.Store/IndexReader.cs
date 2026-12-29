@@ -20,11 +20,12 @@ internal sealed record DraftSet(IReadOnlyList<(Draft Draft, string Text)> Items,
 }
 
 /// <summary>Every question asked of the index. Runs on a read-only connection, inside one snapshot.</summary>
-internal sealed class IndexReader(Headers headers, SearchContext context)
+/// <param name="own">What an email says itself, above what it quotes.</param>
+internal sealed class IndexReader(Headers headers, SearchContext context, Func<string, string> own)
 {
     const int SnippetRows = 200;
 
-    readonly record struct Hit(long Id, long Version, long Subject, string Mid, long Standing, long Date, bool Notice);
+    readonly record struct Hit(long Id, long Version, long Subject, string Mid, long Standing, long Date, bool Notice, bool Quoted, int Away);
     /// <summary>Both empty for mail that belongs to no subject folder.</summary>
     readonly record struct Name(string Uid, string Text);
 
@@ -123,6 +124,9 @@ internal sealed class IndexReader(Headers headers, SearchContext context)
         public long Subject;
         public string Title = "", Missing = "";
         public Node? Search;
+        public SearchSql? Sql;
+        /// <summary>What is found in Deleted Items and Junk is only counted.</summary>
+        public bool Away;
     }
 
     public MessageList List(Db db, ListScope scope, BoxFilter filter, DraftSet drafts, CancellationToken cancel)
@@ -131,8 +135,19 @@ internal sealed class IndexReader(Headers headers, SearchContext context)
         var accounts = Accounts.Of(db, scope.Kind == ScopeKind.Folder ? null : scope.Account);
         var plan = Compile(db, scope, accounts);
         string box = filter switch { BoxFilter.Inbox => " AND m.outgoing=0 AND m.draft=0", BoxFilter.Sent => " AND m.outgoing=1 AND m.draft=0", _ => "" };
-        var hits = db.Once($"SELECT m.id, m.version, m.subject, m.mid, m.outgoing, m.date, m.account, m.notice FROM message m WHERE m.gone=0 AND {plan.Where}{box} ORDER BY m.date DESC, m.id DESC",
-            r => new Hit(r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetString(3), accounts.Standing(r.GetInt64(6), r.GetInt64(4)), r.GetInt64(5), r.GetInt64(7) == 1), plan.Values);
+        // Mail that says it itself comes first, and then mail that only quotes it. An email nobody has looked at yet counts as the first.
+        bool wordy = SearchQuery.ReadsText(plan.Search), divided = wordy && plan.Sql != null;
+        string quoted = divided ? $"m.quoted=1 AND NOT {plan.Sql!.Own(plan.Search!)}" : "0";
+        string absent = plan.Away ? $"CASE WHEN m.zone<>2 THEN 0 WHEN m.folder IN (SELECT id FROM folder WHERE kind={(int)FolderKind.Outbox}) THEN 2 ELSE 1 END" : "0";
+        var hits = db.Once($"SELECT m.id, m.version, m.subject, m.mid, m.outgoing, m.date, m.account, m.notice, {quoted}, {absent} FROM message m WHERE m.gone=0 AND {plan.Where}{box} ORDER BY {(divided ? "9, " : "")}m.date DESC, m.id DESC",
+            r => new Hit(r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetString(3), accounts.Standing(r.GetInt64(6), r.GetInt64(4)), r.GetInt64(5), r.GetInt64(7) == 1, r.GetInt64(8) == 1, r.GetInt32(9)), plan.Values);
+        int away = 0;
+        if (plan.Away)
+        {
+            var there = hits.Where(h => h.Away == 1).Select(h => h.Mid).ToHashSet(); hits.RemoveAll(h => h.Away != 0);
+            // One with another copy among the results isn't missing.
+            if (there.Count > 0) { there.ExceptWith(hits.Select(h => h.Mid)); away = there.Count; }
+        }
 
         var names = new Dictionary<(long, bool), Name>();
         Name NameOf(long id, bool notice = false)
@@ -151,7 +166,7 @@ internal sealed class IndexReader(Headers headers, SearchContext context)
             if (plan.Drafts && drafts.Online.Count > 0 && drafts.Online.Contains(header.Key)) continue;
             var name = NameOf(hit.Subject, hit.Notice);
             string? snippet = shown.Length > 0 && rows.Count < SnippetRows ? Snippet(header, db.Text("SELECT text FROM body WHERE id=$1", hit.Id), shown) : null;
-            rows.Add((hit.Date, new(header, name.Uid, name.Text, snippet, copies?.Select(c => headers.Get(db, c.Id, c.Version).Key).ToArray())));
+            rows.Add((hit.Date, new(header, name.Uid, name.Text, snippet, copies?.Select(c => headers.Get(db, c.Id, c.Version).Key).ToArray()) { Quoted = hit.Quoted }));
         }
 
         if (plan.Drafts && filter == BoxFilter.All && drafts.Items.Count > 0)
@@ -162,15 +177,16 @@ internal sealed class IndexReader(Headers headers, SearchContext context)
                 long subject = SubjectOf(db, draft);
                 if (plan.Subject != 0 && plan.Subject != subject) continue;
                 var header = DraftSet.Header(draft, text, db.Text("SELECT f.name FROM folder f JOIN account a ON a.id = f.account WHERE a.name=$1 AND f.kind=$2", draft.Account, (int)FolderKind.Drafts) ?? "");
-                if (plan.Search != null && !new DraftText(header, AccountText(db, draft.Account), text).Matches(plan.Search)) continue;
+                string account = plan.Search != null ? AccountText(db, draft.Account) : "";
+                if (plan.Search != null && !new DraftText(header, account, text).Matches(plan.Search)) continue;
                 var name = NameOf(subject);
-                rows.Add((header.Sent.UtcTicks, new(header, name.Uid, name.Text, shown.Length > 0 ? Snippet(header, text, shown) : null)));
+                rows.Add((header.Sent.UtcTicks, new(header, name.Uid, name.Text, shown.Length > 0 ? Snippet(header, text, shown) : null) { Quoted = wordy && !new DraftText(header, account, own(text)).Matches(plan.Search!) }));
             }
-            rows = [.. rows.OrderByDescending(r => r.Date)];
+            rows = [.. rows.OrderBy(r => r.Row.Quoted).ThenByDescending(r => r.Date)];
         }
 
         // Text that is still to be read, and text that could not be read, matter only to a search that looks at text.
-        bool wordy = SearchQuery.ReadsText(plan.Search), complete = Synced(db, plan.Only), indexed = !wordy || db.Number("SELECT EXISTS(SELECT 1 FROM message WHERE indexed=0 AND tries=0 AND gone=0)") == 0;
+        bool complete = Synced(db, plan.Only), indexed = !wordy || db.Number("SELECT EXISTS(SELECT 1 FROM message WHERE indexed=0 AND tries=0 AND gone=0)") == 0;
         long unreadable = !wordy ? 0 : db.Once($"SELECT count(*) FROM message m WHERE m.indexed=0 AND m.tries>0 AND m.gone=0 AND {plan.Area}{box}", r => r.GetInt64(0), plan.AreaValues)[0];
         string? notice = plan.Missing.Length > 0 ? plan.Missing
             : plan.Shortened ? "This search is very long, so only its first part was used."
@@ -180,7 +196,7 @@ internal sealed class IndexReader(Headers headers, SearchContext context)
             : !complete ? "Your mail is still arriving, so older messages may be missing."
             : !indexed ? "Still indexing, so some may be missing."
             : unreadable > 0 ? $"The text of {(unreadable == 1 ? "1 message" : $"{unreadable:N0} messages")} could not be read." : null;
-        return new(scope, filter, rows.ConvertAll(r => r.Row), complete && indexed && !plan.Shortened && !(plan.Drafts && drafts.Failed), notice, plan.Title);
+        return new(scope, filter, rows.ConvertAll(r => r.Row), complete && indexed && !plan.Shortened && !(plan.Drafts && drafts.Failed), notice, plan.Title) { Away = scope.Within == null ? away : 0 };
     }
 
     static bool Synced(Db db, IReadOnlySet<string>? only) => only != null
@@ -223,19 +239,20 @@ internal sealed class IndexReader(Headers headers, SearchContext context)
             case ScopeKind.Search:
                 var query = new SearchQuery(scope.Query ?? "", context);
                 if (scope.Within != null) plan = Compile(db, scope.Within, accounts);
-                // Like Outlook, a search of everything leaves Deleted Items and Junk alone unless the query names a folder.
-                else (plan.Where, plan.Title, plan.Drafts) = (SearchQuery.NamesFolder(query.Root) ? "1" : "m.zone<>2", "All mail", true);
+                // Like Outlook, a search of everything leaves Deleted Items and Junk alone unless the query names a folder. It says how much it left there.
+                else (plan.Where, plan.Title, plan.Drafts, plan.Away) = (query.Root == null ? "m.zone<>2" : "1", "All mail", true, query.Root != null && !SearchQuery.NamesFolder(query.Root));
                 plan.Title = "Results in " + plan.Title;
                 plan.Shortened |= query.Shortened;
                 plan.Unknown ??= query.Unknown;
                 plan.Misread ??= query.Misread;
-                (plan.Area, plan.AreaValues) = (plan.Where, plan.Values.ToArray());
+                (plan.Area, plan.AreaValues) = (plan.Where + (plan.Away ? " AND m.zone<>2" : ""), plan.Values.ToArray());
                 if (query.Root is { } root)
                 {
                     var folders = db.All("SELECT id, title, account FROM folder", r => (r.GetInt64(0), Folding.Fold(r.GetString(1)), r.GetInt64(2)));
                     var names = db.All("SELECT id, json FROM account", r => (r.GetInt64(0), Folding.Fold(Describe(Headers.Parse<Account>(r.GetString(1))))));
                     // In a folder every copy is a row of its own and speaks for itself.
-                    plan.Where += " AND " + new SearchSql(plan.Values, folders, names, plan.Exact ? null : accounts).Condition(root);
+                    plan.Sql = new(plan.Values, folders, names, (table, expression) => SearchSql.Occurs(db, table, expression), plan.Exact ? null : accounts);
+                    plan.Where += " AND " + plan.Sql.Condition(root);
                     plan.Search = plan.Search == null ? root : new Node.All([plan.Search, root]);
                 }
                 if (accounts.Names != null) plan.Only = accounts.Names;
@@ -273,6 +290,6 @@ internal sealed class IndexReader(Headers headers, SearchContext context)
         if (body != null && inBody.Length > 0 && Snippets.Around(body, inBody) is { } line) return line;
         var inFiles = terms.Where(t => t.Field is Field.Any or Field.Attachment).ToArray();
         return header.AttachmentNames.FirstOrDefault(name => Folding.Fold(name) is var folded
-            && inFiles.Any(t => Folding.Find(folded, t.Words, !t.Exact) != null || (!t.Exact && SearchSql.Fragment(t) is { } part && folded.Contains(part, StringComparison.Ordinal))));
+            && inFiles.Any(t => Folding.Find(folded, t.Words, !t.Exact) != null || (SearchSql.Fragment(t) is { } part && folded.Contains(part, StringComparison.Ordinal))));
     }
 }

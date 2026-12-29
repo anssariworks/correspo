@@ -31,5 +31,7 @@ public sealed record Advice(string Name, string? Wrong = null, string? NeedsApp 
 public sealed record ImapSettings(MailServer Incoming, MailServer Outgoing, bool Gmail)
 {
     public Advice? Advice { get; init; }
+    /// <summary>The service puts what was sent into Sent by itself, a moment after it took it.</summary>
+    public bool FilesSent { get; init; }
     public static ImapSettings Google { get; } = new(new("imap.gmail.com", 993, Encryption.Tls), new("smtp.gmail.com", 465, Encryption.Tls), true);
 }

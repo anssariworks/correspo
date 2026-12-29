@@ -4,6 +4,7 @@ There is one folder per processor type under dist, and every build updates it in
 The program in it is never taken away, so a pin on the taskbar stays (InPlace.ps1).
 -Wait lets the new version wait until an open Correspo is closed. Because nothing keeps the source's history, the package of the version before is kept once, as a zip under dist\previous.
 -Installer also makes what is published: a setup program, a portable zip and the files that installed copies update themselves from, in dist\release. docs\RELEASING.md says how that goes on.
+ It is made only from a source for which a complete run of Verify.ps1 has passed. A single character changed since then means another run.
 #>
 [CmdletBinding()]
 param([ValidateSet('arm64','x64','both')] [string]$Architecture='both', [switch]$Zip, [switch]$Wait, [switch]$Installer, [string]$UpdateFeed='')
@@ -19,6 +20,12 @@ $packId='CorrespoMail'
 $vpk=Join-Path $PSScriptRoot '.tools\vpk\vpk.exe'
 if($Installer -and !(Test-Path -LiteralPath $vpk)){ throw "The installer is made by Velopack's tool, which is missing. Get it once with: & '$dotnet' tool install vpk --version 1.2.161 --tool-path '$PSScriptRoot\.tools\vpk'" }
 if($UpdateFeed -and $UpdateFeed -notmatch '^https://github\.com/[\w.-]+/[\w.-]+/?$'){ throw 'The update feed has to be the address of a project on GitHub, such as https://github.com/name/correspo.' }
+
+if($Installer){
+    . "$PSScriptRoot\Source.ps1"
+    $complete=if(Test-Path "$PSScriptRoot\evidence\complete.json"){ Get-Content "$PSScriptRoot\evidence\complete.json" -Raw -Encoding UTF8 | ConvertFrom-Json }
+    if(!$complete -or $complete.source -ne (Get-SourceMark $PSScriptRoot)){ throw 'There is no complete run of the checks that passed for exactly this source. Run .\Verify.ps1 first, without -Area.' }
+}
 
 # Everything a finished package has to have. What fails here never reaches the folder in use.
 function Test-Package([string]$Folder,[string]$Target){

@@ -140,7 +140,7 @@ sealed class KeptPictures(string folder, Func<Uri, CancellationToken, Task<byte[
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         if (silent.TryGetValue(address.Host, out var until)) if (clock.GetUtcNow() < until) throw new HttpRequestException("This server didn't answer a moment ago."); else silent.TryRemove(address.Host, out _);
-        return await FetchAsync(address, path).WaitAsync(cancel);
+        return await FetchAsync(address, path).LetGo().WaitAsync(cancel);
     }
     async Task RefreshAsync(Uri address, string path) { try { await FetchAsync(address, path); } catch (Exception) { } } // the known picture stays
     /// <summary>Two emails that show one logo at the same moment ask for it once. It is fetched to its end, whoever leaves meanwhile: the next email shows it too.</summary>

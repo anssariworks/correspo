@@ -54,8 +54,8 @@ public sealed partial class MainWindow
     ReaderView Second()
     {
         var view = new ReaderView(Desk, this) { Ground = shades.Shade(readFrame), Searched = () => aside?.Words ?? [] }.Id("Reader.Tab"); stage.Children.Add(view);
-        view.WholeSubject += OpenSubject; view.OpenAnswer += r => _ = OpenMessageAsync(r.Key);
-        view.SurfaceKey += (_, e) => { if (Press(e.Key, e.Modifiers, PressFrom.Reader)) e.Handled = true; };
+        view.WholeSubject += OpenSubject; view.OpenAnswer += r => Follow(r.Key);
+        view.SurfaceKey += (_, e) => { if (Press(e.Key, e.Modifiers, PressFrom.Reader, e.Repeat)) e.Handled = true; };
         // As in a window of its own: it counts as read once it is on screen, and "Mark as unread" is not undone by coming back to it.
         view.Displayed += r => { if (mails.FirstOrDefault(m => m.Row.Key == r.Key) is not { Seen: false } tab) return; tab.Seen = true; if (r.Header.Unread && Pref.MarkRead != MarkRead.Never) _ = Desk.SetUnreadAsync([r], false, true); };
         return view;

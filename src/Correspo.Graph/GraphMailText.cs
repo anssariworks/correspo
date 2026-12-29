@@ -35,7 +35,7 @@ internal sealed class GraphMailText(GraphClient client)
         JsonElement message = replies[0].Body; var files = List(replies[1].Body, "value").ToArray();
         if (Text(message, "@odata.type").Contains("eventMessage", StringComparison.OrdinalIgnoreCase) || Part(message, "body") is not { } body || Known(replies[1].Body, "@odata.nextLink") != null) return null;
         string text = Text(body, "content"); bool plain = Text(body, "contentType").Equals("text", StringComparison.OrdinalIgnoreCase);
-        if (text.Length == 0 || files.Any(Odd)) return null;
+        if (text.Length == 0 || files.Any(Odd) || !plain && Formats.MessageFormats.Empty(text)) return null;
         if ((plain || text.AsSpan(0, Math.Min(text.Length, 4000)).Contains("converted from text", StringComparison.OrdinalIgnoreCase)) && files.Sum(Size) < Light) return null;
         return new()
         {

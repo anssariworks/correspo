@@ -112,6 +112,7 @@ public sealed class StoreSubjectFolderChecks : IChecks
     public async Task RunAsync(Suite suite)
     {
         await Grouping(suite);
+        await Clients(suite);
         await Letters(suite);
         await Persistence(suite);
         await Folders(suite);
@@ -174,6 +175,51 @@ public sealed class StoreSubjectFolderChecks : IChecks
         suite.Check(viaA == viaB && viaA is { Count: 6 } && viaA.Id == merged, "both old ids lead to the merged folder", viaA + " / " + viaB);
         suite.Equal(6, (await w.Box.ListAsync(ListScope.Subject(other.Id), BoxFilter.All, None)).Rows.Count, "a list asked for by an old id shows the merged folder");
         suite.Equal(null, await w.Box.SubjectAsync("not-an-id", None), "an unknown id resolves to nothing");
+    }
+
+    /// <summary>Two clients who both write "Invoice", in every order in which four emails can arrive. A first sync brings the newest first, so the answers often come before what they answer.</summary>
+    static async Task Clients(Suite suite)
+    {
+        await using var w = new StoreWorld(suite, "clients");
+        var orders = Orders([0, 1, 2, 3]).ToArray();
+        // Every story: the two emails of the clients, and two more. Each order of each story has a title of its own.
+        (string Name, bool Apart, Func<string, string, (string Title, MailAddress From, MailAddress[] To, MailAddress[] Cc, string Id, string? Reply)[]> Mail)[] stories =
+        [
+            ("both are passed on to the same colleague", true, (t, n) => [(t, Nora, [Me], [], n + "a", null), (t, Omar, [Me], [], n + "b", null), ("Fw: " + t, Me, [Lina], [], n + "c", n + "a"), ("Fw: " + t, Me, [Lina], [], n + "d", n + "b")]),
+            ("one is passed on, and the other client writes with that colleague in Cc", true, (t, n) => [(t, Nora, [Me], [], n + "a", null), (t, Omar, [Me], [Lina], n + "b", null), ("Fw: " + t, Me, [Lina], [], n + "c", n + "a"), ("Re: " + t, Lina, [Me], [], n + "d", n + "c")]),
+            ("the colleague is in Cc of both, and one is passed on", true, (t, n) => [(t, Nora, [Me], [Lina], n + "a", null), (t, Omar, [Me], [Lina], n + "b", null), ("Fw: " + t, Me, [Lina], [], n + "c", n + "a"), ("Re: " + t, Me, [Omar], [Lina], n + "d", n + "b")]),
+            ("the colleague is in Cc of both, and writes about it without answering either", true, (t, n) => [(t, Nora, [Me], [Lina], n + "a", null), (t, Omar, [Me], [Lina], n + "b", null), (t, Lina, [Me], [], n + "c", null), ("Re: " + t, Me, [Nora], [Lina], n + "d", n + "a")]),
+            ("they are passed on to two colleagues", true, (t, n) => [(t, Nora, [Me], [], n + "a", null), (t, Omar, [Me], [], n + "b", null), ("Fw: " + t, Me, [Lina], [], n + "c", n + "a"), ("Fw: " + t, Me, [Hadi], [], n + "d", n + "b")]),
+        ];
+        var placed = stories.SelectMany((s, i) => orders.Select((o, j) => (Story: i, Order: o, Mail: s.Mail($"Invoice {i} {j}", $"<{i}.{j}."), Sent: new MessageHeader[4]))).ToArray();
+        await w.OpenAsync(suite);
+        for (int step = 0; step < 4; step++)
+        {
+            foreach (var p in placed) { var m = p.Mail[p.Order[step]]; p.Sent[p.Order[step]] = w.Mail(m.Title, m.From, m.To, cc: m.Cc, mid: m.Id + "@mail.example>", reply: m.Reply is { } r ? r + "@mail.example>" : null); }
+            await w.Box.SyncAsync(None);
+        }
+        var torn = new List<string>();
+        foreach (var group in placed.GroupBy(p => p.Story))
+        {
+            int together = 0; string example = "";
+            foreach (var p in group)
+            {
+                string[] at = new string[4]; for (int i = 0; i < 4; i++) at[i] = await w.SubjectOf(p.Sent[i]);
+                if (at[0] == at[1]) { together++; example = string.Join(' ', p.Order); }
+                // Whatever answers or passes on an email stands with it.
+                for (int i = 2; i < 4; i++) if (p.Mail[i].Reply is { } to && Array.FindIndex(p.Mail, m => m.Id == to) is >= 0 and var known && at[i] != at[known]) torn.Add($"{stories[group.Key].Name}: {string.Join(' ', p.Order)}");
+            }
+            suite.Equal(0, together, $"two clients with one title stay apart when {stories[group.Key].Name}, in each of 24 orders{(together > 0 ? ", for example " + example : "")}");
+        }
+        suite.Equal("", string.Join(" | ", torn.Take(4)), "and every answer stands with the email it answers");
+
+        // What I begin on my own goes to the client it is for, also when the address came last.
+        var old = w.Mail("Brochure", Nora); var other = w.Mail("Brochure", Omar); await w.Box.SyncAsync(None);
+        var begun = w.Mail("Brochure", Me, [], folder: "drafts", id: "mine", mid: "<mine@mail.example>", with: h => h with { Draft = true, Outgoing = false }); await w.Box.SyncAsync(None);
+        w.Provider.Put(begun with { To = [Nora] }); await w.Box.SyncAsync(None); w.Provider.Put(begun with { To = [Nora], Draft = false, Outgoing = true, FolderId = "sent" }); await w.Box.SyncAsync(None);
+        suite.Check(await w.SubjectOf(begun) == await w.SubjectOf(old) && await w.SubjectOf(old) != await w.SubjectOf(other), "an email I begin without an address stands with its client once it is sent");
+
+        static IEnumerable<int[]> Orders(int[] of) => of.Length == 1 ? [of] : of.SelectMany(x => Orders([.. of.Where(y => y != x)]).Select(rest => (int[])[x, .. rest]));
     }
 
     static async Task Letters(Suite suite)

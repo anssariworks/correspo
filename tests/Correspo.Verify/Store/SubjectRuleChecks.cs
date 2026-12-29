@@ -554,7 +554,7 @@ public sealed class StoreSubjectRuleChecks : IChecks
     }
 
     /// <summary>Takes away what only a later version brought.</summary>
-    static void Later(Microsoft.Data.Sqlite.SqliteConnection c) { foreach (string table in (string[])["kept", "picture", "shown"]) Run(c, "DROP TABLE " + table); }
+    static void Later(Microsoft.Data.Sqlite.SqliteConnection c) { foreach (string table in (string[])["kept", "picture", "shown"]) Run(c, "DROP TABLE " + table); Run(c, StoreWorld.Undivided); }
 
     static async Task Upgrade(Suite suite)
     {
