@@ -23,7 +23,7 @@ You still have to respond.
 </p>
 <p align="center"><sub>No administrator needed &nbsp; · &nbsp; <a href="https://github.com/anssariworks/correspo/releases/latest">Portable ZIPs and what's new</a></sub></p>
 
-## Eight reasons it exists
+## What's so special
 
 <table>
 <tr>
@@ -71,7 +71,7 @@ The wheel was fine, so I didn't reinvent it. The list, the email and the buttons
 <td width="50%" valign="top">
 <img src="docs/images/colours.png" width="100%" alt="One window cut into six strips, each in other colours. The last one is pink on orange.">
 <h3>It doesn't have to look like this</h3>
-Twenty backgrounds, thirteen accent colours, and a colour picker for both. Put pink on top of orange, I don't care. The fun ends there.
+Twenty backgrounds, thirteen accent colours, and a colour picker for both. Put pink on top of orange, I don't care.
 </td>
 </tr>
 </table>
