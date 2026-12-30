@@ -58,7 +58,7 @@ sealed class NavigationChecks : IChecks
         await main.OpenAsync(single);
         await World.UntilAsync(() => main.Reader.Linked, "the count");
         World.Click(main.Reader.Count);
-        await World.UntilAsync(() => main.Place.Scope.Kind == ScopeKind.Subject && main.Rows.Count > 1, "the whole correspondence");
+        await World.UntilAsync(() => main.Place.Scope.Kind == ScopeKind.Subject && main.Rows.Count > 1 && main.Rows.All(r => r.Row.SubjectId == main.Place.Scope.Id), "the whole correspondence");
         await World.SettleAsync(150);
         suite.Equal(single.Key, main.Reader.Row!.Key, "the count keeps the email I was reading");
         suite.Equal(BoxFilter.All, main.Place.Filter, "and shows received and sent together");
@@ -127,7 +127,7 @@ sealed class NavigationChecks : IChecks
         await main.SetOrderAsync(SubjectOrder.Alphabetical);
         var names = main.SubjectList.Items.Cast<SubjectItem>().Select(s => s.Folder.Name).ToList();
         suite.Check(names.SequenceEqual(names.OrderBy(n => n, StringComparer.Create(System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.NumericOrdering))), "subjects sort alphabetically on request");
-        suite.Check(!main.Press(Key.Left, ModifierKeys.Alt, MainWindow.PressFrom.List) && !main.Press(Key.Right, ModifierKeys.Alt, MainWindow.PressFrom.List), "Alt+Left and Alt+Right do nothing");
+        var there = main.Place.Scope; await main.NavigateAsync(new Place(ListScope.Latest)); main.Press(Key.Left, ModifierKeys.Alt, MainWindow.PressFrom.List); await World.UntilAsync(() => main.Place.Scope == there, "the way back"); main.Press(Key.Right, ModifierKeys.Alt, MainWindow.PressFrom.List); await World.UntilAsync(() => main.Place.Scope == ListScope.Latest, "the way forward"); suite.Check(true, "Alt+Left goes back to where the user was, and Alt+Right forward again");
         suite.Equal(0, World.Unhandled.Count, "no unhandled errors");
     }
 }

@@ -20,7 +20,7 @@ public sealed class MessageWindow : FrameWindow
     {
         Shown = row.Key; desk.Windows.Add(this);
         caption = Caption(Heading(row));
-        reader = new ReaderView(desk, this) { Searched = () => words };
+        reader = new ReaderView(desk, this) { Searched = () => words }; reader.Timed(() => { if (reader.Row is { } open) reader.Update(open); });
         void Add(string hint, string caption, UIElement icon, MailCommand c) { var b = Tool(hint, icon, () => { if (reader.Row != null) _ = RunAsync(c, reader.Row); }, caption); b.MinHeight = Metric.Command; if (c == MailCommand.Delete) b.Red(); strip.Children.Add(b); }
         Add("Delete  Delete", "Delete", Symbol("\uE74D"), MailCommand.Delete); Add("Archive", "Archive", Symbol("\uE7B8", "ArchiveGreen"), MailCommand.Archive); Add("Move  Ctrl+Shift+V", "Move", Symbol("\uE8DE"), MailCommand.Move);
         Add("Flag  Insert", "Flag", FlagOf(FlagShape.Drawn, 16), MailCommand.ToggleFlag); Add("Print  Ctrl+P", "Print", Symbol("\uE749"), MailCommand.Print);
@@ -140,7 +140,7 @@ public sealed class DraftWindow : FrameWindow
         // What goes wrong while somebody writes here is said here, and stays until it is read.
         var told = new ToldBar(); Root.DockIn(told, Dock.Top); void OnNotice(Notice n) { if (n.Problem && (IsActive || compose.Speaking)) told.Say(n); } desk.Noticed += OnNotice; Closed += (_, _) => desk.Noticed -= OnNotice;
         Root.DockIn(new Border { Child = compose }.Tint("Paper"));
-        PreviewKeyDown += (_, e) => { if (compose.Press(e.Key == Key.System ? e.SystemKey : e.Key, With(e)) || Leaves(e.Key, With(e))) e.Handled = true; };
+        PreviewKeyDown += (_, e) => { if (MailEditorView.Wrote(e)) return; if (compose.Press(e.Key == Key.System ? e.SystemKey : e.Key, With(e)) || Leaves(e.Key, With(e))) e.Handled = true; };
         compose.SurfaceKey += (_, e) => { if (Leaves(e.Key, e.Modifiers)) e.Handled = true; }; bool Leaves(Key key, ModifierKeys held) { if (key != Key.W || held != ModifierKeys.Control) return false; Dispatcher.InvokeAsync(Close); return true; }
         Loaded += (_, _) => _ = compose.OpenAsync(true);
         Closing += OnClosing;
@@ -170,7 +170,7 @@ public sealed class PrintWindow : FrameWindow
 #if CHECKS
     internal MailReaderView View => view;
 #endif
-    PrintWindow(Desk desk, MessageRow row, RenderedMessage page, MessageContent content, MessagePictures pictures) : base(desk, "Print", 860, 780, 480, 360)
+    PrintWindow(Desk desk, MessageRow row, Func<RenderedMessage> made, MessageContent content, MessagePictures pictures) : base(desk, "Print", 860, 780, 480, 360)
     {
         Caption("Print", "\uE749"); WindowStartupLocation = WindowStartupLocation.CenterOwner;
         // Paper is white in every theme, and the message is printed in the colours it was sent in.
@@ -178,12 +178,12 @@ public sealed class PrintWindow : FrameWindow
         var print = Tool("Print", "\uE749", () => _ = desk.Guard(view.PrintAsync, "Could not print."), "Print");
         var pdf = Tool("Save as PDF", "\uEA90", async () =>
         {
-            if (FilePick.Save(this, "Save as PDF", Files.Titled(row.Header.Subject, ".pdf"), "PDF (*.pdf)|*.pdf", Naming.Of(row.Header, desk.Pref)) is { } path) await desk.Guard(async () => { if (await view.SavePdfAsync(path)) FileManager.Offer(desk, this, "Saved " + Path.GetFileName(path), path); else desk.Say("The PDF could not be saved.", problem: true); }, "Could not save the PDF.");
+            if (FilePick.Save(this, "Save as PDF", Files.Titled(row.Header.Subject, ".pdf"), "PDF (*.pdf)|*.pdf", Naming.Of(row.Header, desk.Pref)) is { } path) await desk.Guard(async () => { if (await view.SavePdfAsync(path)) FileManager.Saved(desk, this, [path]); else desk.Say("The PDF could not be saved.", problem: true); }, "Could not save the PDF.");
         }, "Save as PDF");
         var strip = Line(print, pdf); strip.Margin = new(Space.X3, Space.X1, Space.X3, Space.X2);
         Root.DockIn(strip, Dock.Top); Root.DockIn(view);
-        shown = () => view.ShowAsync(page, async (id, cancel) => page.RemoteImages.TryGetValue(id, out var address) ? await pictures.GetAsync(address) : content.Attachments.FirstOrDefault(a => a.Id == id) is { } a ? (await desk.Work.Mailbox.AttachmentAsync(row.Key, id, cancel), a.ContentType) : null, CancellationToken.None);
-        Loaded += (_, _) => { if (!quiet) _ = desk.Guard(shown, "Could not prepare the page."); };
+        shown = () => { var page = made(); return view.ShowAsync(page, async (id, cancel) => page.RemoteImages.TryGetValue(id, out var address) ? await pictures.GetAsync(address) : content.Attachments.FirstOrDefault(a => a.Id == id) is { } a ? (await desk.Work.Mailbox.AttachmentAsync(row.Key, id, cancel), a.ContentType) : null, CancellationToken.None); };
+        Loaded += (_, _) => { if (!quiet) _ = desk.Guard(shown, "Could not prepare the page."); }; view.Timed(() => { if (!quiet) _ = desk.Guard(shown, "Could not prepare the page."); });
         Closed += (_, _) => view.Dispose();
     }
     readonly Func<Task> shown; bool quiet;
@@ -214,10 +214,10 @@ public sealed class PrintWindow : FrameWindow
             string E(string s) => System.Net.WebUtility.HtmlEncode(s);
             var h = row.Header; var files = content.Attachments.Where(a => a.Listed).Select(a => a.Name).ToList();
             string Row(string label, string value) => value.Length == 0 ? "" : $"<tr><td style=\"padding:1pt 14pt 1pt 0;font-weight:bold;white-space:nowrap;vertical-align:top\">{label}</td><td dir=\"auto\">{E(value)}</td></tr>";
-            var head = $"<div style=\"font:10pt 'Segoe UI';color:#000;border-top:2pt solid #000;padding:8pt 0 12pt\"><table style=\"border-collapse:collapse;font:10pt 'Segoe UI'\">" +
+            string Head() => $"<div style=\"font:10pt 'Segoe UI';color:#000;border-top:2pt solid #000;padding:8pt 0 12pt\"><table style=\"border-collapse:collapse;font:10pt 'Segoe UI'\">" +
                 Row("From:", h.From.ToString()) + Row("Sent:", When.Long(h.Sent)) + Row("To:", string.Join("; ", h.To)) + Row("Cc:", string.Join("; ", h.Cc)) + Row("Subject:", h.Subject) + Row("Attachments:", string.Join("; ", files)) + "</table></div>";
             int body = page.Html.IndexOf("<body", StringComparison.OrdinalIgnoreCase), at = body < 0 ? 0 : page.Html.IndexOf('>', body) + 1;
-            return new PrintWindow(desk, row, page with { Html = page.Html.Insert(at, head) }, content, new MessagePictures(desk.Work.Pictures, desk.Work.Life));
+            return new PrintWindow(desk, row, () => page with { Html = page.Html.Insert(at, Head()) }, content, new MessagePictures(desk.Work.Pictures, desk.Work.Life));
     }
 }
 
@@ -227,9 +227,9 @@ public static class MessageSource
     public static void Show(Desk desk, FrameWindow owner, MessageRow row) => _ = desk.Guard(async () =>
     {
         var c = await desk.Work.Mailbox.ContentAsync(row.Key, desk.Work.Life); var h = row.Header;
-        var text = $"Format: {c.Native switch { BodyFormat.RichText => "Rich Text", BodyFormat.PlainText => "Plain text", _ => "HTML" }}\nSize: {FileSize(h.Size)}\nMessage ID: {h.InternetMessageId}\nSent: {h.Sent:F} ({h.Sent:zzz})\nReceived: {h.Received:F} ({h.Received:zzz})\n" +
+        string Text() => $"Format: {c.Native switch { BodyFormat.RichText => "Rich Text", BodyFormat.PlainText => "Plain text", _ => "HTML" }}\nSize: {FileSize(h.Size)}\nMessage ID: {h.InternetMessageId}\nSent: {h.Sent:F} ({h.Sent:zzz})\nReceived: {h.Received:F} ({h.Received:zzz})\n" +
             (c.Problem != null ? $"Problem: {c.Problem}\n" : "") + $"\nInternet headers\n{(string.IsNullOrWhiteSpace(c.InternetHeaders) ? "Not available for this message." : c.InternetHeaders)}";
-        var box = new TextBox { Text = text, IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new(0), Padding = new(18), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = Type.Mono, FontSize = 12 }.Named("Message details");
+        var box = new TextBox { Text = Text(), IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new(0), Padding = new(18), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = Type.Mono, FontSize = 12 }.Named("Message details"); box.Timed(() => box.Text = Text());
         new PreviewWindow(desk, "Message details", box) { Owner = owner }.Show();
     }, "Could not read the message details.");
 }
@@ -278,10 +278,11 @@ public sealed class AttachedMessage(Desk desk, FrameWindow owner)
         var top = new StackPanel { Margin = new(Metric.ReaderSide, Space.X3, Metric.ReaderSide, Space.X3) };
         foreach (var (field, value) in lines)
         {
-            var line = Wrapped("", field == "Subject" ? "Ink" : "Sub", Type.Secondary); line.Text = $"{field}: {value}"; line.Id("Attached." + field); top.Children.Add(line);
+            var line = Wrapped("", field == "Subject" ? "Ink" : "Sub", Type.Secondary); line.Timed(() => line.Text = $"{field}: {(field == "Date" && Correspo.Formats.Heading.Moment(value) is { } at ? When.Long(at) : value)}", true); line.Id("Attached." + field); top.Children.Add(line);
         }
         var view = new MailReaderView(desk.Surface) { Surround = ColorOf(look.Background).Color, Margin = new(Space.X2, 0, Space.X2, Space.X2) };
         var files = new AttachmentStrip(desk, window) { Margin = new(Metric.ReaderSide, 0, Metric.ReaderSide, Space.X2) };
+        panel.SizeChanged += (_, _) => files.Most = panel.ActualHeight - top.ActualHeight - 2 * Space.X3 - 96;
         Task<byte[]> Bytes(string id) => Task.Run(() => formats.Attachment(raw, id) ?? throw new MailException(MailError.NotFound, "The file is not in the attached message."));
         files.Show(content.Attachments.Where(a => a.Listed).Select(a => new AttachmentItem(a.Name, a.ContentType, a.Size, a.Kind, _ => Bytes(a.Id), a.Url,
             Open: Readable(a) ? () => desk.Guard(async () => await new AttachedMessage(desk, window).ShowAsync(new(key.Account, key.Id + "/" + a.Id), a.Name, await Bytes(a.Id), false, open), "Could not open the attached message.") : null)).ToList());

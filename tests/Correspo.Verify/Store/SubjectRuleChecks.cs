@@ -45,6 +45,7 @@ public sealed class StoreSubjectRuleChecks : IChecks
         await w.Box.DisposeAsync();
         using (var c = Raw(w))
         {
+            Run(c, StoreWorld.Unthreaded);
             // As the version before left it: it kept "Accepted: the proposal" out because the mailbox knew a meeting of that title.
             Run(c, "UPDATE message SET subject=0 WHERE item=$1", proposal.Key.Id);
             Run(c, "INSERT INTO evidence(topic, kind, value, letter, subject) VALUES(1, 'v', '', '', 0), (1, 'a', 'x', '', 0)");
@@ -65,7 +66,7 @@ public sealed class StoreSubjectRuleChecks : IChecks
         suite.Equal("6|m1 m2|m2|m2", $"{(await w.Ids(ListScope.Latest)).Length}|{await w.Find("planning")}|{await w.Find("postponed")}|{string.Join(' ', await w.Ids(new(ScopeKind.Unread)))}", "meeting messages stay in Latest mail, in search by subject and text, and in Unread");
         suite.Check((await w.Ids(ListScope.Folder("a", "inbox"))).Contains(cancelled.Key.Id) && (await w.Box.HeaderAsync(cancelled.Key, None))!.Kind == ItemKind.MeetingCancelled, "and in their folder, as what they are");
         suite.Equal(fetched, w.Provider.Fetched.Count, "no text is read again for it");
-        suite.Equal("0 0", $"{w.Stored("SELECT count(*) FROM message WHERE notice < 0")} {w.Stored("SELECT count(*) FROM evidence e WHERE NOT EXISTS(SELECT 1 FROM message m WHERE m.subject=e.subject)")}", "every row is filed, and the empty subject draws no mail any more");
+        suite.Equal("0 0", $"{w.Stored("SELECT count(*) FROM message WHERE notice < 0")} {w.Stored("SELECT count(*) FROM evidence e WHERE NOT EXISTS(SELECT 1 FROM message m WHERE m.thread=e.thread)")}", "every row is filed, and the empty subject draws no mail any more");
         // A change the service hasn't confirmed yet, and what the service says about the kind, both hold.
         var late = w.Mail("Verschoben: Baustelle", Omar);
         await w.Box.SyncAsync(None);
@@ -507,7 +508,7 @@ public sealed class StoreSubjectRuleChecks : IChecks
     /// </summary>
     static void Age(StoreWorld w, (MessageHeader Guest, MessageHeader Host) together, params (string Name, MessageHeader[] Items)[] folders)
     {
-        using var c = Raw(w);
+        using var c = Raw(w); Run(c, StoreWorld.Unthreaded);
         foreach (var (name, items) in folders)
         {
             string key = SubjectText.Key(name);
@@ -554,7 +555,7 @@ public sealed class StoreSubjectRuleChecks : IChecks
     }
 
     /// <summary>Takes away what only a later version brought.</summary>
-    static void Later(Microsoft.Data.Sqlite.SqliteConnection c) { foreach (string table in (string[])["kept", "picture", "shown"]) Run(c, "DROP TABLE " + table); Run(c, StoreWorld.Undivided); }
+    static void Later(Microsoft.Data.Sqlite.SqliteConnection c) { foreach (string table in (string[])["kept", "picture", "shown"]) Run(c, "DROP TABLE " + table); Run(c, StoreWorld.UndividedOnly); }
 
     static async Task Upgrade(Suite suite)
     {

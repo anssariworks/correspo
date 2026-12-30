@@ -52,22 +52,19 @@ public static partial class CalendarTime
     public static event Action? ZoneChanged;
     /// <summary>.NET keeps the zone it knew until it is told to forget it. Every window hears of a new time, and the first one finds the difference.</summary>
     internal static void LookAtZone() { var was = TimeZoneInfo.Local; TimeZoneInfo.ClearCachedData(); if (was.Id != TimeZoneInfo.Local.Id) ZoneChanged?.Invoke(); }
-    /// <summary>The time as Windows writes it, for the calendar and the lists.</summary>
+    /// <summary>The time of day, on the clock chosen in the preferences. <see cref="DayClock"/> decides.</summary>
     public static string Clock(DateTime time) => time.ToString("t", Culture);
-    /// <summary>The time on the 24-hour clock whatever Windows is set to, for invitations and for every field that asks for a time. To have it everywhere, let <see cref="Clock"/> say the same.</summary>
-    public static string Clock24(DateTime time) => time.ToString("HH:mm", CultureInfo.InvariantCulture);
     public static string Day(DateTime day, bool year = false) => day.ToString(year ? "ddd d MMM yyyy" : "ddd d MMM", Culture);
     /// <summary>"Tue 12 Jan, 14:00–14:45", with the year when it isn't this one.</summary>
-    public static string Range(DateTime start, DateTime end, bool allDay, DateTime today, Func<DateTime, string>? clock = null)
+    public static string Range(DateTime start, DateTime end, bool allDay, DateTime today)
     {
-        clock ??= Clock;
         bool year = start.Year != today.Year || end.Year != today.Year;
         if (allDay)
         {
             var last = end.AddDays(-1);
             return last > start ? $"{Day(start, year)} to {Day(last, year)}" : Day(start, year) + ", all day";
         }
-        return end.Date == start.Date || end == start.Date.AddDays(1) ? $"{Day(start, year)}, {clock(start)}–{clock(end)}" : $"{Day(start, year)}, {clock(start)} to {Day(end, year)}, {clock(end)}";
+        return end.Date == start.Date || end == start.Date.AddDays(1) ? $"{Day(start, year)}, {Clock(start)}–{Clock(end)}" : $"{Day(start, year)}, {Clock(start)} to {Day(end, year)}, {Clock(end)}";
     }
     public static string Length(TimeSpan span)
     {
@@ -81,9 +78,14 @@ public static partial class CalendarTime
     /// <summary>Two names for zones that keep the same time around this date are one zone to the reader.</summary>
     public static bool SameTime(TimeZoneInfo a, TimeZoneInfo b, DateTimeOffset when) => a.GetUtcOffset(when) == b.GetUtcOffset(when);
 
-    [GeneratedRegex(@"^(\d{1,2}?)(?:\s*[:.h]?\s*(\d{2}))?\s*(a|p|am|pm|a\.m\.|p\.m\.|ص|م)?$", RegexOptions.IgnoreCase)] private static partial Regex Typed();
-    /// <summary>Reads times the way people type them: 9, 930, 9.30, 14:00, 2pm.</summary>
-    public static TimeOnly? Read(string? text)
+    [GeneratedRegex(@"^(\d{1,2}?)(?:\s*[:.h]?\s*(\d{2})(?:[:.]\d{2})?)?\s*([ap](?:\.?\s?m\.?)?|ص|م)?$", RegexOptions.IgnoreCase)] private static partial Regex Typed();
+    /// <summary>
+    /// Reads times the way people type them, on either clock: 9, 930, 9.30, 14:00, 2pm.
+    /// On the 12-hour clock "4" alone can be either half of the day. It stays in the half the field was in, so a typed time never goes from the afternoon to the morning by itself.
+    /// Twelve is noon to everybody, and midnight only where the field was in the hour after it.
+    /// </summary>
+    /// <param name="had">The time that stood in the field.</param>
+    public static TimeOnly? Read(string? text, TimeSpan? had = null)
     {
         text = string.Concat((text ?? "").Trim().Select(c => char.IsDigit(c) ? (char)('0' + (int)char.GetNumericValue(c)) : c == '\u202F' ? ' ' : c));
         if (Typed().Match(text) is { Success: true } m)
@@ -91,10 +93,12 @@ public static partial class CalendarTime
             int hour = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), minute = m.Groups[2].Success ? int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) : 0;
             char half = m.Groups[3].Success ? char.ToLowerInvariant(m.Groups[3].Value[0]) : ' ';
             if (half != ' ' && hour is < 1 or > 12) return null;
+            if (half == ' ' && had is { } before && DayClock.Now == Hours.Twelve && hour is >= 1 and <= 12) half = before.Hours >= 12 || hour == 12 && before.Hours > 0 ? 'p' : 'a';
             if (half is 'p' or 'م' && hour < 12) hour += 12; else if (half is 'a' or 'ص' && hour == 12) hour = 0;
             return hour < 24 && minute < 60 ? new TimeOnly(hour, minute) : null;
         }
-        return TimeOnly.TryParse(text, Culture, out var other) ? other : null;
+        // The words of the region for the halves of the day, where it has its own.
+        var region = new CultureInfo(Culture.Name); return TimeOnly.TryParseExact(text, [region.DateTimeFormat.ShortTimePattern, region.DateTimeFormat.LongTimePattern], region, DateTimeStyles.AllowWhiteSpaces, out var other) ? other : null;
     }
 }
 

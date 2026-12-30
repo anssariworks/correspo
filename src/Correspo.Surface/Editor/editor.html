@@ -57,9 +57,16 @@
   #people b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #people div.on b { color: var(--accent); }
   #people span { display: block; margin-top: 1px; font-size: 12px; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* What a marked word could be. */
+  #words { position: absolute; z-index: 4; box-sizing: border-box; min-width: 168px; max-width: min(320px, 94vw); padding: 4px; border-radius: 10px; background: var(--menu); color: var(--ink); font: 14px 'Segoe UI', sans-serif; user-select: none; overflow-y: auto; }
+  #words[hidden] { display: none; }
+  #words div { padding: 7px 12px 8px; border-radius: 7px; cursor: default; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #words div:hover:not(.none) { background: var(--choice); }
+  #words b { font-weight: 600; } #words .none { color: var(--sub); }
+  #words .apart { margin-top: 9px; overflow: visible; position: relative; } #words .apart::before { content: ''; position: absolute; inset: -5px 0 auto; height: 1px; background: var(--line); }
   .sheet.list { display: grid; min-width: 168px; } .sheet.list button { justify-content: flex-start; }
 </style>
 <script type="module" src="/script/editor.js"></script>
 </head>
-<body><div id="editor" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" aria-label="Message"></div><div id="shade" aria-hidden="true"></div><div id="tools" aria-hidden="true"></div><div id="ghost" role="status"></div><div id="people" role="listbox" aria-label="People" hidden></div></body>
+<body><div id="editor" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" aria-label="Message"></div><div id="shade" aria-hidden="true"></div><div id="tools" aria-hidden="true"></div><div id="ghost" role="status"></div><div id="people" role="listbox" aria-label="People" hidden></div><div id="words" role="listbox" aria-label="Corrections" hidden></div></body>
 </html>

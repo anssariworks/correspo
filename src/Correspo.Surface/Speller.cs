@@ -38,6 +38,32 @@ static class Speller
         catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException or UnauthorizedAccessException) { return false; }
     }
 
+    /// <summary>Whether a word is wrong in every language this person writes in, which is when the text marks it.</summary>
+    public static async Task<bool> WrongAsync(string word)
+    {
+        // A dictionary has nothing to say about a word in other letters, and takes it for right.
+        bool arabic = Arabic(word); var languages = Languages(word).Where(l => l.StartsWith("ar", StringComparison.OrdinalIgnoreCase) == arabic).ToArray();
+        try
+        {
+            return await Task.Run(() =>
+            {
+                var factory = Factory(); bool asked = false;
+                try
+                {
+                    foreach (string language in languages.Where(l => Knows(factory, l)))
+                    {
+                        factory.CreateSpellChecker(language, out var checker);
+                        try { asked = true; checker.Check(word, out var errors); try { if (errors.Next(out var error) != 0) return false; Marshal.Release(error); } finally { Marshal.ReleaseComObject(errors); } }
+                        finally { Marshal.ReleaseComObject(checker); }
+                    }
+                    return asked;
+                }
+                finally { Marshal.ReleaseComObject(factory); }
+            }).LetGo().WaitAsync(patience).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is TimeoutException or COMException or InvalidCastException or ArgumentException or UnauthorizedAccessException) { return false; }
+    }
+
     static IReadOnlyList<string> Ask(string word, IReadOnlyList<string> languages)
     {
         var factory = Factory();
@@ -64,8 +90,9 @@ static class Speller
     static IReadOnlyList<string> Languages(string word)
     {
         var all = new[] { CultureInfo.CurrentUICulture }.Concat(System.Windows.Input.InputLanguageManager.Current.AvailableInputLanguages?.OfType<CultureInfo>() ?? []).Select(c => c.Name).Append("en-US").Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase);
-        bool arabic = word.Any(c => c is >= '\u0600' and <= '\u06FF'); return [.. all.OrderBy(n => n.StartsWith("ar", StringComparison.OrdinalIgnoreCase) == arabic ? 0 : 1)];
+        bool arabic = Arabic(word); return [.. all.OrderBy(n => n.StartsWith("ar", StringComparison.OrdinalIgnoreCase) == arabic ? 0 : 1)];
     }
+    static bool Arabic(string word) => word.Any(c => c is >= '\u0600' and <= '\u06FF');
     static ISpellCheckerFactory Factory() => (ISpellCheckerFactory)Activator.CreateInstance(Type.GetTypeFromCLSID(new("7AB36653-1796-484B-BDFA-E74F1DB7C1DC"), true)!)!;
 
     [ComImport, Guid("8E018A9D-2415-4677-BF08-794EA61F94BB"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -79,10 +106,12 @@ static class Speller
     interface ISpellChecker
     {
         void LanguageTag([MarshalAs(UnmanagedType.LPWStr)] out string tag);
-        void Check([MarshalAs(UnmanagedType.LPWStr)] string text, out IntPtr errors);
+        void Check([MarshalAs(UnmanagedType.LPWStr)] string text, out IEnumSpellingError errors);
         void Suggest([MarshalAs(UnmanagedType.LPWStr)] string word, out IEnumString proposals);
         void Add([MarshalAs(UnmanagedType.LPWStr)] string word);
     }
+    [ComImport, Guid("803E3BD4-2828-4410-8290-418D1D73C762"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IEnumSpellingError { [PreserveSig] int Next(out IntPtr error); }
     [ComImport, Guid("00000101-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IEnumString
     {

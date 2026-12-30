@@ -34,10 +34,13 @@ sealed partial class PreferencesWindow
         form.Toggle("Outlines around panels", draft.PanelOutlines, v => { draft.PanelOutlines = v; Preview(); }, words: "borders lines frames edges").Id("Appearance.Outlines");
         form.Toggle("Put away subjects without mail for 6 months", draft.GatherQuiet, v => draft.GatherQuiet = v, "They stand together in one row at the end of the subject list, which opens with a click. A subject comes back up as soon as it gets mail, and one with a draft stays where it is.", "old older inactive quiet hide subjects half a year archive").Id("Appearance.Quiet");
         form.Toggle("Show Back and Forward buttons", draft.ShowBackForward, v => draft.ShowBackForward = v,
-            "Two arrows at the top of the main window that go back to where you were. The back and forward buttons of a mouse work either way.", "navigation history previous next arrows toolbar").Id("Appearance.BackForward");
+            "Two arrows at the top of the main window that go back to where you were. Alt+Left, Alt+Right and the back and forward buttons of a mouse work either way.", "navigation history previous next arrows toolbar").Id("Appearance.BackForward");
 
         form.Choices("The open email in the list", draft.Open, v => { draft.Open = v; Preview(); },
             ("Outlined", "A thin line in the accent colour goes around it.", OpenLook.Outlined, null), ("Filled", "The whole row has the accent colour, and its words are white or black.", OpenLook.Filled, null), ("Shaded", "Only a shade of grey, a little stronger than under the pointer.", OpenLook.Shaded, null));
+
+        form.Section("Time", words: "date dates calendar");
+        form.Setting("Time format", Pair("Time format", "24-hour", "12-hour", draft.Hours != Hours.Twelve, v => { draft.Hours = v ? Hours.TwentyFour : Hours.Twelve; Preview(); }), "Everywhere in Correspo. A time you type is understood either way.", "clock hours am pm military 24 12 24h 12h");
 
         form.Section("Movement", words: "motion");
         form.Toggle("Animations", draft.Animations, v => draft.Animations = v, SystemParameters.ClientAreaAnimation ? null : "Animation effects are turned off in Windows, so Correspo stays still either way.", "motion effects transitions fade reduce").Id("Appearance.Animations");
@@ -220,7 +223,7 @@ sealed partial class PreferencesWindow
         form.Setting("For", Of(PreferenceForm.Combo("New mail that is announced", draft.NoticeFrom, v => draft.NoticeFrom = v, ("All new mail", NoticeFrom.Everyone), ("People I have written to", NoticeFrom.Known), ("Mail sent to me, not as a copy", NoticeFrom.Direct)).Id("Notices.From")), "Junk mail is never announced.", "who sender people cc important");
         Of(form.Toggle("Show how the text begins", draft.NoticeText, v => draft.NoticeText = v, "Switch this off if others can see your screen.", "preview privacy content").Id("Notices.Text"));
         Of(form.Toggle("Play a sound", draft.NoticeSound, v => draft.NoticeSound = v, "It is the sound Windows has for new mail, chosen in Windows' sound settings.", "audio beep noise ring").Id("Notices.Sound"));
-        if (Desk.Connected && Desk.Work.Mailbox.Accounts.Where(a => !a.Shared).ToList() is { Count: > 1 } owners)
+        if (Desk.Connected && Desk.Work.Mailbox.Accounts.Where(a => a.Own).ToList() is { Count: > 1 } owners)
         {
             form.Section("Accounts", words: "mailbox account which");
             foreach (var o in owners)
@@ -248,7 +251,7 @@ sealed partial class PreferencesWindow
         {
             var now = Desk.Clock.GetLocalNow(); if (draft.PausedUntil > now) { draft.PausedUntil = null; Paused(); return; }
             Pop(pause, [Option("For an hour", () => { draft.PausedUntil = now.AddHours(1); Paused(); }), Option("Until tomorrow", () => { draft.PausedUntil = Notices.Morning(draft, now); Paused(); })]);
-        }).Tint("Field").Id("Notices.Pause"); pause.ToolTip = null; form.Setting("Pause for a while", Of(Line(state, pause)), "The bell on a notice does the same.", "snooze hour tomorrow"); Paused();
+        }).Tint("Field").Id("Notices.Pause"); pause.ToolTip = null; form.Setting("Pause for a while", Of(Line(state, pause)), "The bell on a notice does the same.", "snooze hour tomorrow"); state.Timed(Paused, true);
 
         form.Section("Taskbar", words: "badge circle icon");
         form.Toggle("Show a circle while there is unread mail", draft.UnreadDot, v => draft.UnreadDot = v, "A small red circle on Correspo's button in the taskbar. When this is off, an orange one shows new mail until you look at Correspo.", "count badge unread number dot circle").Id("Notices.Count");
@@ -260,7 +263,9 @@ sealed partial class PreferencesWindow
         Follow(); return form;
         static ComboBox Clock(string name, string now, Action<string> set)
         {
-            var times = Enumerable.Range(0, 48).Select(i => new TimeOnly(i / 2, i % 2 * 30)).Append(Notices.Time(now, 8)).Distinct().Order(); var box = PreferenceForm.Combo(name, Notices.Time(now, 8).ToString("HH:mm", CultureInfo.InvariantCulture), set, [.. times.Select(t => (t.ToString("t", CultureInfo.CurrentCulture), t.ToString("HH:mm", CultureInfo.InvariantCulture)))]); box.Width = 112; return box;
+            var times = Enumerable.Range(0, 48).Select(i => new TimeOnly(i / 2, i % 2 * 30)).Append(Notices.Time(now, 8)).Distinct().Order(); var box = PreferenceForm.Combo(name, Notices.Time(now, 8).ToString("HH:mm", CultureInfo.InvariantCulture), set, [.. times.Select(t => (Said(t), t.ToString("HH:mm", CultureInfo.InvariantCulture)))]); box.Width = 112;
+            box.Timed(() => { foreach (ComboBoxItem item in box.Items) item.Content = Said(Notices.Time((string)item.Tag, 8)); }); return box;
+            static string Said(TimeOnly t) => CalendarTime.Clock(DateTime.Today + t.ToTimeSpan());
         }
     }
     /// <summary>Kept with the calendar and not with the preferences, so it waits here for Save.</summary>
@@ -469,7 +474,7 @@ sealed class UpdateRows : StackPanel
     {
         this.updates = updates; Margin = new(0, Space.X6, 0, Space.X6);
         var title = LabelText("Updates", "Ink", Type.Title, true); title.Margin = new(0, 0, 0, Space.X2); AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2); Children.Add(title);
-        state.VerticalAlignment = VerticalAlignment.Center; state.Id("About.Updates"); AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
+        state.VerticalAlignment = VerticalAlignment.Center; state.Timed(Show).Id("About.Updates"); AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
         check = Btn("Check now", "Check now", () => _ = updates.LookAsync()).Tint("Field").Id("About.Check"); restart = Btn("Restart now", "Restart now", () => _ = RestartAsync(main())).Tint("Field").Id("About.Restart");
         var row = new DockPanel(); foreach (var b in new[] { check, restart }) { b.ToolTip = null; b.VerticalAlignment = VerticalAlignment.Center; b.Margin = new(Space.X4, 0, 0, 0); row.DockIn(b, Dock.Right); }
         row.DockIn(state); Children.Add(row);
@@ -515,7 +520,7 @@ sealed class PreferenceSample : Border
         rows.Replace(people.Select(p => new MessageItem(new MessageRow(new MessageHeader { Key = new("", "sample" + i), FolderId = "", From = new(p.Item1, "sample@correspo.example"), Subject = p.Item2, Preview = p.Item3, Unread = p.Item4, Received = now.AddHours(-3 * i++), AttachmentNames = p.Item5 ? ["Sample.pdf"] : [] }, "", ""), now)).ToList());
         var folders = new Rows<SubjectItem>();
         folders.Replace([Folder("Print proof, spread 12", 9, 1), Folder("جدول التسليم", 4, 0), Folder("Paper samples", 12, 0), Folder("Cover options", 6, 0)]);
-        messages.ItemsSource = rows; subjects.ItemsSource = folders; messages.SelectedIndex = 1; messages.Speed = subjects.Speed = speed; messages.Smooth = subjects.Smooth = smooth;
+        messages.ItemsSource = rows; this.Timed(() => { foreach (var row in rows) row.Refresh(); }); subjects.ItemsSource = folders; messages.SelectedIndex = 1; messages.Speed = subjects.Speed = speed; messages.Smooth = subjects.Smooth = smooth;
         messages.Named("Sample messages"); subjects.Named("Sample subjects"); filter.Named("Sample filter").Id("Appearance.SampleFilter"); filter.Motion = motion;
         for (int part = 0; part < 3; part++) filter.Part(part).ToolTip = null;
         // An illustration, so Tab passes over it. The wheel and the pointer work as in the main window.
@@ -554,13 +559,13 @@ static class KeyList
             new("Enter or Ctrl+O", "Open in its own window", Key.O, Ctrl, MailCommand.Open), new("Ctrl+Click or middle click", "Open in a new tab"), new("Ctrl+Shift+Click", "Add one email to the selection, or take it out"), new("Ctrl+Q", "Mark as read", Key.Q, Ctrl, MailCommand.MarkRead), new("Ctrl+U", "Mark as unread", Key.U, Ctrl, MailCommand.MarkUnread),
             new("Insert", "Flag for today, or mark complete", Key.Insert, 0, MailCommand.ToggleFlag), new("Delete or Ctrl+D", "Delete", Key.Delete, 0, MailCommand.Delete), new("Shift+Delete", "Delete permanently", Key.Delete, Shift, MailCommand.DeletePermanently),
             new("Backspace", "Archive", Key.Back, 0, MailCommand.Archive), new("Ctrl+Shift+V", "Move to a folder", Key.V, Ctrl | Shift, MailCommand.Move), new("Ctrl+Shift+Y", "Copy to a folder", Key.Y, Ctrl | Shift, MailCommand.Copy),
-            new("Ctrl+Alt+J", "Junk, or not junk", Key.J, Ctrl | Alt, MailCommand.Junk), new("Ctrl+P", "Print", Key.P, Ctrl, MailCommand.Print), new("F12", "Save as a file", Key.F12, 0, MailCommand.SaveAs), new("Ctrl+Z", "Undo the last mail action", Key.Z, Ctrl, MailCommand.Undo)
+            new("Ctrl+Alt+J", "Junk, or not junk", Key.J, Ctrl | Alt, MailCommand.Junk), new("Ctrl+P", "Print", Key.P, Ctrl, MailCommand.Print), new("F12", "Save as a file", Key.F12, 0, MailCommand.SaveAs), new("Ctrl+Z", "Undo the last mail action, while no draft is on screen", Key.Z, Ctrl, MailCommand.Undo)
         ]),
         ("Getting around",
         [
             new("Ctrl+E or F3", "Search all mail"), new(MainWindow.ListSearchKeys, "Search the list on screen"), new("Esc", "Leave the search"), new("Ctrl+F or F4", "Find in the open email"), new("F6 or Shift+F6", "Next or previous pane"),
             new("Space or Shift+Space", "Page down or up in the open message, then go to the next or previous one"), new("Ctrl+1, Ctrl+2, Ctrl+3", "Mail, calendar, people"), new("Ctrl+Shift+I", "Inbox"), new("Ctrl+Shift+O", "Drafts"), new("Ctrl+Y", "Go to a folder"),
-            new("Ctrl+W", "Close the tab on screen. A draft is kept"), new("F9", "Send and receive"), new("Ctrl+,", "Preferences")
+            new("Alt+Left, Alt+Right", "Back to where you were, and forward again"), new("Ctrl+W", "Close the tab on screen. A draft is kept"), new("F9", "Send and receive"), new("Ctrl+,", "Preferences")
         ]),
         ("Writing",
         [

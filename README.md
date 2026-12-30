@@ -174,7 +174,7 @@ You'd find out anyway.
 | `Insert` | Flag for today, then mark complete |
 | `Ctrl+Q`, `Ctrl+U` | Mark as read, mark as unread |
 | `Backspace`, `Delete` | Archive, delete |
-| `Ctrl+Z` | Undo the last thing you did to an email |
+| `Ctrl+Z` | Undo the last thing you did to an email, or the last thing you wrote |
 | `Ctrl+1`, `Ctrl+2`, `Ctrl+3` | Mail, calendar, people |
 
 The rest are in Preferences, Keyboard.
@@ -184,7 +184,7 @@ The rest are in Preferences, Keyboard.
 <details>
 <summary><strong>Where your mail lives</strong></summary>
 
-On your PC, in `%LOCALAPPDATA%\Correspo`, and with your mail provider, where it already was. Passwords and sign-ins are encrypted by Windows. The mail itself isn't, so switch on device encryption if your laptop leaves the house. Your settings, signatures and list of accounts are also in one file in your documents, without passwords, for the day your laptop doesn't come back.
+On your PC, in `%LOCALAPPDATA%\Correspo`, and with your mail provider, where it already was. Passwords and sign-ins are encrypted by Windows. The mail itself isn't, so switch on device encryption if your laptop leaves the house. For the day your laptop doesn't come back, Preferences, Accounts can also keep your settings, signatures and list of accounts in one file in your documents, without passwords.
 
 Correspo talks to your mail provider. It loads the pictures in emails from whoever sent them, except in Junk, and that tells the sender you looked. If you installed it with the setup, it asks GitHub at every start and once a day whether there's a newer version, and fetches it if there is. You can switch that off. [The whole policy](docs/PRIVACY.md)
 

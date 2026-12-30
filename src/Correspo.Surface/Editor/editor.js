@@ -5,6 +5,7 @@ import * as tables from './tables.js';
 import * as styles from './styles.js';
 import * as handles from './handles.js';
 import * as mention from './mention.js'; // before the next one, whose keys it takes while its list is open
+import * as words from './words.js';
 import * as ghost from './ghost.js';
 import * as fix from './fix.js';
 import * as fonts from './fonts.js';
@@ -566,11 +567,21 @@ async function send(via, files) {
 /* ---------- Signature ---------- */
 
 const quoteMarks = '.correspo-quote, #divRplyFwdMsg, #appendonsend, [data-quote], blockquote[type="cite"], .gmail_quote, div[style*="border-top" i][style*="#E1E1E1" i], div[style*="border-top" i][style*="225, 225, 225"], div[style*="border-top" i][style*="#B5C4DF" i]';
-/** A company signature is one piece: it can be taken out, and not written into. */
+/** A company signature is one piece, so that nothing in it changes by accident. A double click opens it for its writer, and from then on it is text like any other. */
 const seal = s => { if (s.dataset.signature.startsWith('company:')) s.contentEditable = 'false'; };
-function replaceSignature(id, html) {
+const companys = e => e.target.closest?.('[data-signature^="company:"][contenteditable="false"]');
+editor.addEventListener('click', e => { if (e.detail === 1 && companys(e)) post({ type: 'sealed' }); });
+editor.addEventListener('dblclick', e => {
+  const s = companys(e), at = s && document.caretRangeFromPoint(e.clientX, e.clientY); if (!s || editor.contentEditable !== 'true') return;
+  e.preventDefault();
+  step(() => { s.setAttribute('data-signature', 'changed:' + s.dataset.signature.slice('company:'.length)); s.removeAttribute('contenteditable'); });
+  if (at && s.contains(at.startContainer)) getSelection().collapse(at.startContainer, at.startOffset);
+  tell();
+});
+function replaceSignature(id, html, above, usual) {
   let quote = editor.querySelector(quoteMarks);
   const old = [...editor.querySelectorAll('[data-signature]')].find(s => !quote || (s.compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_FOLLOWING && !quote.contains(s)));
+  const line = [...editor.querySelectorAll('.correspo-closing')].find(s => !quote || (s.compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_FOLLOWING && !quote.contains(s)));
   const content = parse(html ?? '');
   const made = isBlank({ nodeType: 1, textContent: content.textContent, matches: () => false, querySelector: s => content.querySelector(s) }) ? null : make('div');
   if (made) {
@@ -580,7 +591,14 @@ function replaceSignature(id, html) {
     // Always blocks inside, so pressing Enter in a signature can't split the marked element itself.
     if ([...content.children].some(isBlock)) made.append(content); else { const line = make('div'); line.append(content); made.append(line); }
   }
+  const lead = () => {
+    if (line && (!made || !above) && line.textContent.trim() === usual) line.remove();
+    else if (made && above && !line) { const say = make('div'); say.className = 'correspo-closing'; const words = make('div'); words.textContent = above; say.append(words, paragraph()); made.before(say); }
+  };
   step(() => keepSelection(() => {
+    place(); lead();
+  }));
+  function place() {
     if (old) { if (made) old.replaceWith(made); else old.remove(); return; }
     if (!made) return;
     while (quote && quote.parentNode !== editor && quote.parentNode.firstElementChild === quote) quote = quote.parentNode;
@@ -589,7 +607,7 @@ function replaceSignature(id, html) {
     if (empty(last) && empty(last.previousElementSibling)) last.before(made); else { if (quote) quote.before(made); else editor.append(made); made.after(paragraph()); }
     if (!empty(made.previousElementSibling)) made.before(paragraph());
     if (!made.previousElementSibling.previousElementSibling) made.before(paragraph());
-  }));
+  }
   settle();
   if (!editor.contains(getSelection().anchorNode)) caretStart(editor);
   tell();
@@ -637,7 +655,7 @@ function state() {
 /** What the tools for tables and pictures need to know. */
 function about() {
   const at = tables.span(), shades = at ? [...new Set(at.cells.map(c => hex(getComputedStyle(c).backgroundColor)))] : [];
-  return { inTable: !!at, cells: tables.chosen()?.cells.length ?? 0, merged: tables.isMerged(at), shade: shades.length === 1 ? shades[0] : '', picture: !!handles.picture(), held: handles.isHeld() || mention.isOpen() };
+  return { inTable: !!at, cells: tables.chosen()?.cells.length ?? 0, merged: tables.isMerged(at), shade: shades.length === 1 ? shades[0] : '', picture: !!handles.picture(), held: handles.isHeld() || mention.isOpen() || words.isOpen() };
 }
 /** The same for the menu of the right mouse button, with the word under the pointer and what is marked there. */
 let word = null, slip = null;
@@ -716,7 +734,7 @@ function load(next) {
   imagesFrom(next.images);
   document.documentElement.lang = editor.lang = next.language;
   paper(next.background, next.foreground, next.dark, next.tones);
-  handles.reset(); ghost.reset(!!next.suggest); mention.reset(!!next.people); fix.reset(next.help);
+  handles.reset(); ghost.reset(!!next.suggest); mention.reset(!!next.people); words.close(); fix.reset(next.help);
   editor.style.paddingRight = next.edge ? 'max(8px, calc(24px - ' + next.edge + 'px))' : ''; // the scroll bar beside the page has its room there
   Object.assign(editor.style, { fontFamily: next.fontFamily, fontSize: next.fontSize + 'pt' });
   editor.dir = next.rightToLeft ? 'rtl' : 'ltr';
@@ -741,8 +759,9 @@ handles.start({ exec, tell, post, quote: quoteMarks });
 ghost.start({ post, step, quote: quoteMarks });
 fix.start({ step, quote: quoteMarks });
 mention.start({ post, change, opened: () => { ghost.hide(); tell(); } });
+words.start({ post, told: () => { if (words.isOpen()) ghost.hide(); tell(); }, under: () => { offers(); return { word, slip }; }, swap: swapWord, settle: settleSlip });
 window.correspo = {
-  suggest: ghost.show, people: mention.show, help: next => { fix.wants(next); return true; },
+  suggest: ghost.show, people: mention.show, words: words.show, help: next => { fix.wants(next); return true; },
   about: offers, swapWord, respell, settleSlip, cropped: (ticket, id) => handles.cropped(ticket, id ? imageAddress(id) : null),
   load, exec, insertHtml, insertText, insertImage, replaceSignature, paper,
   html: () => { if (!loaded) throw new Error('No document'); if (!settings.readOnly && !composing) history.quiet(() => { fonts.unmark(); fonts.stateAll({ font: settings.fontFamily, size: settings.fontSize }, quoteMarks); }); return mailHtml(editor.innerHTML.replace(/(<div\b[^<>]*\bdata-signature="company:[^<>]*?) contenteditable="false"/g, '$1')); },

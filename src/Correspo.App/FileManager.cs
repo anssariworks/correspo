@@ -29,10 +29,16 @@ internal static class FileManager
     internal static bool? AboveStand;
 #endif
 
-    /// <summary>Says that a file was saved, with the two things people do next: open it, or see where it lies.</summary>
-    /// <param name="open">Not for several files at once.</param>
-    public static void Offer(Desk desk, FrameWindow window, string text, string path, bool open = true)
-        => desk.Say(text, "Show in folder", () => _ = ShowAsync(desk, path), first: open && !Files.Blocked(path) ? ("Open", () => _ = OpenAsync(desk, window, path)) : null);
+    /// <summary>Tells of what was saved, with the two things people do next: open it, or see where it lies.</summary>
+    /// <param name="paths">All in one folder.</param>
+    /// <param name="thing">What one of several is called.</param>
+    public static void Saved(Desk desk, FrameWindow window, IReadOnlyList<string> paths, string thing = "file")
+    {
+        string path = paths[^1]; bool one = paths.Count == 1; var kinds = paths.Select(p => MailIcons.ForFile(p, AttachedMessage.IsFile(p) ? AttachmentKind.Message : AttachmentKind.File)).Distinct().ToList();
+        TextBlock Icon(double size) { var icon = Symbol(kinds.Count == 1 ? kinds[0].Glyph : Icons.Folder, "Accent", size); if (kinds.Count == 1) icon.Foreground = ColorOf(kinds[0].Color); return icon; }
+        SavedCards.Show(window, new(path, one ? Path.GetFileName(path) : Plural(paths.Count, thing), Icon, one && !Files.Blocked(path) ? () => _ = OpenAsync(desk, window, path) : null, () => _ = ShowAsync(desk, path))
+            { Names = one ? null : string.Join('\n', paths.Take(12).Select(Path.GetFileName)) + (paths.Count > 12 ? $"\nand {paths.Count - 12} more" : "") });
+    }
     /// <summary>Opens a saved file in the program Windows has for it. A saved email opens in Correspo, whichever program is set for those.</summary>
     static Task<bool> OpenAsync(Desk desk, FrameWindow window, string path) => desk.Guard(async () =>
     {

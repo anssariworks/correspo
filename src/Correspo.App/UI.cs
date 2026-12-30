@@ -364,8 +364,7 @@ public static class When
         string time = d.ToString("t", CultureInfo.CurrentCulture);
         int days = (today - d.Date).Days;
         if (days == 0) return time;
-        if (days == 1) return "Yesterday " + time;
-        if (days is > 1 and < 7) return d.ToString("ddd ", CultureInfo.CurrentCulture) + time;
+        if (days is > 0 and < 7) return d.ToString("ddd ", CultureInfo.CurrentCulture) + time;
         return d.Year == today.Year ? d.ToString("d MMM ", CultureInfo.CurrentCulture) + time : d.ToString("d MMM yyyy", CultureInfo.CurrentCulture);
     }
     /// <summary>The day alone, or for today the time, where there is no room for both.</summary>
@@ -373,7 +372,7 @@ public static class When
     {
         if (value == default) return "";
         var d = value.ToLocalTime(); int days = (now.ToLocalTime().Date - d.Date).Days;
-        return days switch { 0 => d.ToString("t", CultureInfo.CurrentCulture), 1 => "Yesterday", > 1 and < 7 => d.ToString("ddd", CultureInfo.CurrentCulture), _ => d.ToString(d.Year == now.ToLocalTime().Year ? "d MMM" : "d MMM yyyy", CultureInfo.CurrentCulture) };
+        return days switch { 0 => d.ToString("t", CultureInfo.CurrentCulture), > 0 and < 7 => d.ToString("ddd", CultureInfo.CurrentCulture), _ => d.ToString(d.Year == now.ToLocalTime().Year ? "d MMM" : "d MMM yyyy", CultureInfo.CurrentCulture) };
     }
     public static string Long(DateTimeOffset value) => value == default ? "" : value.ToLocalTime().ToString("ddd d MMM yyyy, ", CultureInfo.CurrentCulture) + value.ToLocalTime().ToString("t", CultureInfo.CurrentCulture);
     /// <summary>A day the way Correspo writes it everywhere, whatever short date Windows is set to: "Tue 22 Dec 2026". A day-first reader and a month-first reader read it alike.</summary>

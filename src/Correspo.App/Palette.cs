@@ -95,8 +95,6 @@ public static class Palette
             ["Tabs"] = Surface(dark ? reverse : fg, dark ? .19 : .08),
             ["Paper"] = bg,
             ["Line"] = Mix(bg, fg, dark ? .155 : .135),
-            // The line that begins a part of a list, a step stronger than the one between two rows.
-            ["PartLine"] = Mix(bg, fg, dark ? .27 : .21),
             ["Swatch"] = seed,
             // The accent exactly as picked, for filled things, and the black or white that reads on it. At least one of the two always reaches 4.5.
             ["AccentFill"] = seed,
@@ -105,7 +103,7 @@ public static class Palette
         // A colour is found by its hue, however pale. Black on a black page or chalk on a white one has none and would be a button nobody finds, so a grey moves as far as it takes to be seen.
         bool grey = Math.Max(seed.R, Math.Max(seed.G, seed.B)) - Math.Min(seed.R, Math.Min(seed.G, seed.B)) < 14; var fill = grey ? Lift(seed, [map["Paper"], map["Bar"], map["Tabs"]], 1.35, dark) : seed;
         map["AccentFill"] = fill; map["OnAccent"] = Ratio(fill, Colors.White) >= Ratio(fill, Colors.Black) ? Colors.White : Colors.Black;
-        string[] plain = ["Swatch", "Line", "PartLine", "MenuLine", "MenuEdge", "Accent", "Sub", "Ink", "AccentFill", "OnAccent"];
+        string[] plain = ["Swatch", "Line", "MenuLine", "MenuEdge", "Accent", "Sub", "Ink", "AccentFill", "OnAccent"];
         Color Readable(Color start)
         {
             var c = start;
@@ -134,6 +132,8 @@ public static class Palette
         }
         // Menus, lists that drop down, tips and every other small window that opens over the page. Nothing here casts a shadow. They have no outline either, so on every page their own shade sets them apart.
         map["Menu"] = Surface(fg, dark ? .094 : .072); map["MenuLine"] = Mix(map["Menu"], fg, dark ? .11 : .15); map["MenuEdge"] = map["Menu"];
+        // The card that tells of a saved file. In a dark theme it has the grey of the attachments (the owner, 29 December 2026: "It should match the file attachment gray"), in a light one it is a step stronger, because it lies over a text.
+        map["Card"] = dark ? map["Field"] : map["Tabs"];
         // Behind a flagged row in a list. Everything written there keeps its contrast, because it is one of the grounds that the words are fitted to.
         // Under the pointer and when it is chosen the same yellow gets as much grey as other rows get there, and stays yellow.
         map["FlagTint"] = dark ? Mix(bg, Amber, .11) : Mix(bg, Sun, .62); map["FlagOver"] = Mix(map["FlagTint"], fg, dark ? .055 : .040); map["FlagOpen"] = Mix(map["FlagTint"], fg, dark ? .125 : .085);

@@ -51,7 +51,7 @@ static class Mail
               const at = document.activeElement?.isContentEditable ? document.activeElement : document.querySelector('[contenteditable]');
               at.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); })()
             """);
-        var limit = DateTime.UtcNow.AddSeconds(8);
+        var limit = DateTime.UtcNow.AddSeconds(8 * Suite.Patience);
         while (!(await editor.HtmlAsync()).Contains(expect, StringComparison.Ordinal)) { if (DateTime.UtcNow > limit) throw new TimeoutException("Paste did not arrive: " + expect); await Task.Delay(30); }
     }
     public static async Task TypeAsync(this MailEditorView editor, string text, bool goOn = false)
@@ -195,7 +195,7 @@ sealed class CoreLoop : IChecks
             suite.Check(main.Rows.First().Header.Subject == "RE: " + Mail.Route, "my sent reply joins the same subject at the top");
             suite.Equal(0, World.Unhandled.Count, "no unhandled errors while sending");
             // The sent copy can arrive a moment before the draft's own row goes. What counts is what stays.
-            var limit = DateTime.UtcNow.AddSeconds(3); int Listed() => main.Rows.Count(r => r.Header.Subject == "RE: " + Mail.Route); while (Listed() != 1 && DateTime.UtcNow < limit) await Task.Delay(40);
+            var limit = DateTime.UtcNow.AddSeconds(3 * Suite.Patience); int Listed() => main.Rows.Count(r => r.Header.Subject == "RE: " + Mail.Route); while (Listed() != 1 && DateTime.UtcNow < limit) await Task.Delay(40);
             suite.Equal("1 False", $"{Listed()} {main.Rows.Any(r => r.Key.IsLocalDraft && r.Header.Subject == "RE: " + Mail.Route)}", "and is listed once, as sent mail");
         }
         static string? IdOfApproval(World w) => w.Received(Mail.Sam, "Re: " + Mail.Route).First(m => m.Mime.From.Mailboxes.Single().Address == Mail.Dana && (m.Mime.TextBody ?? "").Contains("approved", StringComparison.OrdinalIgnoreCase) && (m.Mime.HtmlBody ?? "").Contains("happy with route 03 as shown", StringComparison.Ordinal)).Mime.MessageId;

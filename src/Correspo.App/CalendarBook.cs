@@ -90,8 +90,8 @@ public sealed partial class CalendarBook
         var ui = Dispatcher.CurrentDispatcher;
         void Heard(string account) => ui.InvokeAsync(() => { if (!Work.Life.IsCancellationRequested && !settle.IsEnabled) settle.Start(); });
         Work.Provider.Changed += Heard;
-        void Moved() => ui.InvokeAsync(() => { Edition++; Changed?.Invoke(); }); CalendarTime.ZoneChanged += Moved;
-        Work.Life.Register(() => { CalendarTime.ZoneChanged -= Moved; Work.Provider.Changed -= Heard; ui.InvokeAsync(() => { settle.Stop(); Reminders.Stop(); }); });
+        void Moved() => ui.InvokeAsync(() => { Edition++; Changed?.Invoke(); }); CalendarTime.ZoneChanged += Moved; DayClock.Changed += Moved;
+        Work.Life.Register(() => { CalendarTime.ZoneChanged -= Moved; DayClock.Changed -= Moved; Work.Provider.Changed -= Heard; ui.InvokeAsync(() => { settle.Stop(); Reminders.Stop(); }); });
         Reminders.Start();
     }
 
@@ -137,8 +137,7 @@ public sealed partial class CalendarBook
     static bool One(CalendarEvent e) => e.RecurrenceRule != null && e.Occurrence != null;
     /// <summary>Null when the event itself can be changed, otherwise the reason it can't.</summary>
     public string? Fixed(CalendarEvent e) => Obstacle ?? (OfOthers(e) ? $"This is in the calendar of {e.Organizer.Display}, where nothing can be changed from here." : e.Cancelled ? "This meeting was cancelled." : Mine(e) ? null : e.AllowProposals ? OrganiserOnly : Theirs);
-    /// <param name="clock">Another clock than that of Windows, for the windows of invitations.</param>
-    public string When(CalendarItem i, Func<DateTime, string>? clock = null) => CalendarTime.Range(i.Start, i.End, i.Event.AllDay, Today, clock);
+    public string When(CalendarItem i) => CalendarTime.Range(i.Start, i.End, i.Event.AllDay, Today);
     /// <summary>Outlook writes "Canceled:" before the title of a meeting that was called off. Correspo says so itself, and once is enough.</summary>
     public static string TitleOf(CalendarEvent e) => (e.Cancelled ? CalledOff().Replace(e.Title.Trim(), "") : e.Title.Trim()) is { Length: > 0 } t ? t : "(No title)";
     [System.Text.RegularExpressions.GeneratedRegex(@"^(?:(?:cancell?ed|ملغى|ملغاة|تم الإلغاء)\s*:\s*)+", System.Text.RegularExpressions.RegexOptions.IgnoreCase)] private static partial System.Text.RegularExpressions.Regex CalledOff();
@@ -149,7 +148,7 @@ public sealed partial class CalendarBook
     /// <summary>Whether a new event can have an online meeting that really opens.</summary>
     public bool MeetsOnline(string? account = null) => Work.Provider.Info is { Live: false } || Of(account ?? Home ?? "")?.Meetings != null;
     /// <summary>The account a new event goes to.</summary>
-    string? Home => Accounts.FirstOrDefault(a => a.Id == Desk.Windows.OfType<MainWindow>().FirstOrDefault()?.Viewed)?.Id ?? ShownAccounts.FirstOrDefault(a => Work.AccountOf(a) is { Shared: false }) ?? Accounts.FirstOrDefault(a => !a.Shared)?.Id ?? Work.Primary?.Id;
+    string? Home => Accounts.FirstOrDefault(a => a.Id == Desk.Windows.OfType<MainWindow>().FirstOrDefault()?.Viewed)?.Id ?? ShownAccounts.FirstOrDefault(a => Work.AccountOf(a) is { Own: true }) ?? Accounts.FirstOrDefault(a => a.Own)?.Id ?? Work.Primary?.Id;
     /// <param name="online">With an online meeting from the start.</param>
     public void New(FrameWindow window, DateTime start, DateTime end, bool allDay = false, string? account = null, MailAddress? with = null, bool online = false)
     {
@@ -375,13 +374,13 @@ public sealed partial class CalendarBook
         var place = Place(e);
         if (ProposeDialog.Ask(window, this, e, start ?? place.Start, end ?? place.End) is not { } answer) return null;
         return await AnswerAsync(window, e, answer.Response, answer.Comment, true, (CalendarTime.At(answer.Start, Zone), CalendarTime.At(answer.End, Zone)),
-            $"Proposed {CalendarTime.Range(answer.Start, answer.End, false, Today, CalendarTime.Clock24)}. Your response was sent to {e.Organizer.Display}.", "The new time was not proposed.");
+            $"Proposed {CalendarTime.Range(answer.Start, answer.End, false, Today)}. Your response was sent to {e.Organizer.Display}.", "The new time was not proposed.");
     }
     /// <summary>The organiser agrees to somebody's proposal: the meeting moves and everyone gets the update.</summary>
     public async Task<bool> AcceptProposalAsync(FrameWindow window, CalendarEvent e, DateTimeOffset start, DateTimeOffset end)
     {
         if (Fixed(e) is { } why) { Desk.Say(why); return false; }
-        string when = CalendarTime.Range(CalendarTime.In(start, Zone).DateTime, CalendarTime.In(end, Zone).DateTime, false, Today, CalendarTime.Clock24);
+        string when = CalendarTime.Range(CalendarTime.In(start, Zone).DateTime, CalendarTime.In(end, Zone).DateTime, false, Today);
         if (Dialog.Ask(window, "Move the meeting?", $"“{TitleOf(e)}” moves to {when}. An update goes to {People(e)}, who will be asked to answer again.", "Send update", "Cancel") != 0) return false;
         var next = e with { Start = start, End = end }; return await Go();
         Task<bool> Go() => ActAsync(window, async c => { await StoreAsync(window, c, e, next, ScopeOf(e), true); Desk.Say($"Moved to {when}. The update was sent."); }, "Could not move the meeting.", new(e.Account, e.Uid, e.Occurrence) { Next = next }, Go);

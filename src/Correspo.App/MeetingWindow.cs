@@ -120,7 +120,7 @@ public sealed partial class MeetingWindow : FrameWindow
         Button ToolOf(string name) => tools.Children.OfType<Button>().First(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "Event." + name);
         RecipientBox People(string label) { var b = new RecipientBox(desk, label) { Account = now.Account }; b.Changed += () => { Touch(); Ask(); }; b.Group = () => [required!, optional!, rooms!]; return b; }
         required = People("Required"); optional = People("Optional"); rooms = People("Rooms"); availability = new MeetingAvailability(book) { Margin = new(0, Space.X2, 0, Space.X1) };
-        from = MeetingForms.Date("Start date", DateTime.Today).Id("Event.StartDay"); until = MeetingForms.Date("End date", DateTime.Today).Id("Event.EndDay");
+        from = MeetingForms.Date("Start date", DateTime.Today, book.Week).Id("Event.StartDay"); until = MeetingForms.Date("End date", DateTime.Today, book.Week).Id("Event.EndDay");
         zoneButton = Btn("Time zone", Line(Symbol(Icons.Globe, "Sub"), After(zoneText), Tools.Drop()), ZoneMenu).Id("Event.Zone");
         repeatButton = Btn("Repeat", Line(Symbol(Icons.Repeat, "Sub"), After(repeatText)), AskRepeat).Id("Event.Repeat");
         removeLink = IconButton("Remove the link", Icons.Close, () => { link = null; Reflect(); Touch(); }, "Sub", Type.Caption).Id("Event.RemoveLink");
@@ -177,15 +177,17 @@ public sealed partial class MeetingWindow : FrameWindow
         allDay.Checked += Whole; allDay.Unchecked += Whole; hidden.Click += (_, _) => Touch(); reminder.SelectionChanged += (_, _) => Touch(); showAs.SelectionChanged += (_, _) => Touch();
         availability.Picked += (a, b) => { (a, b) = (a - ahead, b - ahead); var home = CalendarTime.At(a, book.Zone); Set(CalendarTime.In(home, zone).DateTime, CalendarTime.In(CalendarTime.At(b, book.Zone), zone).DateTime); Touch(); };
         keep.Tick += (_, _) => { keep.Stop(); _ = KeepAsync(); };
-        PreviewKeyDown += (_, a) => { if (Press(a.Key == Key.System ? a.SystemKey : a.Key, Keyboard.Modifiers)) a.Handled = true; };
+        PreviewKeyDown += (_, a) => { if (MailEditorView.Wrote(a)) return; if (Press(a.Key == Key.System ? a.SystemKey : a.Key, Keyboard.Modifiers)) a.Handled = true; };
         // The page and not the window: the title bar above it changes height with the density and the text size while the window keeps its own.
         page.SizeChanged += (_, _) => Fit(); bars.SizeChanged += (_, _) => Fit(); crown.SizeChanged += (_, _) => Fit(); form.SizeChanged += (_, _) => Fit(); stripRow.SizeChanged += (_, _) => Fit();
         Loaded += (_, _) => { _ = LoadBodyAsync(); _ = LoadFilesAsync(); Ask(); if (mine && title.Text.Length == 0) title.Focus(); else if (!mine) scroll.MoveFocus(new(FocusNavigationDirection.First)); };
         Closing += OnClosing;
         Closed += (_, _) => { gone = true; keep.Stop(); desk.Windows.Remove(this); editor?.Dispose(); reader?.Dispose(); };
         filling = false; dirty = unsaved != null && !draft; Reflect();
-        if (dirty) bars.Children.Add(ReaderView.Bar("\uE81C", $"These are your unsaved changes from {Stamp(unsaved!.At)}.", false));
-        else if (drafted && !fresh) bars.Children.Add(ReaderView.Bar("\uE81C", $"These are your changes from {Stamp(unsaved!.At)}, kept on this PC and not sent.", false, ("Discard them", () => _ = StartOverAsync())));
+        var since = new Decorator(); if (dirty || drafted && !fresh) bars.Children.Add(since);
+        if (dirty) since.Timed(() => since.Child = ReaderView.Bar("\uE81C", $"These are your unsaved changes from {Stamp(unsaved!.At)}.", false), true);
+        else if (drafted && !fresh) since.Timed(() => since.Child = ReaderView.Bar("\uE81C", $"These are your changes from {Stamp(unsaved!.At)}, kept on this PC and not sent.", false, ("Discard them", () => _ = StartOverAsync())), true);
+        page.Timed(() => { if (gone) return; Reflect(); ShowResponses(); });
     }
 
     // ---- Filling -----------------------------------------------------------------------------------------------------
@@ -202,8 +204,9 @@ public sealed partial class MeetingWindow : FrameWindow
     {
         void Put(FrameworkElement value, string label, double top = Space.X3) { var line = new DockPanel { Margin = new(0, top, 0, 0) }; var name = LabelText(label, "Sub", Type.Secondary); name.Width = LabelColumn; name.VerticalAlignment = VerticalAlignment.Top; name.Margin = new(0, 1, 0, 0); line.DockIn(name); line.DockIn(value); form.Children.Add(line); }
         TextBlock Say(string text, string color = "Ink", double size = Type.Body) { var t = Wrapped("", color, size); t.Bidi(text); return t; }
+        TextBlock Timely(TextBlock t, Func<string> text) => t.Timed(() => t.Bidi(text()), true);
         var e = before; var heading = Say(CalendarBook.TitleOf(e), "Ink", Type.Subject); heading.FontWeight = FontWeights.SemiBold; heading.Margin = new(0, Space.X2, 0, Space.X1); if (e.Cancelled) heading.TextDecorations = TextDecorations.Strikethrough; form.Children.Add(heading);
-        var when = new StackPanel(); when.Children.Add(Say(book.When(book.Place(e), CalendarTime.Clock24))); if (!e.AllDay && !CalendarTime.SameTime(zone, book.Zone, e.Start)) when.Children.Add(Say($"{CalendarTime.Range(CalendarTime.In(e.Start, zone).DateTime, CalendarTime.In(e.End, zone).DateTime, false, book.Today, CalendarTime.Clock24)} in {CalendarTime.City(zone)}", "Sub", Type.Secondary)); Put(when, "When");
+        var when = new StackPanel(); when.Children.Add(Timely(Say(""), () => book.When(book.Place(e)))); if (!e.AllDay && !CalendarTime.SameTime(zone, book.Zone, e.Start)) when.Children.Add(Timely(Say("", "Sub", Type.Secondary), () => $"{CalendarTime.Range(CalendarTime.In(e.Start, zone).DateTime, CalendarTime.In(e.End, zone).DateTime, false, book.Today)} in {CalendarTime.City(zone)}")); Put(when, "When");
         if (e.RecurrenceRule != null) Put(Say(scope == SeriesScope.ThisOccurrence ? "One occurrence of a series" : repeat.Describe()), "Repeat");
         if (e.Location.Length > 0) Put(Say(e.Location), "Location"); Put(Say(e.Organizer.ToString()), "Organiser");
         var people = new WrapPanel();
@@ -250,6 +253,7 @@ public sealed partial class MeetingWindow : FrameWindow
     void Fit()
     {
         // What the form and the description share. The margins of what stands above them are not theirs.
+        strip.Most = page.ActualHeight - crown.ActualHeight - crown.Margin.Top - crown.Margin.Bottom - bars.ActualHeight - 90 - LeastDescription - 2 * Space.X4;
         double room = page.ActualHeight - crown.ActualHeight - crown.Margin.Top - crown.Margin.Bottom - bars.ActualHeight; if (stripRow is { IsVisible: true }) room -= stripRow.ActualHeight + stripRow.Margin.Bottom; if (room <= 0) return;
         // The description keeps two lines of its own, with its margins and the rule above it, for as long as the form still has its least height.
         var around = (editor ?? (FrameworkElement?)reader)?.Margin ?? default; double least = LeastDescription + around.Top + around.Bottom + Space.X1;
@@ -276,7 +280,7 @@ public sealed partial class MeetingWindow : FrameWindow
         optionalRow.Show(showOptionalRow || optional.People.Count > 0 || optional.Unresolved.Length > 0); showOptional.Show(optionalRow.Visibility != Visibility.Visible);
         roomsRow.Show(showRoomsRow || rooms.People.Count > 0 || rooms.Unresolved.Length > 0); showRooms.Show(roomsRow.Visibility != Visibility.Visible); ShowNotes(); ShowTags(); availabilityRow.Show(people && !all);
         zoneText.Text = CalendarTime.Label(zone, Start); zoneButton.Named("Time zone, " + zoneText.Text); repeatText.Text = scope == SeriesScope.ThisOccurrence ? "One occurrence of a series" : repeat.Describe(); repeatButton.Named("Repeat, " + repeatText.Text);
-        otherZone.Text = !all && !CalendarTime.SameTime(zone, book.Zone, Start) ? $"{CalendarTime.Range(CalendarTime.In(Start, book.Zone).DateTime, CalendarTime.In(End, book.Zone).DateTime, false, book.Today, CalendarTime.Clock24)} in {CalendarTime.City(book.Zone)}, your time zone" : ""; otherZone.Show(otherZone.Text.Length > 0);
+        otherZone.Text = !all && !CalendarTime.SameTime(zone, book.Zone, Start) ? $"{CalendarTime.Range(CalendarTime.In(Start, book.Zone).DateTime, CalendarTime.In(End, book.Zone).DateTime, false, book.Today)} in {CalendarTime.City(book.Zone)}, your time zone" : ""; otherZone.Show(otherZone.Text.Length > 0);
         bool practice = book.Work.Provider.Info is { Live: false }, asked = link == ICalendar.AskForMeeting; string? maker = book.Of(before.Account)?.Meetings; bool can = practice || maker != null;
         // Whether people will be able to join from afar shows at the top in plain words, before anything is sent.
         // A meeting the service has made stays one. Only a wish can be taken back.
@@ -425,7 +429,7 @@ public sealed partial class MeetingWindow : FrameWindow
             if (book.Provider is not { } calendar) return false;
             if (mine)
             {
-                if (allDay.IsChecked != true && (!start.Take() || !end.Take())) { Block("Enter times such as 9:30 or 14:00."); return false; }
+                if (allDay.IsChecked != true && (!start.Take() || !end.Take())) { Block($"Enter times such as {DayClock.Example}."); return false; }
                 if (from.SelectedDate == null || until.SelectedDate == null) { Block("Choose a date."); return false; }
                 if (End < Start || allDay.IsChecked == true && until.SelectedDate < from.SelectedDate) { Block("The end has to be after the start."); return false; }
                 await ArrivedAsync(); await required.ResolveAsync(); await optional.ResolveAsync(); await rooms.ResolveAsync();

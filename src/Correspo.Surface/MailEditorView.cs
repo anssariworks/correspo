@@ -321,6 +321,9 @@ public sealed partial class MailEditorView : Grid, IDisposable
                 if (paths.Length > 0) Later(() => FilesDropped?.Invoke(paths));
                 break;
             case "people" when People is { } find: Run(() => PeopleAsync(now, find, m)); break;
+            case "sealed": Sealed?.Invoke(); break;
+            case "word" when m.Text is { Length: > 1 } asked: Run(() => CorrectAsync(now, asked, m.Ticket)); break;
+            case "learn" when m.Text is { Length: > 0 } taught: Run(async () => { if (!await LearnWordAsync(taught)) WordRefused?.Invoke(taught); }); break;
             case "mentioned" when m.Href is { Length: > 0 } address: PersonMentioned?.Invoke(new(m.Name ?? "", address)); break;
             case "suggest" when Suggest is { } ask: Run(() => SuggestAsync(now, ask, m)); break;
             case "ghost": suggesting = true; break;
@@ -352,6 +355,18 @@ public sealed partial class MailEditorView : Grid, IDisposable
         var people = await find(m.Text ?? "");
         if (ReferenceEquals(session, now) && !pane.Disposed) await pane.ScriptAsync($"correspo.people({m.Ticket},{Pane.Literal(people.Select(p => new { name = p.Name, address = p.Address }))})");
     }
+
+    /// <summary>A word was clicked. When it is wrong, what it could be appears under it.</summary>
+    async Task CorrectAsync(Session now, string word, int ticket)
+    {
+        if (!await Speller.WrongAsync(word)) return;
+        var found = await Speller.ForAsync(word);
+        if (ReferenceEquals(session, now) && !pane.Disposed) await pane.ScriptAsync($"correspo.words({ticket},{Pane.Literal(found)})");
+    }
+    /// <summary>A company signature in the text was clicked. It is one piece until it is clicked twice.</summary>
+    public event Action? Sealed;
+    /// <summary>Windows could not add a word to its dictionary.</summary>
+    public event Action<string>? WordRefused;
 
     int pasting, reading;
     /// <summary>True while something pasted or dropped is still being prepared, so it isn't part of <see cref="HtmlAsync"/> yet.</summary>
@@ -455,12 +470,15 @@ public sealed partial class MailEditorView : Grid, IDisposable
     /// <summary>What the clipboard holds, in the forms a draft can take.</summary>
     internal sealed record Pasted(string Html = "", string Text = "", string[]? Paths = null, BitmapSource? Picture = null);
 
+    /// <summary>Stands in for the clipboard while Correspo is checked, because that one belongs to the person at the PC. Null in every other case.</summary>
+    internal static Pasted? Copied;
     /// <summary>The Paste commands. A page may not read the clipboard, so the host does.</summary>
     Task PasteClipboardAsync(Session now, bool textOnly, string? way = null)
     {
         string html = "", text = "";
         string[] paths = [];
         BitmapSource? picture = null;
+        if (Copied is { } held) return PasteAsync(now, held, textOnly, way);
         try
         {
             if (Clipboard.ContainsText()) text = Clipboard.GetText();
@@ -565,10 +583,21 @@ public sealed partial class MailEditorView : Grid, IDisposable
     /// Swaps the signature, which is kept in an element with the class correspo-signature and its id in data-signature. Without one, the new signature goes above the quoted
     /// original, or at the end. Empty HTML removes it.
     /// </summary>
-    public Task ReplaceSignatureAsync(string signatureId, string html)
+    /// <param name="above">A line of text that belongs right above this signature, or nothing.</param>
+    /// <param name="usual">The line as it is put in everywhere. While it still reads so, it goes with the signature. Once its writer has changed it, it stays.</param>
+    public Task ReplaceSignatureAsync(string signatureId, string html, string above = "", string usual = "")
     {
         Open();
-        return pane.ScriptAsync($"correspo.replaceSignature({Pane.Literal(signatureId)},{Pane.Literal(html)})");
+        return pane.ScriptAsync($"correspo.replaceSignature({Pane.Literal(signatureId)},{Pane.Literal(html)},{Pane.Literal(above)},{Pane.Literal(usual)})");
+    }
+
+    /// <summary>Whether what is typed now goes into this text.</summary>
+    public bool HasKeyboard => pane.HasKeyboard;
+    /// <summary>Whether a key was pressed in a text. Every window hears of it before the text does, and has to leave it alone: the text passes on what it has no use for as <see cref="SurfaceKey"/>.</summary>
+    public static bool Wrote(KeyEventArgs e)
+    {
+        for (var at = e.OriginalSource as DependencyObject; at is Visual; at = VisualTreeHelper.GetParent(at)) if (at is MailEditorView) return true;
+        return false;
     }
 
     /// <summary>Gives the editor the keyboard, at the very start or wherever the caret last was.</summary>

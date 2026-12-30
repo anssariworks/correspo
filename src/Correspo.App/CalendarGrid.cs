@@ -99,7 +99,7 @@ public sealed class CalendarGrid : CalendarPane
     {
         surface.Children.Clear(); band.Children.Clear(); placed.Clear(); spans.Clear(); banners.Clear(); drag = null; surface.Height = 48 * Row;
         surface.Children.Add(slotMark); surface.Children.Add(nowAll); surface.Children.Add(now); surface.Children.Add(nowDot); surface.Children.Add(ghost); ghost.Visibility = Visibility.Collapsed;
-        for (int h = 0; h < 24; h++) { hours[h].Text = h == 0 ? "" : First.Date.AddHours(h).ToString(Culture.DateTimeFormat.ShortTimePattern.Contains('H') ? "HH:mm" : "h tt", Culture); Canvas.SetTop(hours[h], h * 2 * Row - 8); }
+        for (int h = 0; h < 24; h++) { hours[h].Text = h == 0 ? "" : DayClock.Hour(First.Date.AddHours(h)); Canvas.SetTop(hours[h], h * 2 * Row - 8); }
         Heads();
         foreach (var i in Items.Where(i => !i.Banner))
             for (int d = 0; d < Days; d++)

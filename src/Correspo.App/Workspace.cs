@@ -67,7 +67,7 @@ public sealed class Workspace : IAsyncDisposable
     public bool Can(Capability c) => Provider.Info.Can(c);
     public bool Can(Capability c, string account) => Provider.InfoOf(account).Can(c);
     public Account? AccountOf(string id) => Mailbox.Accounts.FirstOrDefault(a => a.Id == id);
-    public Account? Primary => Mailbox.Accounts.FirstOrDefault(a => !a.Shared) ?? Mailbox.Accounts.FirstOrDefault();
+    public Account? Primary => Mailbox.Accounts.FirstOrDefault(a => a.Own) ?? Mailbox.Accounts.FirstOrDefault();
     /// <summary>A mailbox is only open once it knows its accounts: writing, rules, automatic replies and the calendar all begin with one.
     /// It takes a moment the very first time. Later the index knows them. A service that doesn't answer doesn't keep the window waiting.</summary>
     async Task KnownAsync(CancellationToken cancel)

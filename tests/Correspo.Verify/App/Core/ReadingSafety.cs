@@ -370,7 +370,7 @@ sealed class ReadingConsentChecks : IChecks
         await using var w = await World.OpenAsync(suite, "automatic", prefs: p => p.Theme = "Light", wrap: LikeOutlook.Around); await w.IndexedAsync();
         var main = w.Main; var asked = new List<string>(); var draw = w.Desk.Work.Pictures; w.Desk.Work.Pictures = (uri, cancel) => { lock (asked) asked.Add(uri.ToString()); return draw(uri, cancel); };
         async Task<string> Widths(Correspo.Surface.MailReaderView view) => System.Text.Json.JsonSerializer.Deserialize<string>(await view.CoreWebView2!.ExecuteScriptAsync("[...document.images].map(i=>i.complete?i.naturalWidth:-1).join()")) ?? "";
-        async Task<string> Drawn(Correspo.Surface.MailReaderView view, string widths) { string now = ""; var limit = DateTime.UtcNow.AddSeconds(8); while (DateTime.UtcNow < limit && (now = await Widths(view)) != widths) await Task.Delay(40); return now; }
+        async Task<string> Drawn(Correspo.Surface.MailReaderView view, string widths) { string now = ""; var limit = DateTime.UtcNow.AddSeconds(8 * Suite.Patience); while (DateTime.UtcNow < limit && (now = await Widths(view)) != widths) await Task.Delay(40); return now; }
         string Img(string name) => $"<p>Look</p><img src=\"https://pictures.example/{name}.png\">";
 
         suite.Check(w.Desk.Pref.AutoPictures, "pictures are downloaded automatically from the start");
@@ -394,7 +394,7 @@ sealed class ReadingConsentChecks : IChecks
 
         // In a reply. The draft keeps the addresses, letter for letter, and only the screen has the pictures.
         const string Odd = "https://pictures.example/a%2Fb%20c.png?w=1&h=2";
-        async Task<string> Written(ComposeView v, string widths) { string now = ""; var limit = DateTime.UtcNow.AddSeconds(8); while (DateTime.UtcNow < limit && (now = await v.Editor.EvalAsync("[...document.images].filter(i => !i.closest('[data-signature]')).map(i => i.complete ? i.naturalWidth : -1).join()")) != widths) await Task.Delay(40); return now; }
+        async Task<string> Written(ComposeView v, string widths) { string now = ""; var limit = DateTime.UtcNow.AddSeconds(8 * Suite.Patience); while (DateTime.UtcNow < limit && (now = await v.Editor.EvalAsync("[...document.images].filter(i => !i.closest('[data-signature]')).map(i => i.complete ? i.naturalWidth : -1).join()")) != widths) await Task.Delay(40); return now; }
         async Task<ComposeView> Answer(string subject, MailCommand how = MailCommand.Reply) { var before = main.Compose; var row = await w.FindAsync(subject); await Commands.RunAsync(main, how, [row.Row]); return await main.ComposerAsync(before); }
         await w.DeliverAsync(Mail.Jonas, Mail.Sam, "Quoted pictures", Img("five") + $"<img src=\"{Odd.Replace("&", "&amp;")}\"><img src=\"http://pictures.example/six.png\"><table><tr><td style=\"background-image:url('https://pictures.example/seven.png')\">Cell</td></tr></table>"); lock (asked) asked.Clear();
         var reply = await Answer("Quoted pictures"); reply.Editor.CoreWebView2!.WebResourceRequested += Note; lock (requests) requests.Clear();
@@ -443,7 +443,7 @@ sealed class ReadingConsentChecks : IChecks
         var main = w.Main; var asked = new List<string>(); var draw = w.Desk.Work.Pictures; bool down = true;
         w.Desk.Work.Pictures = (uri, cancel) => { lock (asked) asked.Add(uri.ToString()); return down && uri.Host == "broken.example" ? throw new HttpRequestException("down") : draw(uri, cancel); };
         async Task<string> Widths() => System.Text.Json.JsonSerializer.Deserialize<string>(await main.Reader.Body.CoreWebView2!.ExecuteScriptAsync("[...document.images].map(i=>i.complete?i.naturalWidth:-1).join()")) ?? "";
-        async Task Drawn(string widths) { string now = ""; var limit = DateTime.UtcNow.AddSeconds(8); while (DateTime.UtcNow < limit && (now = await Widths()) != widths) await Task.Delay(40); if (now != widths) throw new TimeoutException($"Pictures {now}, not {widths}"); }
+        async Task Drawn(string widths) { string now = ""; var limit = DateTime.UtcNow.AddSeconds(8 * Suite.Patience); while (DateTime.UtcNow < limit && (now = await Widths()) != widths) await Task.Delay(40); if (now != widths) throw new TimeoutException($"Pictures {now}, not {widths}"); }
         await w.DeliverAsync(Mail.Jonas, Mail.Sam, "Two pictures", "<p>Look</p><img src=\"https://pictures.example/one.png\"><img src=\"http://pictures.example/two.png\"><img src=\"https://pictures.example/one.png\">");
         await w.DeliverAsync(Mail.Jonas, Mail.Sam, "Another picture", "<p>Look too</p><img src=\"https://pictures.example/three.png\">");
         await w.DeliverAsync(Mail.Dana, Mail.Sam, "One is broken", "<p>Half</p><img src=\"https://pictures.example/four.png\"><img src=\"https://broken.example/five.png\">");

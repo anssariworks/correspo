@@ -26,11 +26,12 @@
        <Border x:Name="veil" BorderThickness="1" BorderBrush="Transparent" Background="Transparent" CornerRadius="{DynamicResource ControlRadius}" Padding="{TemplateBinding Padding}">
         <ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
        </Border>
+       <Border x:Name="ring" IsHitTestVisible="False" BorderThickness="2" BorderBrush="Transparent" CornerRadius="{DynamicResource ControlRadius}"/>
       </Grid>
       <ControlTemplate.Triggers>
        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="veil" Property="Background" Value="{DynamicResource HoverVeil}"/></Trigger>
        <Trigger Property="IsPressed" Value="True"><Setter TargetName="veil" Property="Background" Value="{DynamicResource PickVeil}"/></Trigger>
-       <Trigger Property="local:Ring.Shown" Value="True"><Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource AccentMark}"/></Trigger>
+       <Trigger Property="local:Ring.Shown" Value="True"><Setter TargetName="ring" Property="BorderBrush" Value="{DynamicResource AccentMark}"/></Trigger>
        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="all" Property="Opacity" Value="0.38"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
@@ -48,13 +49,14 @@
        <Border x:Name="veil" Margin="{DynamicResource TabFoot}" BorderThickness="1" BorderBrush="Transparent" Background="Transparent" CornerRadius="{DynamicResource ControlRadius}" Padding="{TemplateBinding Padding}">
         <ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
        </Border>
+       <Border x:Name="ring" IsHitTestVisible="False" Margin="{DynamicResource TabFoot}" BorderThickness="2" BorderBrush="Transparent" CornerRadius="{DynamicResource ControlRadius}"/>
       </Grid>
       <ControlTemplate.Triggers>
        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="veil" Property="Background" Value="{DynamicResource HoverVeil}"/></Trigger>
        <Trigger Property="local:TabRest.Held" Value="True"><Setter TargetName="veil" Property="Background" Value="{DynamicResource HoverVeil}"/></Trigger>
        <Trigger Property="IsPressed" Value="True"><Setter TargetName="veil" Property="Background" Value="{DynamicResource PickVeil}"/></Trigger>
        <Trigger Property="local:TabShape.Chosen" Value="True"><Setter TargetName="shape" Property="Visibility" Value="Visible"/><Setter TargetName="veil" Property="Background" Value="Transparent"/></Trigger>
-       <Trigger Property="local:Ring.Shown" Value="True"><Setter TargetName="veil" Property="BorderBrush" Value="{DynamicResource AccentMark}"/></Trigger>
+       <Trigger Property="local:Ring.Shown" Value="True"><Setter TargetName="ring" Property="BorderBrush" Value="{DynamicResource AccentMark}"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
     </Setter.Value>
@@ -179,7 +181,7 @@
     <Setter.Value>
      <ControlTemplate TargetType="ToggleButton">
       <Grid Background="Transparent">
-       <Border x:Name="box" Margin="-8,-4" CornerRadius="8" Background="Transparent" BorderThickness="1" BorderBrush="Transparent"/>
+       <Border x:Name="box" Margin="-8,-4" CornerRadius="8" Background="Transparent" BorderThickness="2" BorderBrush="Transparent"/>
        <ContentPresenter/>
       </Grid>
       <ControlTemplate.Triggers>
@@ -424,7 +426,7 @@
     </Setter.Value>
    </Setter>
   </Style>
-  <!-- Every date box and the month that opens from it: the accent for the chosen day, a grey under the pointer and no shadow. Up and down turn the month, as in the small month beside the calendar. -->
+  <!-- Every date box and the month that opens from it: the chosen day is a square in the accent and today a grey one, as large and as round as those in the small month beside the calendar. Up and down turn the month. -->
   <Style TargetType="CalendarDayButton" x:Key="MonthDay">
    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
@@ -432,18 +434,19 @@
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="CalendarDayButton">
-      <Grid Background="Transparent" Width="32" Height="30">
-       <Border x:Name="box" Width="26" Height="26" CornerRadius="13" Background="Transparent"/>
-       <Border x:Name="ring" Width="26" Height="26" CornerRadius="13" BorderThickness="1.5" BorderBrush="Transparent"/>
+      <Grid Background="Transparent" Width="33" Height="32">
+       <Border x:Name="box" Width="32" Height="30" CornerRadius="{DynamicResource ControlRadius}" Background="Transparent"/>
+       <Border x:Name="veil" Width="32" Height="30" CornerRadius="{DynamicResource ControlRadius}" Background="Transparent"/>
+       <Border x:Name="ring" Width="32" Height="30" CornerRadius="{DynamicResource ControlRadius}" BorderThickness="2" BorderBrush="Transparent"/>
        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
       </Grid>
       <ControlTemplate.Triggers>
        <Trigger Property="IsInactive" Value="True"><Setter Property="Foreground" Value="{DynamicResource Sub}"/></Trigger>
-       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
-       <Trigger Property="IsToday" Value="True"><Setter Property="Foreground" Value="{DynamicResource Accent}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
-       <Trigger Property="IsSelected" Value="True"><Setter TargetName="box" Property="Background" Value="{DynamicResource AccentFill}"/><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/></Trigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="veil" Property="Background" Value="{DynamicResource HoverVeil}"/></Trigger>
+       <Trigger Property="IsToday" Value="True"><Setter TargetName="box" Property="Background" Value="{DynamicResource PickVeil}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+       <Trigger Property="IsSelected" Value="True"><Setter TargetName="box" Property="Background" Value="{DynamicResource AccentFill}"/><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
        <Trigger Property="local:Ring.Shown" Value="True"><Setter TargetName="ring" Property="BorderBrush" Value="{DynamicResource AccentMark}"/></Trigger>
-       <MultiTrigger><MultiTrigger.Conditions><Condition Property="local:Ring.Shown" Value="True"/><Condition Property="IsSelected" Value="True"/></MultiTrigger.Conditions><Setter TargetName="ring" Property="Margin" Value="-3"/><Setter TargetName="ring" Property="Width" Value="30"/><Setter TargetName="ring" Property="Height" Value="30"/><Setter TargetName="ring" Property="CornerRadius" Value="15"/></MultiTrigger>
+       <MultiTrigger><MultiTrigger.Conditions><Condition Property="local:Ring.Shown" Value="True"/><Condition Property="IsSelected" Value="True"/></MultiTrigger.Conditions><Setter TargetName="ring" Property="Margin" Value="-3"/><Setter TargetName="ring" Property="Width" Value="34"/><Setter TargetName="ring" Property="Height" Value="30"/><Setter TargetName="ring" Property="CornerRadius" Value="{DynamicResource ControlRadius}"/></MultiTrigger>
        <Trigger Property="IsBlackedOut" Value="True"><Setter Property="Opacity" Value="0.38"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
@@ -457,11 +460,11 @@
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="CalendarButton">
-      <Border x:Name="box" Margin="2" CornerRadius="{DynamicResource ControlRadius}" Background="Transparent" BorderThickness="1.5" BorderBrush="Transparent"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+      <Border x:Name="box" Margin="2" CornerRadius="{DynamicResource ControlRadius}" Background="Transparent" BorderThickness="2" BorderBrush="Transparent"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
       <ControlTemplate.Triggers>
        <Trigger Property="IsInactive" Value="True"><Setter Property="Foreground" Value="{DynamicResource Sub}"/></Trigger>
-       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
-       <Trigger Property="HasSelectedDays" Value="True"><Setter TargetName="box" Property="Background" Value="{DynamicResource AccentFill}"/><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/></Trigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="Background" Value="{DynamicResource HoverVeil}"/></Trigger>
+       <Trigger Property="HasSelectedDays" Value="True"><Setter TargetName="box" Property="Background" Value="{DynamicResource AccentFill}"/><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
        <Trigger Property="local:Ring.Shown" Value="True"><Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource AccentMark}"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
@@ -476,7 +479,7 @@
        <DataTemplate x:Key="{x:Static CalendarItem.DayTitleTemplateResourceKey}"><TextBlock Text="{Binding}" FontSize="{x:Static local:Type.Caption}" Foreground="{DynamicResource Sub}" HorizontalAlignment="Center" VerticalAlignment="Center"/></DataTemplate>
       </ControlTemplate.Resources>
       <Grid x:Name="PART_Root">
-       <Border Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="{DynamicResource ControlRadius}" Padding="12">
+       <Border Background="{DynamicResource Menu}" CornerRadius="{DynamicResource ControlRadius}" Padding="12">
         <Grid>
          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
          <DockPanel Margin="0,0,0,4">
@@ -540,7 +543,7 @@
     <Setter.Value>
      <ControlTemplate TargetType="DatePicker">
       <Grid x:Name="PART_Root">
-       <Border x:Name="frame" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4">
+       <Border x:Name="frame" Background="{DynamicResource Search}" CornerRadius="{DynamicResource ControlRadius}">
         <DockPanel>
          <Button x:Name="PART_Button" DockPanel.Dock="Right" Width="32" Focusable="False" AutomationProperties.Name="Choose a date">
           <Button.Template><ControlTemplate TargetType="Button"><Border Background="Transparent"><TextBlock x:Name="glyph" Text="{x:Static local:Icons.Calendar}" FontFamily="{x:Static local:Type.Icons}" FontSize="{x:Static local:Type.Body}" Foreground="{DynamicResource Sub}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="glyph" Property="Foreground" Value="{DynamicResource Ink}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Button.Template>
@@ -551,8 +554,9 @@
        <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom" PlacementTarget="{Binding ElementName=PART_Root}" StaysOpen="False" VerticalOffset="4"/>
       </Grid>
       <ControlTemplate.Triggers>
-       <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="frame" Property="BorderBrush" Value="{DynamicResource AccentMark}"/></Trigger>
-       <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="frame" Property="Background" Value="{DynamicResource SearchOver}"/></Trigger>
+       <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="frame" Property="Background" Value="{DynamicResource SearchOn}"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.38"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
     </Setter.Value>

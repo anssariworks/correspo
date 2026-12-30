@@ -110,7 +110,7 @@ sealed class KeptSettings(Desk desk)
         {
             var kept = await Task.Run(() => JsonSerializer.Deserialize<Kept>(File.ReadAllBytes(path), json)); if (kept is not { Settings: not null, Id.Length: > 0 }) throw new MailException(MailError.Invalid, "This isn't a file with the settings of Correspo.");
             var boxes = (kept.Accounts ?? []).Where(b => b is { Id: not null, Address: not null, Name: not null, User: not null } && Enum.IsDefined(b.Service) && AccountId(b.Id) && System.Net.Mail.MailAddress.TryCreate(b.Address, out _)).DistinctBy(b => b.Id).DistinctBy(b => b.Address, StringComparer.OrdinalIgnoreCase).Take(Most).ToList();
-            return kept with { Accounts = boxes, Signatures = [.. (kept.Signatures ?? []).Where(s => s is { Id.Length: > 0 and < 80, Name: not null, Html: not null }).Take(Most)], Company = [.. (kept.Company ?? []).Where(c => c != null).Take(Most)], Pc = kept.Pc ?? "" };
+            return kept with { Accounts = boxes, Signatures = [.. (kept.Signatures ?? []).Where(s => s is { Id.Length: > 0 and < 400, Name: not null, Html: not null }).Take(Most)], Company = [.. (kept.Company ?? []).Where(c => c != null).Take(Most)], Pc = kept.Pc ?? "" };
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException or ArgumentException) { throw new MailException(MailError.Invalid, "This file isn't complete, or it isn't one with the settings of Correspo.", ex); }
     }

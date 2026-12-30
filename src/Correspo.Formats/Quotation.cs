@@ -35,10 +35,12 @@ static class Quotation
     /// <summary>Arabic inside this left-to-right block needs its own direction, or punctuation and numbers beside it change places.</summary>
     static string Isolate(string text) => text.Any(PlainText.IsRtlLetter) ? $"<span dir=\"{(PlainText.IsRightToLeft(text) ? "rtl" : "ltr")}\">{Encode(text)}</span>" : Encode(text);
 
+    /// <summary>The way Windows writes dates and times. The clock chosen for Correspo's own windows is left out of it, because this is for text that other people write or get.</summary>
+    internal static CultureInfo Region => new(CultureInfo.CurrentCulture.Name);
     /// <summary>The user's own time zone, as Outlook shows it. The labels are English, so the date is too.</summary>
     internal static string When(DateTimeOffset sent)
     {
-        var culture = CultureInfo.CurrentCulture.TwoLetterISOLanguageName == "en" ? CultureInfo.CurrentCulture : CultureInfo.GetCultureInfo("en-GB");
+        var culture = Region.TwoLetterISOLanguageName == "en" ? Region : CultureInfo.GetCultureInfo("en-GB");
         return sent.ToLocalTime().ToString("f", culture).Replace('\u202F', ' ');
     }
 }

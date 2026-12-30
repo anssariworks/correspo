@@ -134,8 +134,8 @@ sealed class RulesPage : DockPanel, IPreferencePage, IDisposable
     {
         if (disposed) return Task.CompletedTask;
         var now = desk.Work; if (now != work) { work = now; account = null; loaded = false; rows.Clear(); }
-        filling = true; accounts.Items.Clear(); var able = Work.Mailbox.Accounts.Where(a => Work.Can(Capability.Rules, a.Id)).ToList(); if (able.Count == 0) able = [.. Work.Mailbox.Accounts]; foreach (var a in able) accounts.Items.Add(new ComboBoxItem { Content = a.Name, Tag = a, ToolTip = a.Address.Address }.Named(a.Name)); filling = false;
-        account = able.FirstOrDefault(a => a.Id == account?.Id) ?? able.FirstOrDefault(a => a.Id == (window.Owner as MainWindow)?.Viewed) ?? able.FirstOrDefault(a => !a.Shared) ?? able.FirstOrDefault(); Choose(account); accountLine.Show(accounts.Items.Count > 1);
+        filling = true; accounts.Items.Clear(); var able = Work.Mailbox.Accounts.Where(a => !a.Part && Work.Can(Capability.Rules, a.Id)).ToList(); if (able.Count == 0) able = [.. Work.Mailbox.Accounts]; foreach (var a in able) accounts.Items.Add(new ComboBoxItem { Content = a.Name, Tag = a, ToolTip = a.Address.Address }.Named(a.Name)); filling = false;
+        account = able.FirstOrDefault(a => a.Id == account?.Id) ?? able.FirstOrDefault(a => a.Id == (window.Owner as MainWindow)?.Viewed) ?? able.FirstOrDefault(a => a.Own) ?? able.FirstOrDefault(); Choose(account); accountLine.Show(accounts.Items.Count > 1);
         return account == null || Keeper == null ? Shut() : LoadAsync(null);
     }
     IMailRules? Keeper => account == null ? null : work?.Provider.ServiceOf(account.Id) as IMailRules;

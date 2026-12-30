@@ -174,7 +174,14 @@ sealed class ShellChecks : IChecks
             Extra(main.List, MouseButton.XButton1); await World.UntilAsync(() => main.Place.Scope.Kind == ScopeKind.Subject, "the way back"); await World.SettleAsync(150);
             Extra(main.List, MouseButton.XButton2); await World.UntilAsync(() => main.Place.Scope.Kind == ScopeKind.Latest, "the way forward"); await World.SettleAsync(150);
             suite.Check(true, "the mouse's own Back and Forward buttons travel all the same");
-            suite.Check(!main.Press(Key.Left, ModifierKeys.Alt, MainWindow.PressFrom.List) && !main.Press(Key.Right, ModifierKeys.Alt, MainWindow.PressFrom.Reader) && main.Place.Scope.Kind == ScopeKind.Latest, "and Alt with an arrow goes nowhere");
+            // As in a browser and in Foldera: from the list, from a field, from inside the open email, and from a draft.
+            const int alt = 0x12; bool AltLeft(UIElement at) => FoundationChecks.Sys(at, Key.Left, false, alt); bool AltRight(UIElement at) => FoundationChecks.Sys(at, Key.Right, false, alt);
+            Task Back(string way) => World.UntilAsync(() => main.Place.Scope.Kind == ScopeKind.Subject, "the way back " + way); Task Ahead(string way) => World.UntilAsync(() => main.Place.Scope.Kind == ScopeKind.Latest, "the way forward " + way);
+            suite.Check(AltLeft(main.List), "Alt+Left is Correspo's own and never reaches Windows"); await Back("with Alt+Left"); await World.SettleAsync(150); AltRight(main.List); await Ahead("with Alt+Right"); await World.SettleAsync(150);
+            main.Query.Focus(); AltLeft(main.Query); await Back("from a field"); await World.SettleAsync(150); AltRight(main.Query); await Ahead("from a field"); await World.SettleAsync(150);
+            foreach (var from in new[] { MainWindow.PressFrom.Reader, MainWindow.PressFrom.Editor }) { suite.Check(main.Press(Key.Left, ModifierKeys.Alt, from), $"Alt+Left works from the {(from == MainWindow.PressFrom.Reader ? "open email" : "text of a draft")}"); await Back("from " + from); await World.SettleAsync(150); main.Press(Key.Right, ModifierKeys.Alt, from); await Ahead("from " + from); await World.SettleAsync(150); }
+            main.Press(Key.Left, ModifierKeys.Alt, MainWindow.PressFrom.Reader, true); FoundationChecks.Sys(main.List, Key.LeftAlt, false, alt); FoundationChecks.Sys(main.List, Key.LeftAlt, true); FoundationChecks.Sys(main.List, Key.Left, false, alt, 0x11, 0xA2); FoundationChecks.Sys(main.List, Key.Left, false, alt, 0x10, 0xA0); await World.SettleAsync(300);
+            suite.Check(main.Place.Scope.Kind == ScopeKind.Latest, "a key that is held down goes one step only, and Alt alone, Ctrl+Alt+Left and Shift+Alt+Left go nowhere", main.Place.Scope.Kind.ToString());
             w.Desk.Pref.ShowBackForward = true; w.Desk.Restyle(); await World.SettleAsync(250);
             Rect t = World.ById<Button>(main, "Nav.Sync").In(root), b = main.BackButton.In(root), f = main.ForwardButton.In(root);
             suite.Check(main.BackButton.IsVisible && main.ForwardButton.IsVisible && Math.Abs(b.Left - t.Right - 4) < .5 && Math.Abs(f.Left - b.Right - 4) < .5 && create.In(root).Left > f.Right, "with the preference on they stand after Get new mail", $"{t.Right:0} {b.Left:0} {f.Left:0} {create.In(root).Left:0}");
@@ -196,7 +203,7 @@ sealed class ShellChecks : IChecks
             var parts = ((StackPanel)main.CommandButton(MailCommand.Reply).Content).Children.Cast<FrameworkElement>().ToList();
             suite.Check(Math.Abs(parts[1].In(root).Left - parts[0].In(root).Right - 12) < .01, "and 12 between an icon and its label", $"{parts[1].In(root).Left - parts[0].In(root).Right}");
             var ends = new[] { "Nav.Sidebar", "Nav.Sync", "Command.More", "Command.Settings" }.Select(id => World.ById<Button>(main, id)).ToList();
-            suite.Check(ends.All(e => e is { ActualWidth: 32, ActualHeight: 32 }) && root.ActualWidth - ends[^1].In(root).Right is >= 8 and <= 16 && World.All<System.Windows.Shapes.Path>(create).Count() == 2, "icon buttons are 32 square, none touches the edge, and New mail is an envelope with a plus");
+            suite.Check(ends.All(e => e is { ActualWidth: 32, ActualHeight: 32 }) && root.ActualWidth - ends[^1].In(root).Right is >= 8 and <= 16 && World.All<System.Windows.Shapes.Path>(create).Count() == 1, "icon buttons are 32 square, none touches the edge, and New mail is an envelope with a plus");
 
             // ---- Every size, light and dark ----
             foreach (var (width, height) in new[] { (1920d, 1040d), (1440, 900), (1180, 760), (960, 640), (720, 480) })
@@ -342,7 +349,7 @@ abstract class CommandBarChecks(double? size) : IChecks
     /// <remarks>A window that lays itself out again and again never gets there. It fails here, with its size, instead of taking the whole area with it.</remarks>
     static async Task Idle()
     {
-        try { await Application.Current.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle).Task.WaitAsync(TimeSpan.FromSeconds(12)); }
+        try { await Application.Current.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle).Task.WaitAsync(TimeSpan.FromSeconds(12 * Suite.Patience)); }
         catch (TimeoutException)
         {
             var main = Application.Current.Windows.OfType<MainWindow>().First(); var moves = new List<string>();
@@ -493,7 +500,7 @@ sealed class SidebarChecks : IChecks
                 // ---- Icons ----
                 suite.Check(Frames.Glyph(links[0], Icons.Clock) && !Frames.Glyph(links[0], Icons.Mail), "Latest mail carries a clock");
                 suite.Check(Frames.Glyph(search, Icons.Search) && !Frames.Glyph(search, Icons.Filter) && main.Shows("Search subjects"), "the field that searches subjects carries a magnifier, not a funnel");
-                suite.Check(World.All<System.Windows.Shapes.Path>(main.CommandButton(MailCommand.New)).Count() == 2 && !Frames.Glyph(main.CommandButton(MailCommand.New), Icons.Edit), "New mail is an envelope with a plus, not a pencil");
+                suite.Check(World.All<System.Windows.Shapes.Path>(main.CommandButton(MailCommand.New)).Count() == 1 && !Frames.Glyph(main.CommandButton(MailCommand.New), Icons.Edit), "New mail is an envelope with a plus, not a pencil");
 
                 // ---- The place on show ----
                 TextBlock Sign(Button b) => World.All<TextBlock>(b).First(); bool Lit(TextBlock t) => t.Foreground is SolidColorBrush s && s.Color == Palette.Of("Accent"); var chosen = World.All<SubjectRowView>(pane).Where(s => UI.Ancestor<ListBoxItem>(s)!.IsSelected).ToList();
@@ -537,7 +544,7 @@ sealed class SidebarChecks : IChecks
                     var views = Shown(main).Where(r => under.Contains(r.DataContext)).ToList(); double Name(SubjectRowView r) => World.All<TextBlock>(r).ElementAt(1).In(pane).Left; var own = Shown(main).First(r => r.DataContext == pair);
                     suite.Check(views.Count > 0 && views.All(v => v.ActualHeight == 38 && Name(v) > Name(own) + 10 && World.All<TextBlock>(v).ElementAt(1).Text.Contains(((SubjectItem)v.DataContext).Folder.Context, StringComparison.Ordinal)) && under.Select(s => s.Title).Distinct().Count() == under.Count, "each is set in and goes by the names of its people, which tells them apart", string.Join(" | ", under.Select(s => s.Title)));
                     await World.ShotAsync(main, Path.Combine(suite.Evidence, "sidebar-shared-name-light.png"));
-                    main.SubjectList.SelectedItem = under[1]; await World.UntilAsync(() => main.Place.Scope.Id == under[1].Folder.Id && main.Rows.Count > 0, "the second conversation"); await World.SettleAsync(200);
+                    main.SubjectList.SelectedItem = under[1]; await World.UntilAsync(() => main.Place.Scope.Id == under[1].Folder.Id && main.Reader.Row?.SubjectId == under[1].Folder.Id, "the second conversation"); await World.SettleAsync(200);
                     suite.Check(main.Rows.All(r => r.Row.SubjectId == under[1].Folder.Id), "one of them opens like any subject, with its own messages alone");
                     Press(host); await World.SettleAsync(250); suite.Check(!pair.Open && Items().Count == before && main.SubjectList.SelectedItem == pair && main.Place.Scope.Id == under[1].Folder.Id, "closed over the open conversation, the row stands for it and nothing else changes", $"{pair.Open} {main.SubjectList.SelectedItem}");
                     await main.NavigateAsync(new Place(ListScope.Latest)); await World.SettleAsync(200); main.OpenSubject(main.Rows.First(r => r.Row.SubjectId != under[1].Folder.Id && !r.Header.Draft && r.Row.SubjectId.Length > 0).Row); await World.SettleAsync(300);

@@ -190,7 +190,7 @@ static class ImapChecks
     /// <summary>Waits for something that has to be asked for. Blocking for the answer could stop the very thread that gives it.</summary>
     public static async Task UntilAsync(Func<Task<bool>> done, string what, double seconds = 20)
     {
-        for (var clock = System.Diagnostics.Stopwatch.StartNew(); !await done(); await Task.Delay(15)) if (clock.Elapsed.TotalSeconds > seconds) throw new TimeoutException("Timed out waiting for " + what);
+        for (var clock = System.Diagnostics.Stopwatch.StartNew(); !await done(); await Task.Delay(15)) if (clock.Elapsed.TotalSeconds > seconds * Suite.Patience) throw new TimeoutException("Timed out waiting for " + what);
     }
     /// <summary>What a call failed with, as "Error: sentence", or null when it worked.</summary>
     public static async Task<MailException?> Trouble(Func<Task> work) { try { await work(); return null; } catch (MailException ex) { return ex; } }

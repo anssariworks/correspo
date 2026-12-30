@@ -196,7 +196,7 @@ sealed class ReaderChecks : IChecks
         await w.LooksAsync(main, suite, "reader-link");
         var open = reader.Row!.Key; World.Click(link);
         await World.UntilAsync(() => main.Place.Scope.Kind == ScopeKind.Subject && main.Rows.Count == 3, "the subject in the list"); await World.SettleAsync(250);
-        suite.Check(reader.Row?.Key == open && reader.Body.Shown == open && main.Rows.All(r => r.Header.Subject == Proofs), "the link opens the subject in the list and keeps the email that was open");
+        suite.Check(await World.SoonAsync(() => reader.Row?.Key == open && reader.Body.Shown == open && main.Rows.All(r => r.Header.Subject == Proofs), 8), "the link opens the subject in the list and keeps the email that was open");
         suite.Check(!reader.Linked && !reader.Underlined && World.All<ButtonBase>(main).All(b => AutomationProperties.GetAutomationId(b) != "Reader.Whole") && pieces.Skip(1).All(p => !p.IsVisible) && reader.HeaderSubject == Proofs && title.Cursor != Cursors.Hand,
             "while the list shows that subject the title is plain text: no folder, no number, no chevron, no link");
         await main.OpenAsync(main.Rows.First(r => r.Key != open)); await World.SettleAsync(250);
@@ -307,7 +307,7 @@ sealed class ReaderDarkChecks : IChecks
         string paper = ReaderMail.Rgb("Paper"); string Pane() => ReaderMail.Rgb(reader.Ground); const string white = "rgb(255, 255, 255)";
         // The switch is an entry of the reader's three dots.
         MenuItem? Sun() => reader.Menu(reader.Row!).OfType<MenuItem>().FirstOrDefault(i => AutomationProperties.GetAutomationId(i) == "Reader.Menu.Colours"); string Offer() => Sun()?.Header as string ?? "";
-        async Task ShownAsync(bool dark) { await World.UntilAsync(() => reader.ShownDark == dark, dark ? "dark" : "original"); var limit = DateTime.UtcNow.AddSeconds(12); while (ReaderMail.IsDark(await body.PaperAsync()) != dark) { if (DateTime.UtcNow > limit) throw new TimeoutException($"the page did not turn {(dark ? "dark" : "white")}: it is {await body.PaperAsync()}, shown {body.Shown}, row {reader.Row?.Key}"); await Task.Delay(30); } }
+        async Task ShownAsync(bool dark) { await World.UntilAsync(() => reader.ShownDark == dark, dark ? "dark" : "original"); var limit = DateTime.UtcNow.AddSeconds(12 * Suite.Patience); while (ReaderMail.IsDark(await body.PaperAsync()) != dark) { if (DateTime.UtcNow > limit) throw new TimeoutException($"the page did not turn {(dark ? "dark" : "white")}: it is {await body.PaperAsync()}, shown {body.Shown}, row {reader.Row?.Key}"); await Task.Delay(30); } }
 
         // ---- Six emails built in six ways ----
         suite.Check(ReaderMail.IsDark(paper) && w.Desk.Pref.DarkMessages, "a dark theme shows emails with a dark background unless the preference is turned off", paper);
@@ -336,7 +336,7 @@ sealed class ReaderDarkChecks : IChecks
         await w.ReadAsync(ReaderMail.Card); await World.SettleAsync(200);
         async Task<string> PlatesAsync() => await body.PageAsync("[...document.images].map(e => getComputedStyle(e).backgroundColor + ' ' + e.naturalWidth + 'x' + e.naturalHeight).join('|')");
         string plate = $"rgb({Convert.ToInt32(MailReaderView.Plate[1..3], 16)}, {Convert.ToInt32(MailReaderView.Plate[3..5], 16)}, {Convert.ToInt32(MailReaderView.Plate[5..7], 16)})";
-        var until = DateTime.UtcNow.AddSeconds(8); string plates = await PlatesAsync(); while (!plates.StartsWith(plate, StringComparison.Ordinal) && DateTime.UtcNow < until) { await Task.Delay(50); plates = await PlatesAsync(); }
+        var until = DateTime.UtcNow.AddSeconds(8 * Suite.Patience); string plates = await PlatesAsync(); while (!plates.StartsWith(plate, StringComparison.Ordinal) && DateTime.UtcNow < until) { await Task.Delay(50); plates = await PlatesAsync(); }
         suite.Equal($"{plate} 168x48|rgba(0, 0, 0, 0) 168x48|rgba(0, 0, 0, 0) 168x48", plates, "a dark logo without paper gets a light plate behind it, a light logo and a picture with its own paper get none, and all three are shown as they were sent");
         await World.ShotAsync(main, Path.Combine(suite.Evidence, "reader-dark-logo.png"));
         var dark = ReaderMail.Drawing(Color.FromRgb(0x1B, 0x1B, 0x1B), null); var page0 = ((SolidColorBrush)Application.Current.Resources["Paper"]).Color;
@@ -413,7 +413,7 @@ sealed class ReaderDarkChecks : IChecks
         // ---- An email opened from a file or from another email is read the same way ----
         string file = Path.Combine(w.Profile, "attached-in-the-dark.eml"); Reading.Letter(Mail.Dana, "Attached in the dark", new TextPart("html") { Text = ReaderMail.SimpleHtml }).WriteTo(file);
         await new AttachedMessage(w.Desk, main).OpenAsync(file); var preview = await Reading.PreviewAsync(); var inner = World.All<MailReaderView>(preview).Single(); await World.SettleAsync(300);
-        async Task TurnsAsync(bool dark) { var limit = DateTime.UtcNow.AddSeconds(12); while (ReaderMail.IsDark(await inner.PaperAsync()) != dark) { if (DateTime.UtcNow > limit) throw new TimeoutException($"the attached email did not turn {(dark ? "dark" : "white")}: {await inner.PaperAsync()}"); await Task.Delay(30); } }
+        async Task TurnsAsync(bool dark) { var limit = DateTime.UtcNow.AddSeconds(12 * Suite.Patience); while (ReaderMail.IsDark(await inner.PaperAsync()) != dark) { if (DateTime.UtcNow > limit) throw new TimeoutException($"the attached email did not turn {(dark ? "dark" : "white")}: {await inner.PaperAsync()}"); await Task.Delay(30); } }
         var turn = World.ById<Button>(preview, "Attached.Colours");
         suite.Check(await inner.PaperAsync() == paper && turn.IsVisible && AutomationProperties.GetName(turn) == "Show original colours" && ((TextBlock)turn.Content).Text == Icons.Sun && ReferenceEquals(turn.Style, Application.Current.FindResource("Icon")) && turn.ActualWidth == Metric.IconButton,
             "an email opened from a file is dark in a dark theme and has the reader's sun button", await inner.PaperAsync());

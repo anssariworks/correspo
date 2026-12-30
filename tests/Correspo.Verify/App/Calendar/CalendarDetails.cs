@@ -51,7 +51,7 @@ sealed class CalendarDetails : IChecks
 
     static async Task DatesAsync(Suite suite, World w, CalendarView view, Func<string, string> Shot)
     {
-        var book = view.Book; var day = book.Today.AddDays(9); var m = await EditorAsync(w.Desk, () => book.New(w.Main, day.AddHours(10), day.AddHours(11)));
+        var book = view.Book; var usual = book.State.Week; book.State.Week = CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek == DayOfWeek.Monday ? WeekChoice.SundayToThursday : WeekChoice.MondayToFriday; view.Go(book.Today); await World.SettleAsync(150); var day = book.Today.AddDays(9); var m = await EditorAsync(w.Desk, () => book.New(w.Main, day.AddHours(10), day.AddHours(11)));
         // The plain box shows how the start came to be empty: text deleted, or the chosen day pressed again with Ctrl.
         var plain = new DatePicker { SelectedDate = day }; plain.SelectedDate = null; suite.Check(plain.SelectedDate == null, "a plain date box lets go of its date");
         m.StartDay.SelectedDate = null; suite.Check(m.StartDay.SelectedDate == day, "a date of an event can't be taken away");
@@ -64,16 +64,20 @@ sealed class CalendarDetails : IChecks
             await Frames.ThemeAsync(w, theme); m.StartDay.IsDropDownOpen = true; await World.SettleAsync(200);
             var popup = (Popup)m.StartDay.Template.FindName("PART_Popup", m.StartDay); var month = (System.Windows.Controls.Calendar)popup.Child; var days = World.All<CalendarDayButton>(month).ToList(); var chosen = days.First(d => d.IsSelected); var now = days.FirstOrDefault(d => d.IsToday);
             suite.Check(Ground(chosen, "box") == Palette.Of("AccentFill") && (chosen.Foreground as SolidColorBrush)?.Color == Palette.Of("OnAccent") && popup.AllowsTransparency && !World.All<FrameworkElement>(month).Any(e => e.Effect != null), theme + ": the chosen day is Correspo's accent, and the month has no shadow", $"{Ground(chosen, "box")} {Palette.Of("AccentFill")}");
-            suite.Check(now == null || (now.Foreground as SolidColorBrush)?.Color == Palette.Of("Accent"), theme + ": today is written in the accent"); Save(month, Shot("date-month-" + theme.ToLowerInvariant()));
+            // "make today's date in those date pickers gray, and the one you select turns blue." Of the same shape as those beside the calendar, in the same order of days.
+            var square = World.All<Border>(chosen).First(b => b.Name == "box"); var beside = World.All<Button>(view).First(b => b.IsVisible && (AutomationProperties.GetAutomationId(b) ?? "").StartsWith("Navigator.20", StringComparison.Ordinal)); var like = World.All<Border>(beside).First(b => b.Name == "box");
+            suite.Check(square.CornerRadius == like.CornerRadius && Math.Abs(square.ActualHeight - like.ActualHeight) <= 1 && Math.Abs(square.ActualWidth - like.ActualWidth) <= 1 && now != null && now != chosen && Ground(now, "box") == Palette.Of("PickVeil") && (now.Foreground as SolidColorBrush)?.Color == Palette.Of("Ink") && days.Where(d => d != chosen && d != now).All(d => Ground(d, "box") is not { A: > 0 }), theme + ": it is a square like those beside the calendar, today is a grey one, and no other day has one", $"today {(now == null ? "not on show" : Ground(now, "box"))}, {square.ActualWidth:0.#}×{square.ActualHeight:0.#} round {square.CornerRadius.TopLeft}, there {like.ActualWidth:0.#}×{like.ActualHeight:0.#} round {like.CornerRadius.TopLeft}");
+            suite.Equal(book.Week.First, ((DateTime)days[0].DataContext).DayOfWeek, theme + ": its weeks begin on the same day as the calendar's"); Save(month, Shot("date-month-" + theme.ToLowerInvariant()));
             if (theme == "Light")
             {
                 w.Desk.Pref.Palette = "Forest"; w.Desk.Restyle(); await World.SettleAsync(120);
                 suite.Check(Ground(chosen, "box") == Palette.Of("AccentFill"), "another accent reaches a month that is open"); w.Desk.Pref.Palette = "Ocean"; w.Desk.Restyle(); await World.SettleAsync(60);
                 month.DisplayMode = System.Windows.Controls.CalendarMode.Year; await World.SettleAsync(120); Save(month, Shot("date-year-light")); month.DisplayMode = System.Windows.Controls.CalendarMode.Month;
             }
+            var before = m.StartDay.SelectedDate; m.StartDay.SelectedDate = book.Today; await World.SettleAsync(80); now = World.All<CalendarDayButton>(month).First(d => d.IsToday); suite.Check(now.IsSelected && Ground(now, "box") == Palette.Of("AccentFill") && (now.Foreground as SolidColorBrush)?.Color == Palette.Of("OnAccent"), theme + ": where today is the chosen day, it is only blue"); m.StartDay.SelectedDate = before;
             m.StartDay.IsDropDownOpen = false; await World.SettleAsync(80); await World.ShotAsync(m, Shot("event-dates-" + theme.ToLowerInvariant()));
         }
-        await Frames.ThemeAsync(w, "Light"); m.Close(); await ClosedAsync(w.Desk, m);
+        await Frames.ThemeAsync(w, "Light"); m.Close(); await ClosedAsync(w.Desk, m); book.State.Week = usual; view.Go(book.Today); await World.SettleAsync(150);
     }
 
     /// <summary>The lines of the availability box, held and let go as the mouse does it.</summary>
@@ -97,7 +101,7 @@ sealed class CalendarDetails : IChecks
         void Arrow(MeetingAvailability.Handle on, Key key) { on.Focus(); on.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(on)!, 0, key) { RoutedEvent = UIElement.KeyDownEvent }); }
         m.EndTime.Take("15:40"); m.StartTime.Take("10:10"); m.EndTime.Take("11:00"); await World.SettleAsync(250); suite.Check(box.FirstHour <= day.AddHours(10) && start.IsVisible, "a time out of sight brings its hours back"); m.Activate();
         Arrow(start, Key.Right); suite.Check(Is(10.5, 11), "with the arrow keys the start goes to the next half hour", Times()); Arrow(end, Key.Right); Arrow(end, Key.Right); Arrow(whole, Key.Left); suite.Check(Is(10, 11.5), "and so do the end and the meeting as a whole", Times());
-        suite.Check(AutomationProperties.GetName(start).Contains(CalendarTime.Clock24(day.AddHours(10))) && AutomationProperties.GetName(end).Contains(CalendarTime.Clock24(day.AddHours(11.5))), "each line says what it is and where it stands", AutomationProperties.GetName(start));
+        suite.Check(AutomationProperties.GetName(start).Contains(CalendarTime.Clock(day.AddHours(10))) && AutomationProperties.GetName(end).Contains(CalendarTime.Clock(day.AddHours(11.5))), "each line says what it is and where it stands", AutomationProperties.GetName(start));
         await World.SettleAsync(300); await box.Loading; await World.ShotAsync(m, Shot("availability-light")); await Frames.ThemeAsync(w, "Dark"); await World.ShotAsync(m, Shot("availability-dark")); await Frames.ThemeAsync(w, "Light");
         w.Desk.Pref.Animations = true; await World.SettleAsync(60); double was = start.Place; var glide = (TranslateTransform)start.RenderTransform; var way = new List<double>(); void Watch(object? _, EventArgs __) => way.Add(glide.X + MeetingAvailability.Handle.Reach); CompositionTarget.Rendering += Watch; box.Hold(MeetingAvailability.Part.Start, At(10)); box.DragTo(At(11)); box.Release(); await World.SettleAsync(250); CompositionTarget.Rendering -= Watch;
         suite.Check(!m.Motion || Math.Abs(start.Place - At(11)) < .5 && way.Any(x => x > was + 1 && x < start.Place - 1), "a line glides to its place instead of jumping", $"{was:0} {start.Place:0}: " + string.Join(" ", way.Select(x => x.ToString("0")))); w.Desk.Pref.Animations = false;
@@ -122,6 +126,8 @@ sealed class CalendarDetails : IChecks
         var book = view.Book; var r = book.Reminders; var now = book.Work.Clock.GetUtcNow();
         async Task Plan(string title, double minutes, string? link = null) => await book.Provider!.SaveEventAsync(new() { Account = Sam, Id = "", Uid = "", Title = title, Start = now.AddMinutes(minutes), End = now.AddMinutes(minutes + 30), TimeZone = "Asia/Dubai", ReminderMinutes = 15, OnlineMeetingUrl = link }, SeriesScope.WholeSeries, false, default);
         async Task Look() { await World.SettleAsync(80); await r.CheckAsync(); await World.SettleAsync(150); }
+        // What the practice calendar has due at this hour would lie above it.
+        await Look(); if (r.Window is { } early) { World.Click(early.DismissAll.IsVisible ? early.DismissAll : early.Dismiss); await Look(); }
         await Plan("Fold the sample sheets", 5, "https://meet.northline.example/join/fold"); await World.SettleAsync(250);
         // Another program, as far as Correspo's own windows can tell.
         var other = new Window { Title = "Another program", Width = 420, Height = 260, Left = 60, Top = 60, WindowStartupLocation = WindowStartupLocation.Manual }; other.Show(); other.Activate(); await World.SettleAsync(150);

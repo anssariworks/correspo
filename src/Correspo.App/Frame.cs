@@ -14,6 +14,12 @@ public abstract class FrameWindow : Window
     public bool Motion => Pref.Animations && SystemParameters.ClientAreaAnimation;
     public double Hairline => 1 / VisualTreeHelper.GetDpi(this).DpiScaleX;
     protected readonly DockPanel Root = new();
+    /// <summary>What was saved from this window and can still be opened from here.</summary>
+    internal SavedCards? Saved { get; set; }
+    /// <summary>The part whose lower right corner those cards stand in.</summary>
+    internal virtual FrameworkElement Corner => Root;
+    /// <summary>F6 in the cards goes on to the next part of the window, or with Shift to the one before.</summary>
+    internal virtual void Pass(int step) => Activate();
     /// <summary>Title band. Empty space in it drags the window. Interactive children need <see cref="Live{T}"/>.</summary>
     protected readonly DockPanel Band = new() { Height = Metric.TitleBar };
     readonly StackPanel controls = Line();
@@ -44,7 +50,7 @@ public abstract class FrameWindow : Window
         SourceInitialized += (_, _) => { source = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle); source?.AddHook(Hook); RoundCorners(); };
         Desk.Restyled += Fit; Desk.Restyled += Restyle;
         Closed += (_, _) => { Desk.Restyled -= Fit; Desk.Restyled -= Restyle; source?.RemoveHook(Hook); };
-        PreviewKeyDown += (_, e) => Mute(e); PreviewKeyUp += (_, e) => Mute(e);
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.System && Back(e.SystemKey, With(e)) is { } back && !e.IsRepeat) Travel(!back); Mute(e); }; PreviewKeyUp += (_, e) => Mute(e);
         Activated += (_, _) => { used.Remove(this); used.Add(this); }; Closed += (_, _) => used.Remove(this);
     }
     /// <summary>The windows in the order they were last used.</summary>
@@ -90,7 +96,11 @@ public abstract class FrameWindow : Window
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint window, out uint process);
     /// <summary>The keys held with this one. Windows marks a key pressed with Alt as its own, and F4 or a letter with Alt must never pass for the key alone.</summary>
     internal static ModifierKeys With(KeyEventArgs e) => Keyboard.Modifiers | (e.Key == Key.System && e.SystemKey != Key.F10 ? ModifierKeys.Alt : 0);
-    /// <summary>Alt does nothing in Correspo: no access keys, no menu mode, no system menu. A key handled here never reaches Windows, which would otherwise look for a menu.
+    /// <summary>Whether these keys go back (true) or forward (false), as in a browser and in Foldera. They are the only ones with Alt alone that do anything.</summary>
+    internal static bool? Back(Key key, ModifierKeys held) => held != ModifierKeys.Alt ? null : key switch { Key.Left => true, Key.Right => false, _ => null };
+    /// <summary>Goes back or forward. Only a window that remembers where it was does anything here.</summary>
+    protected virtual void Travel(bool ahead) { }
+    /// <summary>Alt by itself does nothing in Correspo: no access keys, no menu mode, no system menu. A key handled here never reaches Windows, which would otherwise look for a menu.
     /// Alt+F4 stays Windows' own, Alt with the number pad still types a character code, and Ctrl+Alt is AltGr, which types.</summary>
     internal static void Mute(KeyEventArgs e)
     {

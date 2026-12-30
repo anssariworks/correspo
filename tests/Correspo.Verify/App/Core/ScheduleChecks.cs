@@ -57,17 +57,17 @@ sealed class ScheduleChecks : IChecks
         {
             suite.Check(d.Day.SelectedDate!.Value + d.Time.Value > w.Desk.Work.Now.LocalDateTime && Writing.Words(d).Contains("Goes out ", StringComparison.Ordinal) && Writing.Words(d).Contains("even when this PC is off", StringComparison.Ordinal), "choosing a time starts with one that is still to come, and says who sends it", Writing.Words(d));
             d.Day.SelectedDate = w.Desk.Work.Now.LocalDateTime.Date.AddDays(1); d.Time.Text = "9:15"; d.Time.Take(); await World.SettleAsync(80);
-            suite.Check(Writing.Words(d).Contains($"Goes out tomorrow at {CalendarTime.Clock24(DateTime.Today.AddHours(9.25))}.", StringComparison.Ordinal), "it says the time back in words", Writing.Words(d)); await ToolBench.ShotsAsync(w, suite, d, "dialog-schedule");
+            suite.Check(Writing.Words(d).Contains($"Goes out tomorrow at {CalendarTime.Clock(DateTime.Today.AddHours(9.25))}.", StringComparison.Ordinal), "it says the time back in words", Writing.Words(d)); await ToolBench.ShotsAsync(w, suite, d, "dialog-schedule");
             d.Day.SelectedDate = w.Desk.Work.Now.LocalDateTime.Date; d.Time.Text = "0:00"; d.Time.Take(); CalendarKit.Press(d, "Schedule"); await World.SettleAsync(60); suite.Check(d.IsVisible && Writing.Words(d).Contains("has passed", StringComparison.Ordinal), "a time that has passed isn't taken");
             d.Day.SelectedDate = w.Desk.Work.Now.LocalDateTime.Date.AddDays(1); d.Time.Text = "9:15"; d.Time.Take(); CalendarKit.Press(d, "Schedule");
         });
         await World.SettleAsync(200); suite.Check(main.Compose == v && Writing.Words(v).Contains("Goes out tomorrow at", StringComparison.Ordinal) && Writing.Words(send).Contains("Schedule", StringComparison.Ordinal) && Math.Abs(Of(send).Width - wide) < .6, "with a time set, Send says Schedule and keeps its size", Writing.Words(v)); await Writing.BothAsync(suite, w, main, "schedule-set");
         World.Click(B(v.Bars, "Bar.Send without delay")); await World.SettleAsync(80); suite.Check(!Writing.Words(v.Bars).Contains("Goes out", StringComparison.Ordinal) && Writing.Words(send).Contains("Send", StringComparison.Ordinal), "and Send without delay takes it away again"); await main.CloseDraftAsync(main.Drafts[0]);
     }
-    static void Pictures(FrameworkElement e, string path)
+    internal static void Pictures(FrameworkElement e, string path)
     {
         if (e.ActualWidth < 1) return; var picture = new System.Windows.Media.Imaging.RenderTargetBitmap((int)(e.ActualWidth * 2), (int)(e.ActualHeight * 2), 192, 192, System.Windows.Media.PixelFormats.Pbgra32); picture.Render(e);
-        var png = new System.Windows.Media.Imaging.PngBitmapEncoder(); png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(picture)); using var to = File.Create(path); png.Save(to);
+        var png = new System.Windows.Media.Imaging.PngBitmapEncoder(); png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(picture)); Directory.CreateDirectory(Path.GetDirectoryName(path)!); using var to = File.Create(path); png.Save(to);
     }
 
     static async Task WaitingAsync(Suite suite, World w)

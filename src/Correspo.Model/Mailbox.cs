@@ -161,8 +161,10 @@ public sealed record Draft
 
 public sealed record Signature(string Id, string Name, string Html, IReadOnlyList<DraftAttachment> Images)
 {
-    /// <summary>Set for a company signature, which nobody edits and which leaves exactly as its company wrote it.</summary>
+    /// <summary>Set for a company signature that nobody has changed. It leaves exactly as its company wrote it.</summary>
     public SealedSignature? Sealed { get; init; }
+    /// <summary>What a message says right above it, such as "Best wishes". It is part of the text and not of the signature.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string Above { get; init; } = "";
 }
 /// <summary>A company signature filled in for one sender. The draft keeps it, so what is sent is what was shown, also after the layout or a job title changed.</summary>
 /// <param name="Text">The same in plain text.</param>

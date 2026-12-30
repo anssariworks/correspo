@@ -27,7 +27,7 @@ static class ClashDialog
     {
         var (now, left) = (clash.Now, clash.Left); bool Is(EventPart p) => (clash.Parts & p) != 0;
         static string Or(string text) => text.Trim() is { Length: > 0 } t ? $"“{t}”" : "empty"; static string Yes(bool on) => on ? "on" : "off"; static string Before(CalendarEvent e) => e.ReminderMinutes is { } m ? m == 0 ? "at the start" : CalendarTime.Length(TimeSpan.FromMinutes(m)) + " before" : "none";
-        string When(CalendarEvent e) => book.When(book.Place(e), CalendarTime.Clock24);
+        string When(CalendarEvent e) => book.When(book.Place(e));
         string Often(CalendarEvent e) => CalendarTime.Zone(e.TimeZone) is { } zone ? Repeat.Read(e.RecurrenceRule, CalendarTime.In(e.Start, zone).DateTime, zone).Describe() + ", " + CalendarTime.City(zone) : e.TimeZone;
         if (Is(EventPart.Title)) yield return Both("Title", Or(now.Title), Or(left.Title));
         if (Is(EventPart.Time)) yield return When(now) != When(left) ? Both("Time", When(now), When(left)) : Both("Repeat", Often(now), Often(left));
@@ -54,7 +54,7 @@ public sealed class DateBox : DatePicker
     }
     public DateBox(DateTime value)
     {
-        last = value; SelectedDate = value; Width = 156; Height = Metric.Field; FirstDayOfWeek = CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek; SetResourceReference(StyleProperty, typeof(DatePicker));
+        last = value; SelectedDate = value; Width = 156; Height = Metric.Field; SetResourceReference(StyleProperty, typeof(DatePicker));
         PreviewKeyDown += (_, e) => { if (e.Key is Key.F4 or Key.Down && !IsDropDownOpen) { IsDropDownOpen = true; e.Handled = true; } };
     }
     protected override void OnIsKeyboardFocusWithinChanged(DependencyPropertyChangedEventArgs e)
@@ -84,7 +84,9 @@ static class MeetingForms
 #endif
         if (!window.IsActive) window.Activate();
     }
-    public static DateBox Date(string name, DateTime value) => new DateBox(value).Named(name);
+    public static DateBox Date(string name, DateTime value, WeekShape week) => new DateBox(value).Weeks(week).Named(name);
+    /// <summary>The month that opens from a date begins its weeks where the calendar does.</summary>
+    public static T Weeks<T>(this T box, WeekShape week) where T : DatePicker { box.FirstDayOfWeek = week.First; return box; }
     public static TextBox Lines(string name, string text = "") => new TextBox { Text = text, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 84, MaxHeight = 200, Padding = Tools.FieldPad, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalContentAlignment = VerticalAlignment.Top }.Named(name);
     /// <summary>Arabic typed in a plain box runs right to left, as in the message editor.</summary>
     public static T Directed<T>(T box) where T : TextBox { void Turn() => box.FlowDirection = Direction.IsRightToLeft(box.Text) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight; box.TextChanged += (_, _) => Turn(); Turn(); return box; }
@@ -121,8 +123,8 @@ sealed class ProposeDialog : ToolDialog
     ProposeDialog(FrameWindow owner, CalendarBook book, CalendarEvent e, DateTime start, DateTime end) : base(owner, "Propose a new time", 600)
     {
         length = end > start && end - start < TimeSpan.FromDays(1) ? end - start : TimeSpan.FromMinutes(30);
-        Put(Wrapped($"“{CalendarBook.TitleOf(e)}” is planned for {book.When(book.Place(e), CalendarTime.Clock24)}. Your proposal goes to {e.Organizer.Display}.", "Ink", Type.Body));
-        Day = MeetingForms.Date("Day", start.Date).Id("Propose.Day"); From.Value = start.TimeOfDay; To.Value = (start + length).TimeOfDay;
+        Put(Wrapped($"“{CalendarBook.TitleOf(e)}” is planned for {book.When(book.Place(e))}. Your proposal goes to {e.Organizer.Display}.", "Ink", Type.Body));
+        Day = MeetingForms.Date("Day", start.Date, book.Week).Id("Propose.Day"); From.Value = start.TimeOfDay; To.Value = (start + length).TimeOfDay;
         // The day and the times go to a second line where the text is large, like the same row of the event window.
         var dash = LabelText("to", "Sub", Type.Secondary); dash.Margin = new(0, 0, Space.X2, 0); var later = LabelText("the next day", "Sub", Type.Secondary).Id("Propose.NextDay"); var when = new WrapPanel(); foreach (var c in new FrameworkElement[] { Day, From, Line(dash, To), later }) { c.Margin = new(0, 0, Space.X2, Space.X2); when.Children.Add(c); } Put(when, Space.X4);
         people = Put(new MeetingAvailability(book) { Margin = new(0) }, Space.X1);
@@ -136,7 +138,7 @@ sealed class ProposeDialog : ToolDialog
         Day.SelectedDateChanged += (_, _) => Right(); foreach (var box in new[] { From, To }) { box.Changed += Right; box.Righted += Right; }
         base.Add("Send proposal", 0, () =>
         {
-            error.Text = Day.SelectedDate == null ? "Choose a day." : !From.Take() || !To.Take() ? "Enter times such as 9:30 or 14:00." : To.Value == From.Value ? "The end has to be after the start." : "";
+            error.Text = Day.SelectedDate == null ? "Choose a day." : !From.Take() || !To.Take() ? "Enter times such as " + DayClock.Example + "." : To.Value == From.Value ? "The end has to be after the start." : "";
             return error.Text.Length == 0;
         }, true).IsDefault = false;
         base.Add("Cancel", -1);
@@ -180,7 +182,7 @@ sealed class RepeatDialog : ToolDialog
         }
         var on = LabelText("on"); on.Margin = new(0, 0, Space.X3, 0); onRow.Children.Add(on); onRow.Children.Add(monthly); Put(days, Space.X4); Put(onRow, Space.X4);
         var ends = Put(Tools.FieldLabel("Ends"), Space.X5); ends.HorizontalAlignment = HorizontalAlignment.Left;
-        until = MeetingForms.Date("Last date", now.Until ?? start.Date.AddMonths(now.Kind == RepeatKind.Yearly ? 36 : 3)).Id("Repeat.Until"); times.Text = (now.Count ?? 10).ToString(CultureInfo.CurrentCulture); var word2 = LabelText("times"); word2.Margin = new(Space.X3, 0, 0, 0);
+        until = MeetingForms.Date("Last date", now.Until ?? start.Date.AddMonths(now.Kind == RepeatKind.Yearly ? 36 : 3), week).Id("Repeat.Until"); times.Text = (now.Count ?? 10).ToString(CultureInfo.CurrentCulture); var word2 = LabelText("times"); word2.Margin = new(Space.X3, 0, 0, 0);
         Put(never, Space.X2); Put(Line(by, until), Space.X3); Put(Line(after, times, word2), Space.X3);
         (now.Count != null ? after : now.Until != null ? by : never).IsChecked = true;
         Put(summary, Space.X4); Put(error, Space.X1); summary.MinHeight = Space.X5;

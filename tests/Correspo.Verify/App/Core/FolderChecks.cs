@@ -107,7 +107,7 @@ sealed class FolderChecks : IChecks
         await main.NavigateAsync(new Place(ListScope.Latest)); await World.UntilAsync(() => main.Rows.Any(r => r.Header.Subject == "Drawings to keep"), "the mail with files", 20);
         await main.OpenAsync(main.Row(h => h.Subject == "Drawings to keep", "the mail with files")); var files = main.Reader.Files;
         async Task<string> SaveAsync(string folder, string name) { string target = Path.Combine(folder, name); AttachmentStrip.SavePath = _ => target; try { await files.SaveAsync(files.Items[0]); } finally { AttachmentStrip.SavePath = null; } return target; }
-        async Task ShowAsync() { World.Click(main.StatusAction); await World.UntilAsync(() => Count() > 0, "the folder to open"); await World.SettleAsync(200); }
+        async Task ShowAsync() { World.Click(main.Saved!.Cards[^1].Show); await World.UntilAsync(() => Count() > 0, "the folder to open"); await World.SettleAsync(200); }
         // The browser can refuse a capture while it repaints. A picture is evidence and not a check, so it gets a second try.
         async Task PictureAsync(FrameWindow window, string name)
         {
@@ -119,12 +119,12 @@ sealed class FolderChecks : IChecks
 
         // Foldera is on the PC.
         string first = await SaveAsync(saved, "Site plan.pdf"); await World.SettleAsync(100);
-        suite.Check(File.Exists(first) && main.StatusText == "Saved Site plan.pdf" && main.StatusAction.IsVisible && Writing.Words(main.StatusAction) == "Show in folder" && Count() == 0, "saving a file offers its folder and opens nothing by itself", $"{main.StatusText} / {main.StatusAction.IsVisible} / {Writing.Words(main.StatusAction)} / {Log()}");
+        suite.Check(File.Exists(first) && main.Saved?.Cards is [{ File.Title: "Site plan.pdf" } card] && Writing.Words(card.Show) == "Show in folder" && !main.StatusText.StartsWith("Saved", StringComparison.Ordinal) && Count() == 0, "saving a file offers its folder and opens nothing by itself", $"{main.Saved?.Cards.Count} / {main.StatusText} / {Log()}");
         await ShowAsync();
         suite.Equal($"{standIn} --folder|{saved}", Log(), "with Foldera on the PC, Show in folder starts Foldera with the file's folder, and nothing else");
         suite.Equal(home, starts[0].Folder, "Foldera starts in its own folder, not in Correspo's");
         Clear(); AttachmentStrip.SavePath = _ => every; try { await files.SaveAllAsync(); } finally { AttachmentStrip.SavePath = null; }
-        suite.Check(main.StatusText == "Saved 2 attachments" && Directory.GetFiles(every).Length == 2 && Count() == 0, "saving all offers the folder too", main.StatusText);
+        suite.Check(main.Saved?.Cards[^1].File.Title == "2 attachments" && Directory.GetFiles(every).Length == 2 && Count() == 0, "saving all offers the folder too", main.Saved?.Cards[^1].File.Title);
         await ShowAsync();
         suite.Equal($"{standIn} --folder|{every}", Log(), "and shows it in Foldera");
         Clear(); var p = await w.OpenPreferencesAsync(Preferences.Accounts); var open = World.ById<Button>(p, "Mailbox.OpenFolder");
@@ -161,7 +161,7 @@ sealed class FolderChecks : IChecks
         await PictureAsync(p, "foldera-preferences-failed-dark"); await p.CloseAsync("Cancel"); await LookAsync("Light");
 
         // Twice the same.
-        using var hold = new ManualResetEventSlim(); answer = _ => { hold.Wait(8000); return true; }; Clear(); string sixth = Make("Sixth.pdf");
+        using var hold = new ManualResetEventSlim(); answer = _ => { hold.Wait((int)(8000 * Suite.Patience)); return true; }; Clear(); string sixth = Make("Sixth.pdf");
         Task<FolderResult> one = FileManager.ShowAsync(desk, sixth), two = FileManager.ShowAsync(desk, sixth.ToUpperInvariant()), other = FileManager.ShowAsync(desk, every);
         await World.UntilAsync(() => Count() > 1, "both folders to be asked for"); await World.SettleAsync(200); int during = Count(); hold.Set(); await Task.WhenAll(one, two, other);
         suite.Check(during == 2 && Count() == 2 && one.Result == FolderResult.Foldera && two.Result == FolderResult.Foldera && other.Result == FolderResult.Foldera, "asking twice for the same folder starts one program, and another folder isn't held back", Log());
@@ -171,7 +171,7 @@ sealed class FolderChecks : IChecks
 
         // Folders and files that are gone.
         Clear(); string doomed = suite.Folder("Saved then removed"), lost = await SaveAsync(doomed, "Site plan.pdf"); Directory.Delete(doomed, true);
-        World.Click(main.StatusAction); await World.UntilAsync(() => main.StatusText == "That folder is no longer there.", "the notice about the folder"); await World.SettleAsync(200);
+        World.Click(main.Saved!.Cards[^1].Show); await World.UntilAsync(() => main.StatusText == "That folder is no longer there.", "the notice about the folder"); await World.SettleAsync(200);
         suite.Check(!File.Exists(lost) && Count() == 0, "a folder that is gone opens nothing, and the status bar says so", Log());
         {
             // And it offers the next step: the nearest folder that is still there.

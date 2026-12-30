@@ -45,9 +45,9 @@ Two features use what Windows keeps. The Attach menu reads the lists that Window
 
 ## Your settings in one file
 
-Once you have added an account, Correspo keeps one more file, in the folder `Correspo` in your documents. If the PC is replaced or set up again, that file brings back what you had. In it are your settings, your signatures with their pictures, your choices for the calendar with the colleagues you added to it, and your accounts with their addresses and servers. Your passwords, your keys and your mail are not in it.
+This is off until you switch it on in Preferences, Accounts. From then on Correspo keeps one more file, in the folder `Correspo` in your documents. If the PC is replaced or set up again, that file brings back what you had. In it are your settings, your signatures with their pictures, your choices for the calendar with the colleagues you added to it, and your accounts with their addresses and servers. Your passwords, your keys and your mail are not in it.
 
-The file isn't encrypted, because you may need to open it on another PC. If OneDrive or another program copies your documents to the internet, it copies this file as well. Preferences, Accounts has a switch. When it is off, Correspo no longer writes the file, and the one that is there stays until you delete it.
+The file isn't encrypted, because you may need to open it on another PC. If OneDrive or another program copies your documents to the internet, it copies this file as well. When you switch it off, Correspo no longer writes the file, and the one that is there stays until you delete it. Up to version 1.3.0 the file was written from the start. The first start of a later version switches that off, and you can switch it on again.
 
 ## Finding the email of a saved file
 
@@ -99,7 +99,7 @@ Preferences, Writing has a switch, and a button that deletes everything learned.
 ## Deleting everything
 
 1. **One mailbox:** Preferences, Accounts, "Remove from this PC". This deletes its key, the copy of its mail, its drafts and the words learned from it on this PC. The mailbox itself stays as it is, with the drafts that are in it.
-2. **Everything:** close Correspo and delete the folder `%LOCALAPPDATA%\Correspo`, and the folder `Correspo` in your documents. Uninstalling Correspo doesn't delete them, so that your drafts aren't lost by accident. With a copy from the Microsoft Store it is different: Windows deletes what that copy wrote when you uninstall it, with unsent mail and any drafts that exist only on this PC.
+2. **Everything:** close Correspo and delete the folder `%LOCALAPPDATA%\Correspo`, and the folder `Correspo` in your documents if there is one. Uninstalling Correspo doesn't delete them, so that your drafts aren't lost by accident. With a copy from the Microsoft Store it is different: Windows deletes what that copy wrote when you uninstall it, with unsent mail and any drafts that exist only on this PC.
 3. **The permission:** you can also withdraw it at the mail service. An app password is deleted where you made it. For Google that is [App passwords](https://myaccount.google.com/apppasswords). For Outlook.com, take Correspo off the list of apps in your Microsoft account. For Microsoft 365 at work, ask your administrator.
 
 We hold nothing about you, so there is nothing we could delete. If you write to us, we use your message only to answer you, and delete it if you ask.

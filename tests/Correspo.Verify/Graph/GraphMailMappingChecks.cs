@@ -116,7 +116,9 @@ public sealed class GraphMailMappingChecks : IChecks
             m.Body = body.ToMessageBody();
         }, with: i => { foreach (var f in i.Files.Where(f => (string?)f["name"] == "image010.png")) f["isInline"] = false; i.Files.Add(new() { ["@odata.type"] = "#microsoft.graph.itemAttachment", ["id"] = "x", ["name"] = "Earlier letter", ["isInline"] = false, ["size"] = 10 }); });
         var none = world.Mail("Without");
+        var phone = world.Mail("From a phone", with: i => { i.Fields["hasAttachments"] = true; foreach (var (name, type, inline) in new[] { ("Scan 1.pdf", "application/pdf", true), ("Budget.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", false), ("photo.jpg", "image/jpeg", true) }) i.Files.Add(new() { ["@odata.type"] = "#microsoft.graph.fileAttachment", ["id"] = name, ["name"] = name, ["contentType"] = type, ["isInline"] = inline, ["size"] = 10, ["contentBytes"] = "AAAA" }); });
         await world.SyncAsync();
+        suite.Equal("Scan 1.pdf, Budget.xlsx", string.Join(", ", world.Seen(phone)!.AttachmentNames), "A PDF that the service calls a part of the text is a file, and a picture in the text isn't");
         suite.Check(world.Seen(item)!.AttachmentNames.SequenceEqual(["Plan مخطط.pdf", "Earlier letter.eml"]), "Attachment names leave out inline pictures and name attached messages", string.Join(", ", world.Seen(item)!.AttachmentNames));
         suite.Equal(0, world.Graph.All("GET", "me/messages/.+/attachments").Count(r => r.Path.Contains(none.Lasting)), "Only messages with attachments are asked for their names");
         suite.Check(world.Graph.All("GET", "me/messages/.+/attachments").All(r => r.Query.Contains("$select=") && !r.Query.Contains("contentBytes")), "Names are asked for without the files themselves");

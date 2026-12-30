@@ -18,7 +18,14 @@ public sealed record AttachmentItem(string Name, string Type, long Size, Attachm
 /// </summary>
 sealed class FileGrid : Panel
 {
-    const double Gap = 8, Least = 210;
+    const double Gap = 8;
+    /// <summary>The least width of a file, also where its name is cut, then how tall it is and how close together they stand.</summary>
+    public const double Least = 210, Narrow = 138, Low = 28, Close = 4;
+    /// <summary>How many files stand side by side where they need as little room as they can. None where each has the width that its name asks for.</summary>
+    public int Columns { get; set; }
+    /// <summary>Fits a file into a width by cutting its name.</summary>
+    public Action<UIElement, double>? Cut { get; set; }
+    public static int Beside(double width, double least) => Math.Max(1, (int)((width + Close) / (least + Close)));
     readonly List<Rect> places = [];
     /// <summary>What the last row leaves free at its end, and how tall that row is.</summary>
     public (double Room, double Tall) Last { get; private set; }
@@ -31,6 +38,15 @@ sealed class FileGrid : Panel
         foreach (UIElement c in Children) c.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
         double width = double.IsInfinity(room.Width) ? double.MaxValue : room.Width, line = Children.Cast<UIElement>().Sum(c => c.DesiredSize.Width) + Gap * (Children.Count - 1);
         double x = 0, y = 0, tall = 0;
+        if (Columns > 0 && width < double.MaxValue)
+        {
+            double each = Math.Floor((width + Close) / Columns) - Close;
+            for (int i = 0; i < count; i++)
+            {
+                Cut?.Invoke(Children[i], each); Children[i].Measure(new(each, double.PositiveInfinity)); places.Add(new(i % Columns * (each + Close), i / Columns * (Low + Close), each, Low));
+            }
+            Last = (width - (count - 1) % Columns * (each + Close) - each, Low); return new(width, (count + Columns - 1) / Columns * (Low + Close) - Close);
+        }
         if (line <= width)
         {
             foreach (UIElement c in Children) { places.Add(new(x, 0, c.DesiredSize.Width, c.DesiredSize.Height)); x += c.DesiredSize.Width + Gap; tall = Math.Max(tall, c.DesiredSize.Height); }
@@ -74,24 +90,38 @@ sealed class FileSheet : Panel
     readonly ScrollViewer rows; readonly FileGrid grid; readonly FrameworkElement end, brief; double aside; bool wanted, small;
     /// <param name="end">What is done with all files, in words.</param>
     /// <param name="brief">The same as an icon.</param>
-    public FileSheet(FileGrid grid, FrameworkElement end, FrameworkElement brief, double tallest)
+    /// <param name="dense">0 shows each file with its size in a second line, 1 in one line, and 2 also cuts long names.</param>
+    public FileSheet(FileGrid grid, FrameworkElement end, FrameworkElement brief, Action<int> dense)
     {
-        this.grid = grid; this.end = end; this.brief = brief; rows = new() { Content = grid, MaxHeight = tallest, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
+        this.grid = grid; this.end = end; this.brief = brief; this.dense = dense; rows = new() { Content = grid, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         end.Visibility = brief.Visibility = Visibility.Collapsed; Children.Add(rows); Children.Add(end); Children.Add(brief);
     }
+    readonly Action<int> dense; double most = double.PositiveInfinity;
+    /// <summary>What there is for the files once everything else has given way to them.</summary>
+    public double Most { get => most; set { if (Math.Abs(most - value) < .5 || double.IsInfinity(most) && double.IsInfinity(value)) return; most = value; InvalidateMeasure(); } }
     /// <summary>Whether there is anything to do with all of them.</summary>
     public bool Wanted { get => wanted; set { wanted = value; InvalidateMeasure(); } }
     protected override Size MeasureOverride(Size room)
     {
-        var open = new Size(double.PositiveInfinity, double.PositiveInfinity); aside = 0; grid.Give = 0;
-        rows.Measure(room); See(end, wanted); See(brief, false); if (!wanted) return rows.DesiredSize;
+        // Every file is in sight, whatever that takes. In a window too low for that each has one line instead of two, then long names are cut in the middle and more files stand side by side.
+        // Only when even the smallest don't fit do they scroll.
+        rows.MaxHeight = double.PositiveInfinity; grid.Columns = 0; dense(0); var whole = Lay(room); if (whole.Height <= most || double.IsInfinity(room.Width)) return whole;
+        dense(1); whole = Lay(room); if (whole.Height <= most) return whole;
+        int count = grid.Children.Count, fit = Math.Max(1, (int)((most + FileGrid.Close) / (FileGrid.Low + FileGrid.Close))), widest = FileGrid.Beside(room.Width, FileGrid.Least), closest = FileGrid.Beside(room.Width, FileGrid.Narrow);
+        grid.Columns = Math.Clamp((count + fit - 1) / fit, widest, Math.Max(widest, closest)); dense(2); whole = Lay(room); if (whole.Height <= most) return whole;
+        rows.MaxHeight = most; return Lay(room);
+    }
+    Size Lay(Size room)
+    {
+        var open = new Size(double.PositiveInfinity, double.PositiveInfinity); aside = 0; grid.Give = 0; grid.InvalidateMeasure(); rows.InvalidateMeasure(); rows.Measure(new(room.Width, double.PositiveInfinity));
+        See(end, wanted); See(brief, false); if (!wanted) return rows.DesiredSize;
         end.Measure(open); double words = Taken(end);
         if (double.IsInfinity(room.Width)) return new(rows.DesiredSize.Width + Space.X4 + words, rows.DesiredSize.Height);
         bool scrolls = grid.DesiredSize.Height > rows.MaxHeight; small = scrolls || grid.Last.Room < words + Space.X4;
         if (small)
         {
             See(end, false); See(brief, true); brief.Measure(open); double icon = brief.DesiredSize.Width;
-            if (scrolls || grid.Last.Room < icon + Space.X2) { aside = icon + Space.X2; grid.Give = aside; grid.InvalidateMeasure(); rows.Measure(new(Math.Max(0, room.Width - aside), room.Height)); }
+            if (scrolls || grid.Last.Room < icon + Space.X2) { aside = icon + Space.X2; grid.Give = aside; grid.InvalidateMeasure(); rows.InvalidateMeasure(); rows.Measure(new(Math.Max(0, room.Width - aside), double.PositiveInfinity)); }
         }
         return new(room.Width, rows.DesiredSize.Height);
     }
@@ -106,11 +136,9 @@ sealed class FileSheet : Panel
     static void See(UIElement e, bool on) { var v = on ? Visibility.Visible : Visibility.Collapsed; if (e.Visibility != v) e.Visibility = v; }
 }
 
-/// <summary>The files on a message or a draft. After four rows they scroll, so they never push the text away.</summary>
+/// <summary>The files on a message or a draft. All of them are in sight, however many rows that takes: "I should not have to scroll inside a box to see them because I may miss one of them" (the owner, 29 December 2026).</summary>
 public sealed class AttachmentStrip : Border
 {
-    /// <summary>Four rows of files whose names take one line.</summary>
-    const double Tallest = 4 * 46 + 3 * 8;
     readonly Desk desk; readonly FrameWindow window;
     readonly FileGrid chips = new();
     readonly Button all, brief; readonly FileSheet sheet;
@@ -125,7 +153,7 @@ public sealed class AttachmentStrip : Border
         this.desk = desk; this.window = window;
         all = Tool("Save all attachments", "\uE896", () => _ = SaveAllAsync(), "Save all", "Sub", 14).Id("Attachments.SaveAll"); all.Margin = new(0, 0, -all.Padding.Right, 0); // its words end where the text does, and its shade reaches past them
         brief = IconButton("Save all attachments", "\uE896", () => _ = SaveAllAsync(), "Sub", 14).Id("Attachments.SaveAll");
-        Child = sheet = new FileSheet(chips, all, brief, Tallest); Visibility = Visibility.Collapsed;
+        Child = sheet = new FileSheet(chips, all, brief, Dense); chips.Cut = Cut; Visibility = Visibility.Collapsed;
         KeyboardNavigation.SetDirectionalNavigation(chips, KeyboardNavigationMode.Contained);
         this.Named("Attachments");
     }
@@ -135,9 +163,37 @@ public sealed class AttachmentStrip : Border
         items = next; chips.Children.Clear();
         foreach (var item in next) chips.Children.Add(Chip(item));
         int whole = next.Count(i => i.Kind != AttachmentKind.CloudLink); sheet.Wanted = whole > 1 && next.All(i => i.Remove == null);
-        // Some files may lie below the fold. The button that takes them all says how many there are.
         ((TextBlock)((Panel)all.Content).Children[1]).Text = $"Save all ({whole})"; brief.ToolTip = $"Save all {whole} attachments";
         ((UIElement)this).Show(next.Count > 0);
+    }
+    /// <summary>The most height there is for them here. Whoever holds them says so, because only it knows what else has to stay.</summary>
+    internal double Most { get => sheet.Most; set => sheet.Most = Math.Max(OneRow, value); }
+    /// <summary>One row of the smallest files. However low the window is, they keep that much.</summary>
+    const double OneRow = 30;
+    /// <summary>How little room each file takes: 0 with its size in a second line, 1 in one line, 2 with a long name cut in the middle.</summary>
+    internal int Density { get; private set; }
+    sealed record Parts(string Full, TextBlock Name, UIElement Size) { public double Wide; }
+    void Dense(int step)
+    {
+        if (step == Density) return; Density = step;
+        foreach (var chip in chips.Children.OfType<Button>()) Dense(chip);
+        chips.InvalidateMeasure();
+    }
+    void Dense(Button chip)
+    {
+        var part = (Parts)chip.Tag; chip.MinHeight = Density switch { 0 => 46, 1 => 30, _ => FileGrid.Low }; chip.Padding = Density switch { 0 => new(10, 5, 8, 5), 1 => new(10, 1, 8, 1), _ => new(8, 0, 6, 0) }; part.Size.Show(Density == 0);
+        part.Name.TextWrapping = Density == 2 ? TextWrapping.NoWrap : TextWrapping.Wrap; if (Density != 2 && part.Wide > 0) { part.Wide = 0; part.Name.Bidi(Shown(part.Full)); }
+    }
+    /// <summary>Takes as much out of the middle of a name as it has to. Its beginning says what the file is, and its end which version and of what kind.</summary>
+    static void Cut(UIElement chip, double wide)
+    {
+        var part = (Parts)((Button)chip).Tag; if (part.Wide == wide) return; part.Wide = wide; string full = part.Full; var open = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        double room = wide - (chip.DesiredSize.Width - part.Name.DesiredSize.Width); double Take(string text) { part.Name.Bidi(Shown(text)); part.Name.Measure(open); return part.Name.DesiredSize.Width; }
+        if (Take(full) <= room) return;
+        int end = Math.Min(full.Length / 2, Path.GetExtension(full).Length + 6), least = 1, most = full.Length - end - 1; if (char.IsLowSurrogate(full[^end])) end--;
+        string With(int head) => string.Concat(full.AsSpan(0, char.IsHighSurrogate(full[head - 1]) ? head - 1 : head).TrimEnd(), "…", full.AsSpan(full.Length - end));
+        while (least < most) { int middle = (least + most + 1) / 2; if (Take(With(middle)) <= room) least = middle; else most = middle - 1; }
+        Take(With(least));
     }
     Button Chip(AttachmentItem item)
     {
@@ -167,7 +223,7 @@ public sealed class AttachmentStrip : Border
             if (e.ChangedButton != MouseButton.Left || !first || Ancestor<Button>(e.OriginalSource as DependencyObject) != chip) return;
             e.Handled = true; first = false; _ = OpenAsync(item);
         };
-        chip.Tint("Field"); chip.Padding = new(10, 5, 8, 5); chip.MinHeight = 46; chip.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        chip.Tint("Field"); chip.Tag = new Parts(item.Name, name, size); Dense(chip); chip.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         chip.SetResourceReference(BorderBrushProperty, "Line");
         void Menu(FrameworkElement at) => Pop(at, Options(item));
         more.Click += (_, e) => { e.Handled = true; Menu(chip); };
@@ -222,18 +278,18 @@ public sealed class AttachmentStrip : Border
     }
     async Task<byte[]?> LoadAsync(AttachmentItem item)
     {
-        byte[]? bytes = null; var load = Fetch(item);
+        byte[]? bytes = null; var load = Fetch(item); string said = "";
         Mouse.OverrideCursor = Cursors.AppStarting;
         try
         {
             await desk.Guard(async () =>
             {
                 // Most files are there at once. A large one says that it is on its way, for as long as it takes.
-                for (int pause = 400; await Task.WhenAny(load, Task.Delay(pause)) != load; pause = 4000) desk.Say($"Downloading {item.Name}, {FileSize(item.Size)}…");
+                for (int pause = 400; await Task.WhenAny(load, Task.Delay(pause)) != load; pause = 4000) desk.Say(said = $"Downloading {item.Name}, {FileSize(item.Size)}…");
                 bytes = await load;
             }, $"Could not read {item.Name}.");
         }
-        finally { Mouse.OverrideCursor = null; }
+        finally { Mouse.OverrideCursor = null; if (said.Length > 0) desk.Unsay(said); }
         return bytes;
     }
     public async Task OpenAsync(AttachmentItem item)
@@ -265,7 +321,7 @@ public sealed class AttachmentStrip : Border
 #endif
             path = FilePick.Save(window, "Save attachment", name, naming: naming);
         if (path == null || await LoadAsync(item) is not { } bytes) return;
-        await desk.Guard(async () => { await WriteAsync(path, bytes, item.From); FileManager.Offer(desk, window, "Saved " + Path.GetFileName(path), path); }, $"Could not save {item.Name}.");
+        await desk.Guard(async () => { await WriteAsync(path, bytes, item.From); FileManager.Saved(desk, window, [path]); }, $"Could not save {item.Name}.");
     }
     public async Task SaveAllAsync()
     {
@@ -275,15 +331,15 @@ public sealed class AttachmentStrip : Border
 #endif
             folder = FilePick.Folder(window, "Save all attachments", naming);
         if (folder == null) return;
-        int saved = 0; string? last = null; var failed = new List<string>();
+        var saved = new List<string>(); var failed = new List<string>();
         foreach (var item in items.Where(i => i.Kind != AttachmentKind.CloudLink))
         {
             var bytes = await LoadAsync(item);
             // Two attachments may share a name. Both are kept.
-            if (bytes != null && await desk.Guard(async () => await WriteAsync(last = Files.Free(folder, naming?.Apply(item.Name) ?? item.Name), bytes, item.From), $"Could not save {item.Name}.")) saved++; else failed.Add(item.Name);
+            if (bytes == null || !await desk.Guard(async () => { string path = Files.Free(folder, naming?.Apply(item.Name) ?? item.Name); await WriteAsync(path, bytes, item.From); saved.Add(path); }, $"Could not save {item.Name}.")) failed.Add(item.Name);
         }
-        if (failed.Count > 0) desk.Say($"Saved {saved} of {saved + failed.Count}. Not saved: {string.Join(", ", failed)}", problem: true);
-        else if (last != null) FileManager.Offer(desk, window, $"Saved {Plural(saved, "attachment")}", last, saved == 1);
+        if (failed.Count > 0) desk.Say($"Saved {saved.Count} of {saved.Count + failed.Count}. Not saved: {string.Join(", ", failed)}", problem: true);
+        if (saved.Count > 0) FileManager.Saved(desk, window, saved, "attachment");
     }
     async Task WriteAsync(string path, byte[] bytes, MessageHeader? from)
     {

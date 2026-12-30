@@ -363,7 +363,7 @@ sealed class PreferencesChecks : IChecks
             var bound = Enum.GetValues<Key>().Distinct().SelectMany(k => Enumerable.Range(0, 8).Select(m => Shortcuts.For(k, (ModifierKeys)m, true))).OfType<MailCommand>().ToHashSet();
             suite.Equal("", string.Join(", ", bound.Except(listed)), "and every mail command with a shortcut is listed");
             var keys = KeyList.All.SelectMany(g => g.Keys.Select(k => (Group: g.Title, k.Label, k.Text))).ToList();
-            suite.Equal("", string.Join(", ", keys.Where(k => System.Text.RegularExpressions.Regex.IsMatch(k.Label, @"(?<!Ctrl\+)(?<!Shift\+)\bAlt\+")).Select(k => k.Label)), "no listed shortcut needs Alt on its own");
+            suite.Equal("Alt+Left, Alt+Right", string.Join(", ", keys.Where(k => System.Text.RegularExpressions.Regex.IsMatch(k.Label, @"(?<!Ctrl\+)(?<!Shift\+)\bAlt\+")).Select(k => k.Label)), "back and forward are listed, and no other shortcut needs Alt on its own");
             suite.Check(keys.Contains(("Writing", "Ctrl+Shift+V", "Paste as plain text")) && keys.Contains(("Writing", "Ctrl+H", "Highlight the selected text")) && keys.Any(k => k.Label == MainWindow.ListSearchKeys && k.Group == "Getting around"),
                 "the list has pasting as plain text, highlighting and the search of the list on screen", string.Join(", ", keys.Where(k => k.Group == "Writing").Select(k => k.Label)));
             suite.Equal(keys.Count, World.All<PreferenceForm>(p).First(f => f.IsVisible).Finds.Count(f => f.Rank == 2), "and the page shows a row for every one of them");

@@ -35,7 +35,7 @@ sealed class Colleague : IAsyncDisposable
     public ReadingStage Stage { get; private set; } = null!;
     public static async Task<Colleague> SitAsync(Suite suite, World w, string account)
     {
-        string root = suite.Folder("colleague"); var desk = new Desk(root, w.Clock); desk.Pref.Animations = false; desk.Pref.Theme = w.Desk.Pref.Theme; Palette.Apply(desk.Pref);
+        string root = suite.Folder("colleague"); var desk = new Desk(root, w.Clock); desk.Pref.Animations = false; desk.Pref.Theme = w.Desk.Pref.Theme; desk.Pref.Hours = w.Desk.Pref.Hours; Palette.Apply(desk.Pref); DayClock.Use(desk.Pref.Hours);
         // Without the service itself, closing this desk leaves the practice world running for the others.
         desk.Attach(await Task.Run(() => Workspace.OpenAsync(root, Workspace.Practice, null, w.Service.Connect(account), w.Clock, CancellationToken.None)));
         var c = new Colleague { Desk = desk, Account = account }; c.Stage = new ReadingStage(desk); return c;
@@ -58,7 +58,7 @@ static class CalendarKit
     /// <summary>The newest message of one account that fits, once the mailbox has fetched it.</summary>
     public static async Task<MessageRow> RowAsync(Desk desk, string account, string what, Func<MessageHeader, bool> fits)
     {
-        var limit = DateTime.UtcNow.AddSeconds(20);
+        var limit = DateTime.UtcNow.AddSeconds(20 * Suite.Patience);
         while (DateTime.UtcNow < limit)
         {
             await desk.Work.Mailbox.SyncAsync(CancellationToken.None);

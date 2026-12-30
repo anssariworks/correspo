@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Text.Json;
 using System.Windows.Automation;
 using System.Windows.Controls.Primitives;
+using Correspo.Surface;
 
 namespace Correspo.Shell;
 
@@ -136,7 +137,7 @@ sealed partial class PreferencesWindow : FrameWindow
         {
             Desk.Noticed -= OnNotice; Desk.WorkspaceChanged -= OnWorkspace; if (main != null) main.Closing -= OnMainClosing;
             mark?.Remove(); Signatures?.Dispose(); Replies?.Dispose(); Rules?.Dispose();
-            if (!saved) KeepPlaces(() => Palette.Apply(Desk.Pref));
+            if (!saved) KeepPlaces(() => { Palette.Apply(Desk.Pref); DayClock.Use(Desk.Pref.Hours); });
             // Signatures are kept as they are written, without Save.
             Desk.Kept.Soon();
         };
@@ -215,8 +216,8 @@ sealed partial class PreferencesWindow : FrameWindow
     protected override void Restyle()
     {
         if (frame == null || draft == null) return;
-        // The desk applies the saved colours whenever anything restyles the application. The preview goes back on top.
-        if (!saved) Palette.Apply(draft);
+        // The desk applies the saved colours and the saved clock whenever anything restyles the application. The preview goes back on top.
+        if (!saved) { Palette.Apply(draft); DayClock.Use(draft.Hours); }
         AccentControls();
         MinHeight = Math.Min(Area.Height, Least * TextScale);
         double line = draft.PanelOutlines ? Hairline : 0;
@@ -225,7 +226,7 @@ sealed partial class PreferencesWindow : FrameWindow
     }
     void Dress() { sample?.Restyle(draft, Hairline); Signatures?.Restyle(); Replies?.Restyle(); }
 
-    /// <summary>Shows the draft's colours and corners everywhere at once.</summary>
+    /// <summary>Shows the draft's colours, corners and clock everywhere at once.</summary>
     void Preview() { KeepPlaces(Restyle); if (waitSample is { IsVisible: true } w) w.Show(); }
     /// <summary>Switching between light and dark rebuilds the scroll viewers, which would send every open list back to its top.</summary>
     static void KeepPlaces(Action change)
@@ -335,7 +336,7 @@ sealed partial class PreferencesWindow : FrameWindow
     {
         var held = Keyboard.Modifiers;
         if (e.Key == Key.Tab && held.HasFlag(ModifierKeys.Control)) { e.Handled = true; Step(held.HasFlag(ModifierKeys.Shift) ? -1 : 1); }
-        else if (e.Key == Key.F3 && held == 0 || e.Key is Key.F or Key.E && held == ModifierKeys.Control) { e.Handled = true; Seek(); }
+        else if (e.Key == Key.F3 && held == 0 || e.Key is Key.F or Key.E && held == ModifierKeys.Control && !(e.Key == Key.E && MailEditorView.Wrote(e))) { e.Handled = true; Seek(); }
         // Escape first undoes the search, and only cancels the window from anywhere else.
         else if (e.Key == Key.Escape && held == 0 && e.OriginalSource is Visual from && navFrame.IsAncestorOf(from) && (query.Text.Length > 0 || Expanded))
         {

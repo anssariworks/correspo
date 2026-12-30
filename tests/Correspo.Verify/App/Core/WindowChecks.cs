@@ -78,7 +78,7 @@ sealed class LayoutChecks : IChecks
             {
                 w.Desk.Pref.Theme = theme; w.Desk.Restyle(); await World.SettleAsync(350);
                 // The page is drawn anew in the other colours, which takes longer on a busy PC. What counts is where it ends up.
-                double now = -1; var patience = System.Diagnostics.Stopwatch.StartNew(); while (Math.Abs((now = await main.Reader.OffsetAsync()) - at) >= 2 && patience.ElapsedMilliseconds < 5000) await World.SettleAsync(100);
+                double now = -1; var patience = System.Diagnostics.Stopwatch.StartNew(); while (Math.Abs((now = await main.Reader.OffsetAsync()) - at) >= 2 && patience.ElapsedMilliseconds < 5000 * Suite.Patience) await World.SettleAsync(100);
                 suite.Check(main.Reader.Body.Shown == read.Key && Math.Abs(now - at) < 2, theme + " theme keeps the email and the line being read", $"at {now:0} instead of {at:0} after {patience.ElapsedMilliseconds} ms, shows the same email {main.Reader.Body.Shown == read.Key}");
                 foreach (var (name, fore, back) in new[] { ("text", "Ink", "Paper"), ("quiet text", "Sub", "Paper"), ("links", "Accent", "Paper"), ("selected text", "Ink", "Pick") }) suite.Check(Contrast(fore, back) >= 4.5, $"{theme}: {name} has enough contrast", Contrast(fore, back).ToString("0.0"));
                 await World.ShotAsync(main, Path.Combine(suite.Evidence, $"mail-{theme.ToLowerInvariant()}.png"));
@@ -158,6 +158,7 @@ sealed class LoadChecks : IChecks
     public string Area => "App performance";
     public int Minimum => 17 - skipped;
     static int skipped; // checks this run reported as untested instead
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmFlush();
     public int Order => 90;
 
     static void Note(Suite suite, string name, double value) => suite.Metric(name, value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture));
@@ -199,15 +200,19 @@ sealed class LoadChecks : IChecks
             await BreakListTyping(suite, main);
 
             // Scrolling: only the rows near the screen exist, and no frame hangs.
-            // A long gap between frames has three possible makers: this program's window thread, memory clean-up, or Windows holding back the whole program. The note says which.
+            // A long gap between frames has four possible makers: this program's window thread, memory clean-up, Windows holding back the whole program, or Windows drawing nothing at all for a moment. The note says which.
             double longest = 0, last = 0, busiest = 0; string cause = ""; int made = 0; var frame = Stopwatch.StartNew();
             using var ended = new CancellationTokenSource(); double held = 0;
             var watch = new Thread(() => { double then = frame.Elapsed.TotalMilliseconds; while (!ended.IsCancellationRequested) { Thread.Sleep(5); double now = frame.Elapsed.TotalMilliseconds; if (now - then > Volatile.Read(ref held)) Volatile.Write(ref held, now - then); then = now; } }) { IsBackground = true, Priority = ThreadPriority.Highest }; watch.Start();
+            // DwmFlush comes back each time Windows has put the screen together, whatever this program does.
+            var paused = new List<(double From, double To)>(); (double From, double To) gap = default; int composed = 0;
+            var composing = new Thread(() => { while (!ended.IsCancellationRequested) { double from = frame.Elapsed.TotalMilliseconds; if (DwmFlush() != 0) { Thread.Sleep(5); continue; } double to = frame.Elapsed.TotalMilliseconds; composed++; if (to - from > 60) lock (paused) paused.Add((from, to)); } }) { IsBackground = true, Priority = ThreadPriority.Highest }; composing.Start();
+            double Still() { lock (paused) return paused.Sum(one => Math.Max(0, Math.Min(one.To, gap.To) - Math.Max(one.From, gap.From))); }
             var hooks = main.Dispatcher.Hooks; double began = 0; System.Windows.Threading.DispatcherHookEventHandler start_ = (_, _) => began = frame.Elapsed.TotalMilliseconds, done = (_, _) => busiest = Math.Max(busiest, frame.Elapsed.TotalMilliseconds - began);
             var clean = GC.GetTotalPauseDuration();
             void Tick(object? s, EventArgs e)
             {
-                double now = frame.Elapsed.TotalMilliseconds; if (last > 0 && now - last > longest) { longest = now - last; cause = $"{longest:0} ms; longest piece of work {busiest:0} ms, whole program held {Volatile.Read(ref held):0} ms, memory clean-up {(GC.GetTotalPauseDuration() - clean).TotalMilliseconds:0} ms"; }
+                double now = frame.Elapsed.TotalMilliseconds; if (last > 0 && now - last > longest) { longest = now - last; gap = (last, now); cause = $"{longest:0} ms; longest piece of work {busiest:0} ms, whole program held {Volatile.Read(ref held):0} ms, memory clean-up {(GC.GetTotalPauseDuration() - clean).TotalMilliseconds:0} ms"; }
                 last = now;
             }
             hooks.OperationStarted += start_; hooks.OperationCompleted += done; System.Windows.Media.CompositionTarget.Rendering += Tick;
@@ -215,10 +220,14 @@ sealed class LoadChecks : IChecks
             for (int round = 0; round < rounds; round++)
             {
                 for (int i = 0; i < 120; i++) { main.List.Scroll!.ScrollToVerticalOffset(i * 730); await Task.Delay(8); if (i % 20 == 0) made = Math.Max(made, World.All<MessageRowView>(main.List).Count()); }
-                if (rounds > 1) { if (longest > 60) Console.WriteLine($"round {round}: {cause}"); longest = last = busiest = 0; Volatile.Write(ref held, 0); clean = GC.GetTotalPauseDuration(); }
+                if (rounds > 1) { if (longest > 60) Console.WriteLine($"round {round}: {cause}, Windows drew nothing for {Still():0} ms of it"); longest = last = busiest = 0; Volatile.Write(ref held, 0); clean = GC.GetTotalPauseDuration(); }
             }
             System.Windows.Media.CompositionTarget.Rendering -= Tick; hooks.OperationStarted -= start_; hooks.OperationCompleted -= done; ended.Cancel(); Note(suite, "load.longestFrameMs", longest);
-            suite.Check(made is > 5 and < 80, "only rows near the screen are built", made + " rows"); suite.Check(longest < 250, "scrolling never stops for a quarter of a second", cause);
+            suite.Check(made is > 5 and < 80, "only rows near the screen are built", made + " rows");
+            const string flowing = "scrolling never stops for a quarter of a second"; double still = Still(); suite.Metric("load.screenDrawn", $"{composed} times by Windows while the list was scrolled"); cause += $", Windows drew nothing for {still:0} ms of it";
+            // Another program or the graphics driver can stop the whole screen. That says nothing about this list, unless its own work was long as well.
+            if (longest >= 250 && still > longest / 2 && busiest < 50 && held < 50) { skipped++; suite.Untested(flowing, "Windows itself stopped drawing the screen in that moment: " + cause); }
+            else suite.Check(longest < 250, flowing, cause);
             GC.Collect(2, GCCollectionMode.Forced, true, true); GC.WaitForPendingFinalizers(); GC.Collect(); suite.Check(!closed.IsAlive, "a closed window and its mail leave the memory");
             // Memory after heavy use, including the browser processes this window started.
             for (int round = 0; round < 2; round++) foreach (var m in mails.Take(20)) { if (main.Place.Scope.Id != chain.Folder.Id) await main.NavigateAsync(new Place(ListScope.Subject(chain.Folder.Id))); await main.OpenAsync(main.Row(h => h.Key == m.Key, "a chain email")); }

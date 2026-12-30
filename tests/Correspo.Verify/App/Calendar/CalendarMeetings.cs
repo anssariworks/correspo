@@ -11,7 +11,7 @@ namespace Correspo.Verify;
 sealed class CalendarMeetings : IChecks
 {
     public string Area => "CalendarMeetings";
-    public int Minimum => 53;
+    public int Minimum => 60;
     public int Order => 600;
     public TimeSpan Limit => TimeSpan.FromMinutes(6);
 
@@ -47,7 +47,7 @@ sealed class CalendarMeetings : IChecks
         editor.Zone = CalendarTime.Zone("Europe/London")!; When(editor, first.AddHours(10), first.AddHours(10.75)); editor.Pattern = new Repeat { Kind = RepeatKind.Weekly, Days = [DayOfWeek.Monday], Count = 4 };
         await editor.Editor!.InsertHtmlAsync("<p>Bring the calibrated swatches.</p>"); World.Click(editor.LinkButton); await World.SettleAsync(500);
         suite.Equal("Send", editor.SendLabel, "with people the button says Send");
-        suite.Check(book.Zone.GetUtcOffset(Lon(first)) == TimeSpan.Zero ? editor.OtherZoneText == "" : editor.OtherZoneText.Contains(CalendarTime.Clock24(Here(Lon(first)))), "the window shows the time in the user's own zone too", editor.OtherZoneText);
+        suite.Check(book.Zone.GetUtcOffset(Lon(first)) == TimeSpan.Zero ? editor.OtherZoneText == "" : editor.OtherZoneText.Contains(CalendarTime.Clock(Here(Lon(first)))), "the window shows the time in the user's own zone too", editor.OtherZoneText);
         suite.Check(editor.Link is { } url && new Uri(url).Host.EndsWith(".example") && World.ById<TextBlock>(editor, "Event.Link").Text.Contains("practice link"), "the online link is on a reserved domain and labelled as practice", editor.Link);
         await World.ShotAsync(editor, Shot("event-new-meeting"));
         World.Click(editor.SendButton); await ClosedAsync(w.Desk, editor);
@@ -139,6 +139,20 @@ sealed class CalendarMeetings : IChecks
         suite.Check((await gareth.EventByUidAsync(Gareth, sent.Uid, null, default))!.Attendees[0].Status == ResponseStatus.Declined && Mails(w, Gareth, "") >= 0 && !(await mine.EventsAsync(Sam, sent.Start, sent.End, default)).Any(e => e.Uid == sent.Uid), "declining with a comment reaches the organiser and clears the time");
         await ChooseAsync(Button(stage.Bar, "Tentative"), "Don't send a response"); await stage.Bar.Working; await World.SettleAsync(300);
         suite.Check((await mine.EventByUidAsync(Sam, sent.Uid, null, default))!.MyResponse == ResponseStatus.Tentative && (await gareth.EventByUidAsync(Gareth, sent.Uid, null, default))!.Attendees[0].Status == ResponseStatus.Declined, "an answer kept to oneself changes only one's own calendar");
+        // The event in the calendar carries the sign of that answer, in each of the three ways an event is drawn. Any other answer needs none.
+        var answered = (await mine.EventByUidAsync(Sam, sent.Uid, null, default))!;
+        foreach (var shape in new[] { BlockShape.Clock, BlockShape.Line, BlockShape.Row })
+        {
+            string Signs(ResponseStatus r) { var b = new EventBlock(book, book.Place(answered with { MyResponse = r }), shape); b.Measure(new(320, 80)); b.Arrange(new(0, 0, 320, 80)); b.UpdateLayout(); return string.Join(" ", World.All<TextBlock>(b).Where(t => t.ToolTip is string).Select(t => t.Text == Icons.Question ? "?" : t.ToolTip)); }
+            suite.Equal("? |  | ",$"{Signs(ResponseStatus.Tentative)} | {Signs(ResponseStatus.Accepted)} | {Signs(ResponseStatus.NotResponded)}", $"an event answered with Tentative carries the question mark, and only that one ({shape})");
+            // It is one of the signs of the calendar: the same grey and the same size as the camera beside it.
+            var both = new EventBlock(book, book.Place(answered with { MyResponse = ResponseStatus.Tentative, OnlineMeetingUrl = "https://meet.example/1" }), shape); both.Measure(new(320, 80)); both.Arrange(new(0, 0, 320, 80)); both.UpdateLayout();
+            var signs = World.All<TextBlock>(both).Where(t => t.Text is Icons.Question or Icons.Video).OrderBy(t => t.Text == Icons.Video).ToList(); var drawn = signs.Select(World.Ink).ToList();
+            suite.Check(signs.Count == 2 && signs[0].FontSize == signs[1].FontSize && signs[0].Foreground.ToString() == signs[1].Foreground.ToString() && drawn[0].Height >= drawn[1].Height && drawn[0].Height <= signs[0].FontSize && Math.Abs(signs[0].ActualWidth + signs[0].Margin.Right - drawn[0].Right) < 1, $"and it is as grey and as tall as the signs beside it, with no more air around it ({shape})", string.Join(" / ", signs.Select((t, i) => $"{t.FontSize} {t.Foreground} {drawn[i]}")));
+        }
+
+        World.Click(Button(stage.Bar, "Show in calendar")); await LoadedAsync(view); await World.UntilAsync(() => view.Pane.ChosenItem?.Event.Uid == sent.Uid, "the tentative event to be shown"); await World.SettleAsync(200);
+        suite.Check(World.All<TextBlock>(Block(view, arabic)).Any(t => t.Text == Icons.Question && t.ActualWidth > 0), "in the calendar on screen it is there too"); await World.ShotAsync(w.Main, Shot("calendar-tentative"));
 
         // An update makes the older message out of date.
         await gareth.SaveEventAsync(sent with { Start = sent.Start.AddDays(1), End = sent.End.AddDays(1) }, SeriesScope.WholeSeries, true, default);

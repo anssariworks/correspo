@@ -9,15 +9,18 @@ static class Host
     {
         var dispatcher = Dispatcher.CurrentDispatcher;
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
-        int code = 1;
+        int code = 1; bool done = false;
         dispatcher.InvokeAsync(async () =>
         {
             try { code = await body(); }
             catch (Exception ex) { Console.Error.WriteLine(ex); code = 3; }
-            finally { dispatcher.BeginInvokeShutdown(DispatcherPriority.Background); }
+            finally { done = true; dispatcher.BeginInvokeShutdown(DispatcherPriority.Background); }
         });
         dispatcher.Hooks.OperationStarted += (_, _) => HeldKeys.Clear();
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => { if (!done) Console.Error.WriteLine($"The program ended before its checks did, window thread shut down: {dispatcher.HasShutdownStarted}, by way of {Environment.StackTrace}"); };
         Dispatcher.Run();
+        // Nobody but the checks themselves may end the window thread. A program that loses it vanishes without a word.
+        if (!done) { Console.Error.WriteLine($"The window thread ended before the checks did, asked to: {dispatcher.HasShutdownStarted}"); code = 4; }
         return code;
     }
 }

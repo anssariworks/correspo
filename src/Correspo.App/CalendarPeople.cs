@@ -31,7 +31,7 @@ public sealed partial class CalendarBook
         if (State.People.FirstOrDefault(p => p.Address.Equals(person.Address, StringComparison.OrdinalIgnoreCase)) is { } there) { Show(there.Id, true); return null; }
         if (Provider is not { } calendar) return Obstacle ?? "This mailbox has no calendar.";
         static string Domain(string address) => address[(address.LastIndexOf('@') + 1)..]; string? problem = null; var from = CalendarTime.At(Today, Zone);
-        foreach (var a in Accounts.Where(a => !a.Shared).OrderByDescending(a => Domain(a.Address.Address).Equals(Domain(person.Address), StringComparison.OrdinalIgnoreCase)))
+        foreach (var a in Accounts.Where(a => a.Own).OrderByDescending(a => Domain(a.Address.Address).Equals(Domain(person.Address), StringComparison.OrdinalIgnoreCase)))
             try
             {
                 if (!(await calendar.AvailabilityAsync(a.Id, [person.Address], from, from.AddDays(7), cancel)).ContainsKey(person.Address)) continue;
@@ -74,7 +74,7 @@ sealed class ColleagueDialog : ToolDialog
     internal ColleagueDialog(FrameWindow owner, CalendarBook book) : base(owner, "Add a colleague's calendar", 480)
     {
         Put(Wrapped("You see when they are busy, and what it is about if they share that with you. They aren't told, and nothing in their calendar can be changed from here.", "Ink", Type.Body));
-        Who = new RecipientBox(owner.Desk, "Name or address") { Account = (book.Accounts.FirstOrDefault(a => !a.Shared) ?? book.Accounts[0]).Id }; Who.Id("Colleague.Who"); Who.Group = () => [Who]; Who.Changed += () => error.Text = "";
+        Who = new RecipientBox(owner.Desk, "Name or address") { Account = (book.Accounts.FirstOrDefault(a => a.Own) ?? book.Accounts[0]).Id }; Who.Id("Colleague.Who"); Who.Group = () => [Who]; Who.Changed += () => error.Text = "";
         var label = Put(Tools.FieldLabel("Name or address"), Space.X4); label.HorizontalAlignment = HorizontalAlignment.Left; Put(Who, Space.X1); Put(error, Space.X1 + 2);
         Button go = null!; go = Add("Add", 0, () => { if (ready) return true; _ = CheckAsync(); return false; }, true); go.IsDefault = false; Add("Cancel", -1); Loaded += (_, _) => Who.Focus(true);
         async Task CheckAsync()

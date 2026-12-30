@@ -151,6 +151,8 @@ public sealed class RecipientBox : Border
     /// <summary>The text the list of suggestions was made for. Enter and Tab take from the list only while the line still reads that.</summary>
     string? listed;
     bool loading;
+    /// <summary>The text is a name that was opened to be changed. It is whole from the start, so neither that nor a pause ends it. A space or a comma at its end does, and so do Enter, Tab, a semicolon and leaving the line.</summary>
+    bool opened;
     public event Action? Changed;
     public string Account { get; set; } = "";
     /// <summary>Lets the other boxes take part in moving a chip between them.</summary>
@@ -212,10 +214,11 @@ public sealed class RecipientBox : Border
             if (taken is { } early && input.Text == "." && people.Contains(early)) { taken = null; Reopen(early); return; }
             taken = null; settle.Stop();
             history.Note(this); Changed?.Invoke();
-            // No address goes on after a space or a closing bracket.
-            if (input.Text.Length > 0 && input.Text[^1] is ' ' or '\u00a0' or '>' && Recipients.Read(input.Text) is { People.Count: > 0, Left.Length: 0 }) { Take(true); return; }
-            if (Recipients.Valid(input.Text.Trim()) && !begun.Contains(input.Text.Trim().Split('.')[^1]) && input.Text.Trim().Split('.')[^1].Length > 1) settle.Start();
-            if (input.Text.AsSpan().ContainsAny(";؛\n\r") || input.Text.Contains(',') && input.Text.Contains('@')) { Take(true); return; }
+            // No address goes on after a space or a closing bracket. One that was opened to be changed is whole from the start, bracket, comma in the name and all. So it ends only with what somebody puts at its end.
+            if (input.Text.Length == 0) opened = false; bool ends = input.Text.Length > 0 && (input.Text[^1] is ' ' or '\u00a0' || input.Text[^1] == '>' && !opened);
+            if (ends && Recipients.Read(input.Text) is { People.Count: > 0, Left.Length: 0 }) { Take(true); return; }
+            if (!opened && Recipients.Valid(input.Text.Trim()) && !begun.Contains(input.Text.Trim().Split('.')[^1]) && input.Text.Trim().Split('.')[^1].Length > 1) settle.Start();
+            if (input.Text.AsSpan().ContainsAny(";؛\n\r") || (opened ? input.Text.EndsWith(',') : input.Text.Contains(',')) && input.Text.Contains('@')) { Take(true); return; }
             lookup.Stop(); if (input.Text.Trim().Length == 0) Hide(); else lookup.Start();
         };
         lookup.Tick += (_, _) => { lookup.Stop(); _ = SuggestAsync(); };
@@ -478,14 +481,14 @@ public sealed class RecipientBox : Border
     void Edit(MailAddress p)
     {
         Take(false); int at = people.IndexOf(p); if (at < 0) return;
-        history.Step(() => { seat = null; Remove(p); seat = at < people.Count ? at : null; Draw(); input.Text = p.ToString(); }, this); settle.Stop(); input.Focus(); input.SelectAll(); Hide();
+        history.Step(() => { seat = null; Remove(p); seat = at < people.Count ? at : null; Draw(); opened = true; input.Text = p.ToString(); }, this); settle.Stop(); input.Focus(); input.SelectAll(); Hide();
     }
     void Reopen(MailAddress p) { string more = p.Address + "."; history.Step(() => { Remove(p); input.Text = more; }, this); input.Focus(); input.CaretIndex = more.Length; }
 
     /// <summary>Turns complete addresses in the text into chips. Returns true when nothing unresolved is left.</summary>
     public bool Take(bool keepFocus)
     {
-        string was = input.Text; var (found, rest) = Recipients.Read(was);
+        opened = false; string was = input.Text; var (found, rest) = Recipients.Read(was);
         history.Step(() =>
         {
             loading = true; input.Text = rest; if (keepFocus) input.CaretIndex = rest.Length; loading = false;

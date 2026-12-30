@@ -1,5 +1,5 @@
 // An @ and the beginning of a name shows the people it could be, under the caret. Choosing one writes the name as a link to the address, and the host adds the person to the message.
-import { editor, make } from './dom.js';
+import { editor, hang, make } from './dom.js';
 import { insert } from './insert.js';
 
 const box = document.getElementById('people'), pause = 90;
@@ -69,13 +69,7 @@ function list(now) {
   paint();
   const mark = document.createRange();
   mark.setStart(at.node, at.from); mark.setEnd(at.node, at.from + 1);
-  box.style.maxHeight = '';
-  const spot = mark.getBoundingClientRect(), size = box.getBoundingClientRect(), below = innerHeight - spot.bottom - 12, over = spot.top - 12;
-  // Under the name while it fits, otherwise on the side with more room, where the rest can be scrolled to.
-  const up = size.height > below && over > below, high = Math.min(size.height, up ? over : below);
-  box.style.maxHeight = high + 'px';
-  box.style.left = Math.max(8, Math.min(spot.left, innerWidth - size.width - 8)) + scrollX + 'px';
-  box.style.top = (up ? spot.top - high - 4 : spot.bottom + 4) + scrollY + 'px';
+  hang(box, mark.getBoundingClientRect());
   host.opened();
 }
 function go(i) { chosen = i; picked = people[i].address; paint(); }

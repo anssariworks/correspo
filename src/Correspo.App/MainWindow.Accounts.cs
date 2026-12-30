@@ -12,7 +12,7 @@ public sealed partial class MainWindow
 
     void BuildAccounts()
     {
-        accountsButton = IconButton("Hide accounts", AccountStrip.Icon(), () => { Pref.AccountsHidden = !Pref.AccountsHidden; Desk.SavePreferences(); ShowAccounts(); }).Id("Nav.Accounts"); accountsButton.Visibility = Visibility.Collapsed;
+        accountsButton = IconButton("Hide accounts", MailIcons.Accounts(), () => { Pref.AccountsHidden = !Pref.AccountsHidden; Desk.SavePreferences(); ShowAccounts(); }).Id("Nav.Accounts"); accountsButton.Visibility = Visibility.Collapsed;
         strip.Chosen += id => { ShowCalendar(false); _ = ChooseAccountAsync(id); }; strip.Adding += () => SignInWindow.Open(this);
         strip.Menu = id =>
         [

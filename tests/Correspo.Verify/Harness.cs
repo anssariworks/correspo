@@ -65,12 +65,14 @@ public sealed class Suite(string workspace, string evidence)
         lock (outcomes) metrics[area + " · " + name] = value;
         Console.WriteLine($"METRIC  {area} · {name} = {value}");
     }
+    /// <summary>A PC that is short of memory can be several times slower. Waiting longer costs nothing where the thing happens, and what has to be quick is timed by checks of its own.</summary>
+    public const double Patience = 3;
     public async Task Until(Func<bool> done, string what, double seconds = 10)
     {
         var clock = Stopwatch.StartNew();
         while (!done())
         {
-            if (clock.Elapsed.TotalSeconds > seconds) throw new TimeoutException("Timed out waiting for " + what);
+            if (clock.Elapsed.TotalSeconds > seconds * Patience) throw new TimeoutException("Timed out waiting for " + what);
             await Task.Delay(8);
         }
     }
@@ -167,6 +169,8 @@ public static class Program
         if (areas.Length == 0) { Console.Error.WriteLine("No checks selected"); return 2; }
         // Checks that count mail were written for two accounts. The third has an area of its own.
         Correspo.Controlled.PracticeWorld.WithPersonal = false;
+        // As in the program itself, before WPF begins. Days and months have English names here on a PC of any region.
+        Correspo.Shell.DayClock.Begin(System.Globalization.CultureInfo.GetCultureInfo("en-US"));
         var suite = new Suite(workspace, evidence); Suite.Listen();
         return Host.Run(() => suite.RunAsync(areas));
     }

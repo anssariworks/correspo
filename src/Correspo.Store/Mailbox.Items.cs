@@ -89,6 +89,21 @@ public sealed partial class Mailbox
         await Task.Yield();
         var pictures = raw == null ? null : Drawn(content, raw);
         await LaterAsync(db => Kept.Save(db, at.Id, at.Edition, content, pictures)).ConfigureAwait(false);
+        await EncloseAsync([(at.Id, at.Edition, content)]).ConfigureAwait(false);
+    }
+    async Task EncloseAsync(IReadOnlyList<(long Id, long Edition, MessageContent Content)> read)
+    {
+        try { await MutateAsync((db, delta) => { foreach (var (id, edition, content) in read) index.Enclose(db, delta, id, edition, content); return true; }, CancellationToken.None, background: true).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is ObjectDisposedException or OperationCanceledException or Microsoft.Data.Sqlite.SqliteException) { }
+    }
+    /// <summary>Goes through what was kept before Correspo compared the files, once, after an update. Nothing is asked of the service.</summary>
+    async Task EncloseKeptAsync(CancellationToken cancel)
+    {
+        // The same one again means that it couldn't be written down. The next start tries it once more.
+        for (long last = 0; await Store.ReadAsync((db, _) => Kept.Unlooked(db, BodyBatch), cancel).ConfigureAwait(false) is { Count: > 0 } next && next[0].Id != last; last = next[0].Id)
+        {
+            await EncloseAsync(next).ConfigureAwait(false); await Task.Delay(Breath, clock, cancel).ConfigureAwait(false);
+        }
     }
     async Task LaterAsync(Action<Db> write)
     {
@@ -182,7 +197,7 @@ public sealed partial class Mailbox
                 if (Environment.TickCount64 - started > 250) break;
             }
             if (read.Count > 0)
-                await MutateAsync((db, _) => { long floor = Math.Max(Kept.Floor(db, KeptBudget), Since); foreach (var (item, body) in read) IndexWriter.SaveBody(db, item, body, clock.GetUtcNow(), floor); return true; }, cancel, background: true).ConfigureAwait(false);
+                await MutateAsync((db, delta) => { long floor = Math.Max(Kept.Floor(db, KeptBudget), Since); foreach (var (item, body) in read) { IndexWriter.SaveBody(db, item, body, clock.GetUtcNow(), floor); if (body != null) index.Enclose(db, delta, item.Id, item.Edition, body.Content); } return true; }, cancel, background: true).ConfigureAwait(false);
             if (lost != null) throw lost;
         }
     }
@@ -229,6 +244,7 @@ public sealed partial class Mailbox
         // The first half minute belongs to whoever has just opened the program.
         if (opened + Settled - clock.GetUtcNow() is { Ticks: > 0 } early) return early;
         if (!await DivideAsync(cancel).ConfigureAwait(false)) return Later;
+        await EncloseKeptAsync(cancel).ConfigureAwait(false);
         await MakeRoomAsync(cancel).ConfigureAwait(false);
         await Store.TidyAsync().ConfigureAwait(false);
         long size = await Store.ReadAsync((db, _) => Kept.Size(db), cancel).ConfigureAwait(false); int failed = 0;
@@ -246,6 +262,7 @@ public sealed partial class Mailbox
                 catch (Exception ex) when (ex is MailException && !cancel.IsCancellationRequested) { failed++; }
                 if (failed == 3) return Later;
                 if (body != null) size += await Store.WriteAsync(db => { Kept.Save(db, item.Id, item.Edition, body.Content, body.Pictures); return body.Content.Html.Length / 6; }, cancel, background: true).ConfigureAwait(false);
+                if (body != null) await EncloseAsync([(item.Id, item.Edition, body.Content)]).ConfigureAwait(false);
                 keptBack = date;
                 await Task.Delay(Breath, clock, cancel).ConfigureAwait(false);
             }

@@ -9,7 +9,7 @@ namespace Correspo.Verify;
 public sealed class OnlineDraftChecks : IChecks
 {
     public string Area => "Drafts in the mailbox";
-    public int Minimum => 285;
+    public int Minimum => 300;
 
     public Task RunAsync(Suite s) => Task.WhenAll(
         StoriesAsync(s, "practice", () => PracticeFar.OpenAsync(s)), StoriesAsync(s, "Microsoft 365", () => Task.FromResult<Far>(new GraphFar())),
@@ -29,7 +29,7 @@ public sealed class OnlineDraftChecks : IChecks
             finally { await near.StopAsync(); }
         }
     }
-    static readonly (string What, Func<Suite, string, Far, Near, Task> Story)[] stories = [("life", LifeAsync), ("elsewhere", ElsewhereAsync), ("both", BothAsync), ("parting", PartingAsync), ("sending", SendingAsync), ("adopting", AdoptingAsync), ("trouble", TroubleAsync), ("switch", SwitchAsync)];
+    static readonly (string What, Func<Suite, string, Far, Near, Task> Story)[] stories = [("life", LifeAsync), ("elsewhere", ElsewhereAsync), ("both", BothAsync), ("parting", PartingAsync), ("sending", SendingAsync), ("adopting", AdoptingAsync), ("trouble", TroubleAsync), ("switch", SwitchAsync), ("enclosed", EnclosedAsync)];
 
     static MimeMessage Letter(string subject, string html, MailAddress from, MailAddress to, string? bcc = null, string? file = null)
     {
@@ -216,6 +216,22 @@ public sealed class OnlineDraftChecks : IChecks
 
         // An account that leaves this PC takes nothing with it.
         int all = far.Drafts().Length; await near.Drafts.ForgetAsync(near.Account, default); await near.RestAsync(); near.Clock.Advance(TimeSpan.FromMinutes(5)); await near.RestAsync(); s.Equal(all, far.Drafts().Length, $"{name}: removing the account here leaves its drafts in the mailbox");
+    }
+
+    /// <summary>A saved email with hidden recipients, in a zip file. It leaves without them, so the file there is another one than the file here, and the draft is still the same.</summary>
+    static async Task EnclosedAsync(Suite s, string name, Far far, Near near)
+    {
+        await near.RestAsync(); byte[] zip; using (var made = new MemoryStream())
+        {
+            using (var all = new System.IO.Compression.ZipArchive(made, System.IO.Compression.ZipArchiveMode.Create, true)) { using var entry = all.CreateEntry("Old letter.eml").Open(); entry.Write("From: ann@north.example\r\nTo: ben@south.example\r\nBcc: secret@hidden.example\r\nSubject: Old\r\n\r\nHello.\r\n"u8); }
+            zip = made.ToArray();
+        }
+        var file = await near.Drafts.AttachBytesAsync("Letters.zip", "application/zip", zip, false, null, default); int broken = 0; near.Line.After = what => { if (what == "PutDraftAsync" && broken++ == 0) throw new MailException(MailError.Timeout, "The line broke."); };
+        var d = await near.WriteAsync("Letters", "All of them", d => d with { Attachments = [file] }); await near.UntilAsync(() => near.Settled(d.Id), "the look after the lost answer"); await near.RestAsync();
+        s.Check(broken == 1 && far.Drafts() is [{ Files: "Letters.zip" }] && near.Listed() == "Letters" && near.News.Count == 0, $"{name}: a draft whose file lost hidden recipients on the way is known again after a lost answer", $"{broken}, {string.Join(" / ", far.Drafts().Select(x => x.ToString()))}, {near.Listed()}, {near.News.Count} news");
+        await near.StopAsync(); await near.StartAsync(); await near.RestAsync(); await near.RestAsync(); s.Check(near.Line.Count("PutDraftAsync") == 0 && near.News.Count == 0 && far.Drafts().Length == 1, $"{name}: and isn't taken for changed elsewhere after a new start", $"{near.Line.Count("PutDraftAsync")} puts, {near.News.Count} news");
+        await near.ChangeAsync(d.Id, d => d with { Html = "<div>Fewer</div>" }); await near.UntilAsync(() => far.Drafts() is [{ Text: "Fewer" }] && near.Settled(d.Id), "the changed words"); await near.RestAsync();
+        s.Check(far.Drafts() is [{ Files: "Letters.zip" }] && near.News.Count == 0 && far.In(FolderKind.Deleted) == 0 && (await near.Drafts.ReadAsync(near.Draft(d.Id)!.Attachments[0], default)).SequenceEqual(zip), $"{name}: nor when its words change, and the file on this PC is untouched", $"{near.News.Count} news, {far.In(FolderKind.Deleted)} in Deleted Items");
     }
 
     static async Task SwitchAsync(Suite s, string name, Far far, Near near)

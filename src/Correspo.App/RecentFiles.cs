@@ -177,7 +177,7 @@ static class RecentFiles
 /// <summary>What the Attach button offers: the files opened last, a file from anywhere, and what the place it stands in has to add.</summary>
 static class AttachMenu
 {
-    const int Most = 4;
+    internal const int Most = 6;
     /// <param name="there">Where files on the message came from, so none is offered twice.</param>
     /// <param name="more">What else can be attached here.</param>
     public static async Task ShowAsync(FrameworkElement at, IReadOnlyCollection<string> there, Action choose, Action<string> attach, Func<Task<IReadOnlyList<Control>>>? more = null)

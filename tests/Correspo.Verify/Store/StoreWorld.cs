@@ -236,7 +236,16 @@ sealed class StoreDrafts : IDraftStore
 sealed class StoreWorld : IAsyncDisposable
 {
     /// <summary>Takes an index back to version 4, as 1.0.0 to 1.2.0 have it.</summary>
-    public const string Undivided = "DROP TABLE own; DROP INDEX message_undivided; ALTER TABLE message DROP COLUMN quoted; PRAGMA user_version=4;";
+    public const string Undivided = Unthreaded + UndividedOnly;
+    public const string UndividedOnly = "DROP TABLE own; DROP INDEX message_undivided; ALTER TABLE message DROP COLUMN quoted; PRAGMA user_version=4;";
+    /// <summary>Takes an index back to version 5, as 1.3.0 has it: evidence belongs to a folder, and drafts and notices leave their id like any other mail.</summary>
+    public const string Unthreaded = """
+        DROP TABLE enclosed;
+        ALTER TABLE evidence RENAME TO threaded;
+        CREATE TABLE evidence(topic INTEGER NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, letter TEXT NOT NULL, subject INTEGER NOT NULL, PRIMARY KEY(topic, kind, value, letter, subject)) WITHOUT ROWID;
+        INSERT OR IGNORE INTO evidence SELECT e.topic, CASE e.kind WHEN 'd' THEN 'm' ELSE e.kind END, e.value, e.letter, t.subject FROM threaded e JOIN thread t ON t.id=e.thread WHERE NOT (e.kind='s' AND e.value LIKE '#%');
+        DROP TABLE threaded; DROP TABLE thread; DROP INDEX message_thread; ALTER TABLE message DROP COLUMN thread; PRAGMA user_version=5;
+        """;
     public static readonly CancellationToken None = CancellationToken.None;
     public static readonly MailAddress Me = new("Sara Mansour", "sara@beacon.example"), Lina = new("Lina Aziz", "lina@beacon.example"), Hadi = new("Hadi Salem", "hadi@beacon.example"),
         Nora = new("Nora Haddad", "nora@cove.example"), Omar = new("Omar Nasser", "omar@meridian.example"), Tala = new("Tala Darwish", "tala@cove.example");
@@ -312,6 +321,21 @@ sealed class StoreWorld : IAsyncDisposable
         using var command = connection.CreateCommand();
         command.CommandText = sql;
         return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Puts one email into a second folder with the same people, as 1.3.0 left them. Only while the index is closed.</summary>
+    /// <returns>How many folders the title has then.</returns>
+    public long Tear(string mid)
+    {
+        using var connection = new SqliteConnection($"Data Source={Path.Combine(Directory, "index.db")};Pooling=False"); connection.Open(); using var command = connection.CreateCommand();
+        command.CommandText = Unthreaded + """
+            INSERT INTO subject(uid) VALUES('torn');
+            INSERT OR IGNORE INTO evidence SELECT e.topic, e.kind, e.value, e.letter, (SELECT id FROM subject WHERE uid='torn') FROM evidence e WHERE e.kind IN ('i', 'e', 'x') AND e.topic = (SELECT topic FROM evidence WHERE kind='m' AND value=$mid);
+            UPDATE OR IGNORE evidence SET subject=(SELECT id FROM subject WHERE uid='torn') WHERE kind='m' AND value=$mid;
+            UPDATE message SET subject=(SELECT id FROM subject WHERE uid='torn') WHERE mid=$mid;
+            SELECT count(DISTINCT m.subject) FROM message m WHERE m.gone=0 AND m.subject IN (SELECT coalesce(s.target, s.id) FROM evidence e JOIN subject s ON s.id=e.subject WHERE e.topic=(SELECT topic FROM evidence WHERE kind='m' AND value=$mid));
+            """;
+        command.Parameters.AddWithValue("$mid", mid); return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
     }
 
     public async ValueTask DisposeAsync() { if (Box != null) await Box.DisposeAsync(); }

@@ -175,7 +175,7 @@ sealed class ReadingPressureChecks : IChecks
         async Task<string> Pictures() => await reader.Body.CoreWebView2!.ExecuteScriptAsync("document.images.length");
         suite.Metric("preparing the long newsletter", $"{time.TotalMilliseconds:N0} ms");
         suite.Check(await Pictures() == "0" && main.Said().Contains("Showing plain text.", StringComparison.Ordinal), "plain text chosen while pictures are still being prepared is what stays on screen", $"{await Pictures()} pictures, {main.Said()}, prepared in {time.TotalMilliseconds:N0} ms");
-        World.Click(Bar(reader, "Show original")!); var limit = DateTime.UtcNow.AddSeconds(20); while (await Pictures() != "1" && DateTime.UtcNow < limit) await Task.Delay(60);
+        World.Click(Bar(reader, "Show original")!); var limit = DateTime.UtcNow.AddSeconds(20 * Suite.Patience); while (await Pictures() != "1" && DateTime.UtcNow < limit) await Task.Delay(60);
         suite.Check(await Pictures() == "1" && Bar(reader, "Show pictures") == null, "and the original comes back with the pictures that were asked for");
     }
 

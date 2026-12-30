@@ -38,7 +38,7 @@ sealed class HurriedWriting : IChecks
         foreach (bool send in new[] { true, false })
         {
             string subject = send ? "Pasted and sent" : "Pasted and closed"; v = await main.WriteAsync(subject); var id = v.Id; var clean = v.Editor.CleanPaste!; using var gate = new ManualResetEventSlim();
-            v.Editor.CleanPaste = html => { gate.Wait(8000); return clean(html); }; await StartPasteAsync(v, "Long clause"); await World.UntilAsync(() => v.Editor.Pasting, "the paste");
+            v.Editor.CleanPaste = html => { gate.Wait((int)(8000 * Suite.Patience)); return clean(html); }; await StartPasteAsync(v, "Long clause"); await World.UntilAsync(() => v.Editor.Pasting, "the paste");
             World.Click(send ? v.SendButton : World.ById<Button>(v, "Compose.Close")); await World.SettleAsync(500);
             suite.Check(main.Compose == v && w.State(id) == null && w.Received(Mail.Dana, subject).Count == 0, $"{(send ? "Send" : "closing")} waits for a paste that is still being prepared"); gate.Set();
             if (send) await World.UntilAsync(() => w.Received(Mail.Dana, subject).Count == 1, "the delivery", 20); else await World.UntilAsync(() => main.Drafts.All(d => d.Id != id), "the close");

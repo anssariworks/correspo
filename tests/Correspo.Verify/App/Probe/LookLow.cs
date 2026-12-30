@@ -16,11 +16,12 @@ sealed class LookLow : IChecks
     public async Task RunAsync(Suite suite)
     {
         await using var w = await World.OpenAsync(suite, "low", prefs: p => p.Theme = "Light"); var main = w.Main; int n = 0;
-        object? Of(ComposeView v, string name) => typeof(ComposeView).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(v);
+        AddressLines LinesOf(ComposeView v) => (AddressLines)typeof(ComposeView).GetField("lines", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(v)!;
+        object? Of(ComposeView v, string name) => typeof(AddressLines).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(LinesOf(v));
         async Task SayAsync(ComposeView v, string when)
         {
-            await World.SettleAsync(250); var above = (ScrollViewer)Of(v, "above")!; var head = (StackPanel)Of(v, "head")!; var band = (FrameworkElement)Of(v, "band")!; var form = (Grid)Of(v, "form")!;
-            var blocks = (System.Collections.IEnumerable)typeof(ComposeView).GetMethod("Blocks", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(v, null)!;
+            await World.SettleAsync(250); var above = (ScrollViewer)Of(v, "above")!; var head = (StackPanel)Of(v, "head")!; var band = World.ById<Border>(v, "Compose.Tools"); var form = (Grid)Of(v, "form")!;
+            var blocks = (System.Collections.IEnumerable)typeof(AddressLines).GetMethod("Blocks", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(LinesOf(v), null)!;
             suite.Metric($"{++n} {when}", $"view {v.ActualHeight:0} band {band.ActualHeight:0} editor {v.Editor.ActualHeight:0} form {form.DesiredSize.Height:0} max {above.MaxHeight:0} viewport {above.ViewportHeight:0} scroll {above.VerticalOffset:0}/{above.ScrollableHeight:0} under {head.Margin.Bottom:0} parted {Of(v, "parted")} beside {Of(v, "beside")} blocks {string.Join(" ", blocks.Cast<ValueTuple<double, double, FrameworkElement>>().Select(b => $"{b.Item1:0}-{b.Item2:0}"))}");
             await World.ShotAsync(main, Path.Combine(suite.Evidence, $"low-{n}.png"));
         }

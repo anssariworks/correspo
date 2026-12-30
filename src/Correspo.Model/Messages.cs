@@ -147,9 +147,13 @@ public sealed record Account(string Id, string Name, MailAddress Address, IReadO
     /// <summary>True when the service appends its own signature, so Correspo must not add another.</summary>
     public bool ServiceSignature { get; init; }
     public bool Shared { get; init; }
+    /// <summary>One more place with mail of the same person, such as the online archive or a data file in Outlook. It stands inside their account, with folders of its own, and is no account by itself.</summary>
+    public bool Part { get; init; }
+    /// <summary>What a person means by one of their accounts.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool Own => !Shared && !Part;
     /// <summary>This account and the shared mailboxes that are reached through it: what a person means by one of their accounts.</summary>
     public static IReadOnlyList<Account> Around(IReadOnlyList<Account> all, string id) => [.. all.Where(a => OwnerOf(all, a)?.Id == id)];
-    /// <summary>The account a shared mailbox is reached through. Any other account is its own.</summary>
-    public static Account? OwnerOf(IReadOnlyList<Account> all, Account a) => !a.Shared ? a : all.FirstOrDefault(o => !o.Shared && o.Identities.Any(i => i.SharedMailbox == a.Id)) ?? all.FirstOrDefault(o => !o.Shared);
+    /// <summary>The account a shared mailbox is reached through, or the one an archive belongs to. Any other account is its own.</summary>
+    public static Account? OwnerOf(IReadOnlyList<Account> all, Account a) => a.Own ? a : all.FirstOrDefault(o => o.Own && (a.Part ? o.IsSelf(a.Address.Address) : o.Identities.Any(i => i.SharedMailbox == a.Id))) ?? all.FirstOrDefault(o => o.Own);
     public bool IsSelf(string? address) => Address.Same(address) || Identities.Any(i => i.Address.Same(address));
 }

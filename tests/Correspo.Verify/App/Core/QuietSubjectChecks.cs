@@ -34,7 +34,7 @@ sealed class QuietSubjectChecks : IChecks
         var seen = views.Where(v => under.Contains(v.DataContext) && v.In(main.SidePane).Bottom <= main.SidePane.ActualHeight + 1).ToList(); var usual = views.FirstOrDefault(v => v.DataContext is SubjectItem { Old: false, Aside: false, Holds: false });
         suite.Check(seen.Count >= 3 && (usual == null || seen.All(v => Name(v) > Name(usual) + 10)), "some of them are in sight at once, set in a little", $"{seen.Count}"); await World.ShotAsync(main, Path.Combine(suite.Evidence, "quiet-open.png"));
 
-        var chosen = under.First(s => !s.Holds); main.SubjectList.SelectedItem = chosen; await World.UntilAsync(() => main.Place.Scope.Id == chosen.Folder.Id && main.Rows.Count > 0, "a quiet subject");
+        var chosen = under.First(s => !s.Holds); main.SubjectList.SelectedItem = chosen; await World.UntilAsync(() => main.Place.Scope.Id == chosen.Folder.Id && main.Reader.Row?.SubjectId == chosen.Folder.Id, "a quiet subject");
         suite.Check(main.Rows.All(r => r.Row.SubjectId == chosen.Folder.Id), "one of them opens like any subject");
         Press(drawer); await World.SettleAsync(250); suite.Check(!drawer.Open && main.SubjectList.SelectedItem == drawer && main.Place.Scope.Id == chosen.Folder.Id, "closed over it, the row stands for it");
         await main.NavigateAsync(new Place(ListScope.Latest)); await World.SettleAsync(200); await main.NavigateAsync(new Place(ListScope.Subject(chosen.Folder.Id))); await World.SettleAsync(300);

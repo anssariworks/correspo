@@ -1,23 +1,27 @@
 # Company signatures
 
-Many companies give everybody one signature: a fixed layout, with each person's name, title and number filled in from the company directory. Correspo can use such a signature. It is one small file, and nobody types into it.
+Many companies give everybody one signature: a fixed layout, with each person's name, title and number filled in from the company directory. Correspo can use such a signature. It is one small file, and nobody has to fill anything in.
 
 ## Adding one
 
 - **In Correspo:** Preferences, Signatures, "Import…", then choose the file. It signs new messages, replies and forwards for every account it covers.
 - **For many people at once:** start Correspo once with `--company-signature "<file>"`.
 
-A company signature has a lock beside its name. Correspo shows it filled in with your own details, and it can be removed again. Your own signatures stay as they were, and each account can still use another one.
+Correspo shows it filled in with your own details, and it can be removed again. Your own signatures stay as they were, and each account can still use another one.
+
+**The line above it.** "Best wishes," stands above a company signature, with one empty line in between. Preferences, Signatures has a field for it: write something else, or empty it for nothing. A line that you changed in a message stays as you wrote it.
+
+**Changing it by hand.** Preferences, Signatures has the same tools for it as for your own signatures. From the first change on it is your version, for that address: your name, title and numbers no longer follow the directory, and the page says so. "Use the original" goes back to the company's. In a single message, double-click the signature to write into it. That changes this message only.
 
 ## What Correspo promises
 
-1. **The layout is never changed**, not by a space. No colours, sizes or dark-mode styles are added.
-2. **The details come from the directory.** Correspo asks Microsoft 365 for your name, title, mobile number and address, keeps the answer for a day and uses the last one while you are offline. There is no field to type them into.
+1. **Correspo never changes the layout by itself**, not by a space. No colours, sizes or dark-mode styles are added.
+2. **The details come from the directory.** Correspo asks Microsoft 365 for your name, title, mobile number and address, keeps the answer for a day and uses the last one while you are offline. That ends when you change the signature by hand, and begins again with "Use the original".
 3. **The address in From decides.** Change From, and the signature changes with it or goes.
 4. **A shared address never shows a person.** Its name comes from the file, in the signature and in From.
 5. **It is there once,** above the quoted email, also after a draft was closed and opened again.
 6. **Pictures stay links.** They are neither attached nor embedded.
-7. **It can't be edited inside a message.** It can be taken out as a whole.
+7. **It doesn't change by accident.** Inside a message it is one piece until you double-click it. It can also be taken out as a whole.
 
 If the directory can't be reached and was never reached before, the message has no signature rather than a wrong one, and Correspo says so.
 

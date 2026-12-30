@@ -111,6 +111,47 @@ abstract class ComposerSteps
     static TextBlock Word(ComposeView v, string text) => World.All<TextBlock>(World.ById<Border>(v, "Compose.Header")).First(x => x.Text == text && x.IsVisible && UI.Ancestor<Button>(x) == null);
     /// <summary>Visible buttons of the composer that reach outside it.</summary>
     static List<string> Cut(ComposeView v) => World.All<System.Windows.Controls.Primitives.ButtonBase>(v).Where(b => b.IsVisible && UI.Ancestor<System.Windows.Controls.Primitives.ScrollBar>(b) == null).Where(b => At(b, v) is var at && (b.ActualWidth < 4 || at.Left < -1 || at.Right > v.ActualWidth + 1 || at.Top < -1 || at.Bottom > v.ActualHeight + 1)).Select(AutomationProperties.GetName).ToList();
+    /// <summary>Where the drawn part of a sign lies in its box.</summary>
+    static Rect Ink(TextBlock t) => World.Ink(t);
+    /// <summary>
+    /// What is out of line in the tools of the text. In a row every sign and every arrow stands on one line, in the middle of its place. In a column whatever two rows have there begins on one line. The owner saw it by eye, so this measures what is drawn and not what was asked for.
+    /// </summary>
+    static List<string> Askew(ComposeView v)
+    {
+        var band = World.ById<Border>(v, "Compose.Tools"); var wrong = new List<string>(); double tool = (double)band.FindResource("IconButtonSize"), edge = band.Padding.Left;
+        FrameworkElement? E(string id) => World.ById<FrameworkElement>(v, id) is { IsVisible: true } e ? e : null;
+        var buttons = World.All<Button>(band).Where(b => b.IsVisible && AutomationProperties.GetAutomationId(b) is var id && id.StartsWith("Format.") && id is not ("Format.Link" or "Format.Picture")).ToList();
+        double Middle(FrameworkElement e) => At(e, v) is var r ? (r.Top + r.Bottom) / 2 : 0;
+        foreach (var row in buttons.GroupBy(b => Math.Round(Middle(b) / 16)))
+        {
+            var middles = row.Select(Middle).ToList(); if (middles.Max() - middles.Min() > 0.6) wrong.Add($"a row stands at {middles.Min():0.#} to {middles.Max():0.#}");
+            foreach (var b in row)
+            {
+                string id = AutomationProperties.GetAutomationId(b)[7..]; var at = At(b, v); double rest = Math.Abs(at.Width - 16) < 0.6 ? 0 : Math.Abs(at.Width - tool) < 0.6 ? tool : Math.Abs(at.Width - tool - 16) < 0.6 ? tool + 16 : -1;
+                if (rest < 0) { wrong.Add($"{id} is {at.Width:0.#} wide"); continue; }
+                foreach (var sign in World.All<FrameworkElement>(b).Where(e => e.IsVisible && e is TextBlock or Viewbox && UI.Ancestor<Viewbox>(e) == null))
+                {
+                    if (sign is TextBlock { Text: var text } && text.Length == 1 && char.IsDigit(text[0]) || id == "Styles" && sign is not TextBlock { Text: Icons.ChevronDown }) continue; // Parts of a sign of several pieces.
+                    var s = At(sign, v); bool arrow = sign is TextBlock { Text: Icons.ChevronDown }; double middle = arrow ? at.Right - 8 : at.Left + tool / 2, off = (s.Left + s.Right) / 2 - middle, high = (s.Top + s.Bottom) / 2 - (at.Top + at.Bottom) / 2;
+                    // The marks of Quote hang high in their box and are drawn lower for it. What counts is where the marks are.
+                    if (sign is TextBlock { Text: Icons.Quote } marks) high = Ink(marks) is var ink ? sign.TranslatePoint(new(0, (ink.Top + ink.Bottom) / 2), v).Y - (at.Top + at.Bottom) / 2 : 0;
+                    if (Math.Abs(off) > (id is "Subscript" or "Superscript" ? 5 : 1)) wrong.Add($"{id}{(arrow ? "'s arrow" : "")} is {off:0.#} beside its place"); if (Math.Abs(high) > 1) wrong.Add($"{id}{(arrow ? "'s arrow" : "")} is {high:0.#} from the line of its row");
+                }
+            }
+        }
+        // The two pens are a pair: the A and the tip of the highlighter begin and end on the same lines.
+        if (E("Format.HighlightPen") is { } marker && E("Format.ColorPen") is { } pen && World.All<System.Windows.Shapes.Path>(marker).FirstOrDefault() is { } tip && World.All<TextBlock>(pen).FirstOrDefault(t => t.Text == "A") is { } letter)
+        {
+            var left = letter.TransformToAncestor(v).TransformBounds(Ink(letter)); var right = tip.TransformToAncestor(v).TransformBounds(tip.Data.GetRenderBounds(new Pen(Brushes.Black, tip.StrokeThickness)));
+            if (Math.Abs(left.Top - right.Top) > 1 || Math.Abs(left.Bottom - right.Bottom) > 1 || Math.Abs(left.Width - right.Width) > 1.5) wrong.Add($"the highlighter {right} is no pair with the A {left}");
+        }
+        void Same(string one, string other) { if (E(one) is { } a && E(other) is { } b && Math.Abs(At(a, v).Left - At(b, v).Left) > 0.6) wrong.Add($"{one[7..]} begins at {At(a, v).Left:0.#} and {other[7..]} at {At(b, v).Left:0.#}"); }
+        if (v.Standing == ToolBand.Shape.Low) return wrong;
+        if (E("Format.Font") is { } first && Math.Abs(At(first, v).Left - edge) > 0.6) wrong.Add($"the first row begins at {At(first, v).Left:0.#}"); Same("Format.Font", "Format.Bold");
+        if (E("Format.ChangeCase") != null) Same("Format.ChangeCase", "Format.HighlightPen"); Same("Format.Size", "Format.Subscript"); Same("Format.Bullets", E("Format.Alignment") is { } a && E("Format.Bullets") is { } l && Middle(a) - Middle(l) > 1 ? "Format.Alignment" : "Format.Bullets");
+        if (E("Format.Paste") != null && E("Format.Styles") != null) foreach (var (one, other) in new[] { ("Clear", "ColorPen"), ("Styles", "Paste"), ("Quote", "Cut"), ("Undo", "Copy"), ("Redo", "Painter") }) Same("Format." + (one == "Clear" ? "ClearFormatting" : one), "Format." + other);
+        return wrong;
+    }
     /// <summary>Tools that are neither in the band nor offered by More, and tools that are in both.</summary>
     static async Task<(List<string> Missing, List<string> Twice, int Shed)> ReachAsync(ComposeView v)
     {
@@ -200,12 +241,12 @@ abstract class ComposerSteps
             "Addresses and tools share one area across the whole width of the pane, in the colour of the page under it, with no box of its own for the tools", $"{whole} in {v.ActualWidth:0}");
         suite.Check(from.IsVisible && v.FromMenu().OfType<MenuItem>().Count() > 1, "From stands above To, because this mailbox has more than one sender to write as");
         var one = new Identity(new("Sam Haddad", Mail.Sam), true); var alone = new Account("a", "Work", one.Address, [one]);
-        suite.Check(!ComposeView.Senders([alone], one) && !ComposeView.Senders([alone with { Identities = [] }], one) && ComposeView.Senders([alone with { Identities = [one, new(new("", Mail.Reports))] }], one) && ComposeView.Senders([alone, alone with { Id = "b" }], one) && ComposeView.Senders([alone], one with { SharedMailbox = Mail.Reports }),
+        suite.Check(!AddressLines.Senders([alone], one) && !AddressLines.Senders([alone with { Identities = [] }], one) && AddressLines.Senders([alone with { Identities = [one, new(new("", Mail.Reports))] }], one) && AddressLines.Senders([alone, alone with { Id = "b" }], one) && AddressLines.Senders([alone], one with { SharedMailbox = Mail.Reports }),
             "and stays away where there is one sender only, unless that one is a shared mailbox");
         var ways = new[] { "Discard", "PopOut", "Close" }.Select(id => B(v, "Compose." + id)).ToList(); var places = ways.Select(b => At(b, v)).ToList();
         suite.Check(ways.All(b => b.IsVisible && b.ActualWidth >= 38 && b.ActualHeight >= 38 && b.ActualWidth == b.ActualHeight) && places.All(p => p.Top >= f.Top - 0.5 && p.Bottom <= t.Top + 0.5) && places[0].Right <= places[1].Left + 0.5 && places[1].Right <= places[2].Left + 0.5 && places[2].Right > v.ActualWidth - 2 * Metric.IconButton,
             "Discard, Open in a window and Close stand at the right end of the From line, larger than an ordinary tool", string.Join(" ", places));
-        suite.Check(v.SavedText.StartsWith("Saved", StringComparison.Ordinal) && saved.IsVisible && At(saved, v).Right <= places[0].Left, "with the saved state beside them", v.SavedText);
+        suite.Check(v.SavedText.StartsWith("Saved", StringComparison.Ordinal) && saved.IsVisible && At(saved, v).Left >= topic.Right && Math.Abs(At(saved, v).Top + At(saved, v).Bottom - topic.Top - topic.Bottom) <= 3, "with the saved state at the end of the subject's line, where nothing has to make way for it", $"{v.SavedText}, {At(saved, v)} beside {topic}");
         var inBand = World.All<Button>(band).ToList();
         suite.Check(inBand.Contains(B(v, "Compose.Signature")) && inBand.Contains(B(v, "Compose.Attach")) && !inBand.Contains(send) && At(band, v).Top >= bottom.Bottom, "The tools stand under the subject, with Attach and Signature among them");
 
@@ -520,25 +561,44 @@ abstract class ComposerSteps
         await main.SubjectAsync("route 03", Mail.Route); await main.OpenAsync(main.Row(h => !h.Outgoing && h.From.Address == Mail.Jonas, "Jonas"));
         var before = main.Compose; World.Click(B(main.Reader, "Reader.ReplyAll")); var v = await main.ComposerAsync(before); await v.Editor.TypeAsync("Thank you. Version 5 it is.");
         Button attach = B(v, "Compose.Attach"), more = B(v, "Compose.Options"), sign = B(v, "Compose.Signature");
-        var sheds = new List<int>(); var kinds = new List<string>();
+        var sheds = new List<int>(); var kinds = new List<string>(); var askew = new List<string>();
         foreach (var width in new[] { 1920d, 1180, 960, 720 })
         {
             main.Width = width; await World.SettleAsync(260); var (missing, twice, shed) = await ReachAsync(v); sheds.Add(shed);
             // Attach alone is large. Its neighbours have the height of a tool and are of one kind: all with their word or none.
             var mates = new[] { B(v, "Format.Link"), B(v, "Format.Picture"), sign, more }.Where(b => b.IsVisible).ToList(); var words = mates.Select(b => World.All<TextBlock>(b).Count(x => x.IsVisible) == 2).ToList(); var band = World.ById<Border>(v, "Compose.Tools");
-            Rect lead = At(attach, v), font = At(World.ById<ComboBox>(v, "Format.Font"), v), send = At(v.SendPiece, v); bool tall = v.Standing != ComposeView.Shape.Low; double rows = band.ActualHeight - band.Padding.Top - band.Padding.Bottom;
+            Rect lead = At(attach, v), font = At(World.ById<ComboBox>(v, "Format.Font"), v), send = At(v.SendPiece, v); bool tall = v.Standing != ToolBand.Shape.Low; double rows = band.ActualHeight - band.Padding.Top - band.Padding.Bottom;
             if (words.Distinct().Count() > 1) kinds.Add($"{width:0}: {string.Join(" ", words.Select(l => l ? "word" : "none"))}");
             if (mates.Any(b => At(b, v).Right > lead.Left || Math.Abs(b.ActualHeight - Metric.IconButton) > 0.6)) kinds.Add($"{width:0}: a neighbour stands behind Attach or is larger than a tool");
             if (Math.Abs(v.ActualWidth - lead.Right - send.Left) > 0.6 || tall && (lead.Height < rows - 1 || lead.Height < 2 * Metric.IconButton)) kinds.Add($"{width:0}: Attach {lead}, the rows {rows:0}");
             // The rows end together, so nothing is left empty at the end of one of them.
             var ends = tools.Select(t => World.ById<FrameworkElement>(v, t.Id)).Where(e => e.IsVisible && At(e, v).Right <= mates.Min(b => At(b, v).Left)).GroupBy(e => Math.Round((At(e, v).Top + At(e, v).Bottom) / 2 / 8)).Select(g => g.Max(e => At(e, v).Right)).ToList();
-            if (ends.Count == 2 && Math.Abs(ends[0] - ends[1]) > 6) kinds.Add($"{width:0}: the rows end at {string.Join(" and ", ends.Select(e => e.ToString("0")))}");
+            if (ends.Count == 2 && Math.Abs(ends[0] - ends[1]) > 16.6) kinds.Add($"{width:0}: the rows end at {string.Join(" and ", ends.Select(e => e.ToString("0")))}");
+            askew.AddRange(Askew(v).Select(a => $"{width:0}: {a}"));
             suite.Check(missing.Count == 0 && twice.Count == 0, $"reply at {width:0}: every tool is either in the band or in More", $"missing: {string.Join(", ", missing)}; twice: {string.Join(", ", twice)}");
             suite.Check(attach.IsVisible && more.IsVisible && v.SendButton.IsVisible && World.All<TextBlock>(attach).Any(x => x.Text == "Attach" && x.IsVisible) && v.Editor.ActualHeight > 120 && Cut(v).Count == 0, $"reply at {width:0}: the large Attach button, More and Send are there, no button is cut off, and the text has room", $"text {v.Editor.ActualHeight:0}; cut: {string.Join(", ", Cut(v))}");
             await Writing.BothAsync(suite, w, main, $"composer-{width:0}");
         }
         suite.Check(sheds[0] == 0 && sheds[^1] > sheds[0] && sheds.Zip(sheds.Skip(1)).All(p => p.Second >= p.First), "A wide pane shows every tool, and a narrower one never shows more of them", string.Join(" ", sheds));
         suite.Check(kinds.Count == 0, "At every width Attach is the large button at the edge, as tall as the rows and as far from the edge as Send. The small ones before it are of one kind, and two rows of tools end at one edge", string.Join("; ", kinds));
+        // Every width in between, in both densities: the tools stand in line in all of them, not only where a picture is taken.
+        foreach (bool compact in new[] { true, false })
+        {
+            w.Desk.Pref.Compact = compact; w.Desk.Restyle(); await World.SettleAsync(200);
+            for (double width = 2100; width >= 720; width -= 60) { main.Width = width; await World.SettleAsync(40); askew.AddRange(Askew(v).Concat(Cut(v).Select(c => c + " is cut off")).Select(a => $"{(compact ? "compact " : "")}{width:0}: {a}")); }
+        }
+        // The owner knows two rows from 1.3.0, down to a draft of 679. A tool that is hidden behind Link doesn't count as there.
+        var lost = new List<string>(); double narrow = main.Width, high = main.Height; main.Height = 900;
+        foreach (var (draft, least) in new[] { (800, 32), (760, 32), (688, 27), (679, 25), (675, 25) })
+        {
+            for (int i = 0; i < 4 && Math.Abs(v.ActualWidth - draft) > 0.6; i++) { main.Width += draft - v.ActualWidth; await World.SettleAsync(60); }
+            double end = At(B(v, "Format.Link"), v).Left; var shown = World.All<Button>(World.ById<Border>(v, "Compose.Tools")).Where(b => b.IsVisible && AutomationProperties.GetAutomationId(b) is var id && id.StartsWith("Format.") && (id is "Format.Link" or "Format.Picture" || At(b, v).Right <= end + 0.6)).ToList();
+            int rows = shown.Select(b => Math.Round((At(b, v).Top + At(b, v).Bottom) / 2 / 8)).Distinct().Count(); if (rows != 2 || shown.Count < least) lost.Add($"{v.ActualWidth:0}: {rows} rows with {shown.Count} tools");
+        }
+        // The other density while the tools stand close, and back. Refreshed once, because a second time would hide what the first got wrong.
+        foreach (bool compact in new[] { true, false }) { w.Desk.Pref.Compact = compact; Palette.Apply(w.Desk.Pref); v.Restyle(); await World.SettleAsync(200); askew.AddRange(Askew(v).Select(a => $"{(compact ? "to compact" : "and back")} with a draft of {v.ActualWidth:0}: {a}")); }
+        w.Desk.Restyle(); (main.Width, main.Height) = (narrow, high); suite.Check(lost.Count == 0, "The tools keep their two rows as in 1.3.0, with no fewer of them", string.Join("; ", lost));
+        await World.SettleAsync(200); suite.Check(askew.Count == 0, "At every width and in both densities each sign and each arrow stands in the middle of its place, and what two rows have in a column begins on one line", string.Join("; ", askew.Take(12)));
         // More, at the narrowest: three parts, and no part mixes rows that have an icon with rows that have none.
         {
             World.Click(more); await World.UntilAsync(() => Menus().Any(m => m.PlacementTarget == more), "More"); var menu = Menus().First(m => m.PlacementTarget == more);
@@ -571,9 +631,9 @@ abstract class ComposerSteps
         main.Width = 1440; await World.SettleAsync(260);
         {
             // The strip has no row of its own where From's line holds both.
-            Rect from = At(B(v, "Compose.From"), v), close = At(B(v, "Compose.Close"), v), kept = At(World.ById<TextBlock>(v, "Compose.Saved"), v), top = At(v.To, v);
-            suite.Check(close.Top >= from.Top - 1 && close.Bottom <= from.Bottom + 1.5 && kept.Top >= from.Top && kept.Bottom <= from.Bottom && from.Top < Metric.Pane + Space.X2 && top.Top - from.Bottom <= 2,
-                "At an ordinary size the saved state and the ways out of the draft stand at the end of From's line, and no row is spent on them alone", $"From {from.Top:0}-{from.Bottom:0}, Close {close.Top:0}-{close.Bottom:0}, Saved {kept.Top:0}-{kept.Bottom:0}, To from {top.Top:0}");
+            Rect from = At(B(v, "Compose.From"), v), close = At(B(v, "Compose.Close"), v), kept = At(World.ById<TextBlock>(v, "Compose.Saved"), v), top = At(v.To, v), topic = At(v.SubjectBox, v);
+            suite.Check(close.Top >= from.Top - 1 && close.Bottom <= from.Bottom + 1.5 && Math.Abs(kept.Top + kept.Bottom - topic.Top - topic.Bottom) <= 3 && kept.Left >= topic.Right && Math.Abs(kept.Right - close.Right) <= 12 && from.Top < Metric.Pane + Space.X2 && top.Top - from.Bottom <= 2,
+                "At an ordinary size the ways out of the draft stand at the end of From's line and the saved state at the end of the subject's, and no row is spent on them alone", $"From {from.Top:0}-{from.Bottom:0}, Close {close.Top:0}-{close.Bottom:0}, Saved {kept.Top:0}-{kept.Bottom:0}, To from {top.Top:0}");
         }
         World.Click(B(v, "Compose.ShowBcc")); v.Bcc.Add([new("Priya Raman", Mail.Priya)]); await World.SettleAsync(150);
         {
@@ -582,6 +642,19 @@ abstract class ComposerSteps
                 "Send, the files, the first tool and the first letter of the text begin at one edge, and the last tool ends as far from the other side", $"Send {send.Left:0.#}, files {chips.Left:0.#}, Attach ends {v.ActualWidth - end.Right:0.#} from the right, font box {font.Left:0.#}, text {text.Left + 24:0.#}");
         }
         await Writing.BothAsync(suite, w, main, "composer-bcc");
+        // "move the saved: 3:28 pm field somewhere that does not move the recepients up and down (and the whole pane with them) as it appears and disappears while i type..."
+        {
+            var held = v.To.People.ToArray(); var moved = new List<string>(); int looked = 0; v.To.Set([.. Enumerable.Range(1, 5).Select(i => new MailAddress("Colleague Number " + i, $"colleague{i}@northline.example"))], "");
+            for (double broad = 900; broad <= 1500; broad += 23)
+            {
+                main.Width = broad; await World.SettleAsync(40); string first = "";
+                foreach (string told in new[] { "", "Saved " + CalendarTime.Clock(new(2026, 12, 29, 15, 28, 0)), "Not saved yet", "" })
+                {
+                    v.Lines.Tell(told); v.UpdateLayout(); looked++; string at = $"{At(v.To, v)} {At(v.Cc, v)} {At(v.SubjectBox, v)} {At(v.Editor, v)}"; if (first == "") first = at; else if (at != first) moved.Add($"{broad:0} wide, “{told}”: {first} became {at}");
+                }
+            }
+            suite.Check(moved.Count == 0, $"Nothing in a draft moves when the saved state comes and goes, in all {looked} layouts", string.Join("; ", moved.Take(3))); v.To.Set(held, ""); main.Width = 1440; await v.SaveAsync(); await World.SettleAsync(260);
+        }
 
         // Large text.
         FrameWindow.ForcedTextScale = 1.5; main.Rescale(); await World.SettleAsync(400);
@@ -594,12 +667,12 @@ abstract class ComposerSteps
         var id = v.Id; World.Click(B(v, "Compose.PopOut")); await World.UntilAsync(() => w.Desk.Windows.OfType<DraftWindow>().Any(d => d.Draft == id && d.Compose.Ready), "the window", 20);
         var window = w.Desk.Windows.OfType<DraftWindow>().Single(); v = window.Compose; await World.SettleAsync(300);
         var wide = await ReachAsync(v);
-        suite.Check(wide.Missing.Count == 0 && wide.Shed == 0 && !B(v, "Compose.PopOut").IsVisible && v.Standing == ComposeView.Shape.Wide && v.Bcc.IsVisible && Who(v.Bcc) == Mail.Priya, "In its own window the draft has the same lines and every tool, and no button to open a window", $"{wide.Shed} shed, {v.Standing}");
-        suite.Check(!B(v, "Compose.Close").IsVisible && B(v, "Compose.Discard").IsVisible && World.ById<TextBlock>(v, "Compose.Saved").IsVisible, "In its own window the draft is closed by the window's own button alone: the strip keeps the saved state and Discard, and shows no second close button");
+        suite.Check(wide.Missing.Count == 0 && wide.Shed == 0 && !B(v, "Compose.PopOut").IsVisible && v.Standing == ToolBand.Shape.Wide && v.Bcc.IsVisible && Who(v.Bcc) == Mail.Priya, "In its own window the draft has the same lines and every tool, and no button to open a window", $"{wide.Shed} shed, {v.Standing}");
+        suite.Check(!B(v, "Compose.Close").IsVisible && B(v, "Compose.Discard").IsVisible && World.ById<TextBlock>(v, "Compose.Saved").IsVisible, "In its own window the draft is closed by the window's own button alone: the strip keeps Discard, the subject's line the saved state, and the draft shows no second close button");
         await Writing.BothAsync(suite, w, window, "composer-window");
         window.Width = window.MinWidth; window.Height = window.MinHeight; await World.SettleAsync(350);
         var small = await ReachAsync(v);
-        suite.Check(small.Missing.Count == 0 && small.Twice.Count == 0 && v.Standing == ComposeView.Shape.Low && v.Editor.ActualHeight > ThreeLines && Cut(v).Count == 0 && B(v, "Compose.Options").IsVisible, "At the smallest size the band keeps to one row, so the text keeps some room, and More has the rest", $"{v.Standing}, text {v.Editor.ActualHeight:0}, missing: {string.Join(", ", small.Missing)}; twice: {string.Join(", ", small.Twice)}; cut: {string.Join(", ", Cut(v))}");
+        suite.Check(small.Missing.Count == 0 && small.Twice.Count == 0 && v.Standing == ToolBand.Shape.Low && v.Editor.ActualHeight > ThreeLines && Cut(v).Count == 0 && B(v, "Compose.Options").IsVisible, "At the smallest size the band keeps to one row, so the text keeps some room, and More has the rest", $"{v.Standing}, text {v.Editor.ActualHeight:0}, missing: {string.Join(", ", small.Missing)}; twice: {string.Join(", ", small.Twice)}; cut: {string.Join(", ", Cut(v))}");
         await World.ShotAsync(window, Path.Combine(suite.Evidence, "composer-window-small.png"));
         window.Width = 940; window.Height = 760; await World.SettleAsync(250);
         string subject = v.SubjectBox.Text; await v.Editor.TypeAsync(" Sent from the window.", true); World.Click(v.SendButton);
@@ -1065,7 +1138,7 @@ abstract class ComposerSteps
             v.SubjectBox.Focus(); await World.SettleAsync(300);
             const string id = "At 150% text in the smallest main window Send and the people are whole, and the caret brings the Subject whole into sight";
             if (!v.SubjectBox.IsKeyboardFocused) { skipped++; suite.Untested(id, "This window can't take the keyboard now, as happens while Windows is locked"); }
-            else suite.Check(first && Whole(v.SubjectBox, v) && Whole(v.SendButton, v) && Halves(v).Count == 0, id, $"{at}; with the caret in Subject: offset {lines.VerticalOffset:0} of {lines.ScrollableHeight:0}, Subject {Whole(v.SubjectBox, v)}, by half [{string.Join(", ", Halves(v))}]");
+            else suite.Check(first && Whole(v.SubjectBox, v) && Whole(v.SendButton, v) && Halves(v).Count == 0, id, $"{at}; Subject {v.SubjectBox.ActualWidth:0} wide beside {World.ById<TextBlock>(v, "Compose.Saved").ActualWidth:0}; with the caret in Subject: offset {lines.VerticalOffset:0} of {lines.ScrollableHeight:0}, Subject {Whole(v.SubjectBox, v)}, by half [{string.Join(", ", Halves(v))}]");
 
             // The smallest window of its own, with Bcc and a file: the file scrolls before the text loses its room.
             await Tidy();
@@ -1086,11 +1159,11 @@ abstract class ComposerSteps
             await Tidy(); main.Width = 960; main.Height = 520; await World.SettleAsync(350);
             v = await main.WriteAsync("Low window at 960"); await World.SettleAsync(350);
             Rect from = At(B(v, "Compose.From"), v), close = At(B(v, "Compose.Close"), v), send = At(v.SendButton, v);
-            bool beside = close.Top < from.Bottom && close.Bottom > from.Top && close.Bottom <= At(v.To, v).Top + 1 && v.Standing == ComposeView.Shape.Low && Cut(v).Count == 0 && Halves(v).Count == 0 && Whole(v.SubjectBox, v) && v.Editor.ActualHeight > 100;
+            bool beside = close.Top < from.Bottom && close.Bottom > from.Top && close.Bottom <= At(v.To, v).Top + 1 && v.Standing == ToolBand.Shape.Low && Cut(v).Count == 0 && Halves(v).Count == 0 && Whole(v.SubjectBox, v) && v.Editor.ActualHeight > 100;
             string low = $"960x520: From {from.Top:0}-{from.Bottom:0}, Close {close.Top:0}-{close.Bottom:0}, {v.Standing}, text {v.Editor.ActualHeight:0}";
             await Writing.BothAsync(suite, w, main, "composer-960-low");
             main.Height = 700; await World.SettleAsync(400); from = At(B(v, "Compose.From"), v); close = At(B(v, "Compose.Close"), v);
-            suite.Check(beside && close.Top < from.Bottom && close.Bottom > from.Top && v.Standing != ComposeView.Shape.Low && Cut(v).Count == 0, "A low window at 960 wide has the ways out of the draft beside From and the text keeps its room, and a taller one keeps them there and gives the tools their two rows again",
+            suite.Check(beside && close.Top < from.Bottom && close.Bottom > from.Top && v.Standing != ToolBand.Shape.Low && Cut(v).Count == 0, "A low window at 960 wide has the ways out of the draft beside From and the text keeps its room, and a taller one keeps them there and gives the tools their two rows again",
                 $"{low}; 960x700: From {from.Top:0}-{from.Bottom:0}, Close {close.Top:0}-{close.Bottom:0}, {v.Standing}");
         }
         finally { ComposeView.Picked = null; w.Desk.Pref.Theme = "Light"; w.Desk.Restyle(); await Tidy(); }

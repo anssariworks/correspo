@@ -36,7 +36,8 @@ public sealed class Updates
     /// <summary>The newer version, once one was found.</summary>
     public string Version => next?.Version.ToString() ?? "";
     /// <summary>What is so right now, in one sentence.</summary>
-    public string Text { get; private set; } = "";
+    public string Text => Stage == UpdateStage.Current ? $"Correspo is up to date. Last look: {When.Long(looked)}." : text;
+    string text = "";
     public bool Works => manager != null;
     /// <summary>Raised on the UI thread.</summary>
     public event Action? Changed;
@@ -93,7 +94,7 @@ public sealed class Updates
         {
             var found = await Task.Run(from.CheckForUpdatesAsync);
             looked = clock.GetUtcNow(); due = looked + day; next = found?.TargetFullRelease;
-            if (found == null) { Now(UpdateStage.Current, $"Correspo is up to date. Last look: {When.Long(looked)}."); return; }
+            if (found == null) { Now(UpdateStage.Current); return; }
             var percent = new Progress<int>(p => { if (Stage == UpdateStage.Fetching) Now(UpdateStage.Fetching, $"Correspo {Version} is downloading: {p}%."); });
             Now(UpdateStage.Fetching, $"Correspo {Version} is downloading.");
             // A file of that name that is there already would be taken as it is. It was not good enough to be ready, so it is fetched anew.
@@ -110,7 +111,7 @@ public sealed class Updates
         }
     }
     string Waiting => $"Correspo {Version} is ready. It starts the next time you open Correspo.";
-    void Now(UpdateStage stage, string text) { Stage = stage; Text = text; Changed?.Invoke(); }
+    void Now(UpdateStage stage, string words = "") { Stage = stage; text = words; Changed?.Invoke(); }
 
     // ---- Putting it in place -----------------------------------------------------------------------------------------
 

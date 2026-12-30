@@ -33,6 +33,15 @@ sealed class PeopleChecks : IChecks
         Chip(0).RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = Control.MouseDoubleClickEvent }); await World.SettleAsync(150);
         var panel = World.All<NamePanel>(v.To).First(); s.Check(panel.Children.IndexOf(v.To.Input) == 0 && v.To.Input.Text.Contains("first@north.example"), "a double-click turns a name into text in its own place, not at the end", $"{panel.Children.IndexOf(v.To.Input)}: {v.To.Input.Text}");
         Type(v.To, "1st@north.example "); await World.SettleAsync(150); s.Equal("1st@north.example second@north.com third@north.example", Who(v.To), "and what it becomes stays there");
+        // One with a name ends with a bracket. That alone settles nothing while somebody changes it, and a space does.
+        v.To.Set([new("Tom Ellery", "tom@north.example"), new("", "last@north.example")], ""); await World.SettleAsync(100); Chip(0).RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = Control.MouseDoubleClickEvent }); await World.SettleAsync(150);
+        v.To.Input.Text = v.To.Input.Text.Replace("Tom", "Thomas"); await World.SettleAsync(150); s.Check(v.To.People.Count == 1 && v.To.Input.Text == "Thomas Ellery <tom@north.example>", "a name with its address that is being changed stays text", $"{Who(v.To)} | {v.To.Input.Text}");
+        v.To.Input.Text += " "; await World.SettleAsync(150); s.Check(v.To.People.Count == 2 && v.To.People[0].Name == "Thomas Ellery" && v.To.Input.Text == "", "until a space at its end makes it a name again, in its own place", $"{Who(v.To)} | {v.To.Input.Text}"); v.To.Set([], "");
+        // A comma in the name, and a pause while an address is being changed, end nothing either.
+        async Task Open(MailAddress p) { v.To.Set([p, new("", "last@north.example")], ""); await World.SettleAsync(100); Chip(0).RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = Control.MouseDoubleClickEvent }); await World.SettleAsync(150); }
+        await Open(new("Ellery, Tom", "tom@north.example")); s.Check(v.To.People.Count == 1 && v.To.Input.Text == "Ellery, Tom <tom@north.example>", "a name with a comma in it opens and stays open", $"{Who(v.To)} | {v.To.Input.Text}");
+        v.To.Input.Text += ","; await World.SettleAsync(150); s.Check(v.To.People.Count == 2 && v.To.People[0] is { Name: "Ellery, Tom", Address: "tom@north.example" } && v.To.Input.Text == "", "until a comma after it makes it a name again", $"{Who(v.To)} | {v.To.Input.Text}");
+        await Open(new("", "tom@north.example")); v.To.Input.Text = "tom@north.exampl"; v.To.Input.CaretIndex = v.To.Input.Text.Length; await Task.Delay(1300); s.Check(v.To.People.Count == 1 && v.To.Input.Text == "tom@north.exampl", "an address that is being changed waits as long as somebody thinks", $"{Who(v.To)} | {v.To.Input.Text}"); v.To.Set([], "");
 
         // Named in the text.
         var core = v.Editor.CoreWebView2!; await core.CallDevToolsProtocolMethodAsync("Emulation.setFocusEmulationEnabled", """{"enabled":true}""");

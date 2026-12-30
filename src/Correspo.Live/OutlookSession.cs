@@ -73,8 +73,13 @@ internal sealed class OutlookSession : IDisposable
             found.Add((type switch { 0 => 0, 4 => 1, 3 => 2, _ => 3 }, new(new(code, name, owner.Address, identities) { Shared = shared }, id, owner.Mine,
                 io.Value(store, Tag.Outbox) is byte[] outbox ? Convert.ToHexString(outbox) : "", type is 0 or 4 || shared || configured.ContainsKey(id))));
         }
-        return mailboxes = found.OrderBy(f => f.Rank).Select(f => f.Box).DistinctBy(b => b.Account.Id).ToArray();
+        var all = found.OrderBy(f => f.Rank).Select(f => f.Box).DistinctBy(b => b.Account.Id).ToList(); var parts = Parts([.. all.Select(b => b.Account)]);
+        return mailboxes = all.Select((b, i) => b with { Account = parts[i] }).ToArray();
     }
+
+    /// <summary>Outlook lists the online archive and every data file beside the mailbox, under the same person. Only the first of them is that person's account, and the others are parts of it.</summary>
+    internal static IReadOnlyList<Account> Parts(IReadOnlyList<Account> all) =>
+        [.. all.Select((a, i) => a.Shared || a.Address.Address.Length == 0 || !all.Take(i).Any(b => !b.Shared && b.IsSelf(a.Address.Address)) ? a : a with { Part = true })];
 
     sealed record Party(MailAddress Address, IReadOnlyList<string> All)
     {
@@ -247,7 +252,7 @@ internal sealed class OutlookSession : IDisposable
             var people = Optional(io, item, "Recipients") is { } list ? People(list, cancel) : null; // reports have no recipient list
             IReadOnlyList<MailAddress>? Role(int type) => people?.Where(p => p.Role == type).Select(p => p.Who).ToArray();
             IReadOnlyList<MailAddress> replyTo = row.Text(Tag.ReplyNames) != "" && Optional(io, item, "ReplyRecipients") is { } reply ? People(reply, cancel).Select(p => p.Who).ToArray() : [];
-            var files = row.Is(Tag.HasAttachments) ? Attachments(io, item, cancel).Where(a => !a.Inline).Select(a => a.Name).ToArray() : [];
+            var files = row.Is(Tag.HasAttachments) ? Attachments(io, item, cancel).Where(a => a.Listed).Select(a => a.Name).ToArray() : [];
             return Mapping.Header(row, id, Origin(account, folder), new(Role(1), Role(2), Role(3), replyTo, files));
         }
         catch (Exception e) when (e is not (OperationCanceledException or MailException or InvalidOperationException) && !Hr.IsDisconnected(e) && !Hr.IsBusy(e) && !Hr.IsDenied(e)) { return null; }

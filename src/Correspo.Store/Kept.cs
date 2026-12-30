@@ -100,6 +100,11 @@ internal static partial class Kept
         }
     }
 
+    /// <summary>Emails kept here whose files nobody has compared with what the service says, the newest first.</summary>
+    public static List<(long Id, long Edition, MessageContent Content)> Unlooked(Db db, int limit) => [.. db.All("""
+        SELECT m.id, m.edition, k.data FROM kept k JOIN message m ON m.id = k.id LEFT JOIN enclosed e ON e.id = k.id WHERE k.form = $2 AND m.draft = 0 AND e.id IS NULL ORDER BY m.date DESC LIMIT $1
+        """, r => (r.GetInt64(0), r.GetInt64(1), (byte[])r.GetValue(2)), limit, Form).Select(k => (k.Item1, k.Item2, Unpack(k.Item3) ?? new MessageContent { Key = default }))];
+
     /// <summary>The newest messages that were read for the search before their readable form was kept.</summary>
     /// <param name="before">Goes back in time from one question to the next, so nothing is asked for twice.</param>
     public static List<(Waiting Item, long Date)> Missing(Db db, long before, int limit) => db.All("""

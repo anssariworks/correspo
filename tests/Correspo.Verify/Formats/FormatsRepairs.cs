@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Correspo.Formats;
@@ -15,14 +17,14 @@ namespace Correspo.Verify;
 public sealed class FormatsRepairsChecks : IChecks
 {
     public string Area => "Formats repaired";
-    public int Minimum => 64;
+    public int Minimum => 75;
 
     static readonly MessageHeader Header = new() { Key = Samples.Key, FolderId = "inbox", InternetMessageId = "<a.1@studio.example>", Subject = "Proof", From = new("Lina Haddad", "lina@studio.example"), To = [new("Omar", "omar@studio.example")], Sent = Start };
 
     public async Task RunAsync(Suite suite)
     {
         foreach (var (name, part) in new (string, Func<Suite, Task>)[] { ("files", Sync(FilesShown)), ("texts", Sync(SecondTexts)), ("carried", CarriedAsync), ("names", Sync(Names)), ("time", Sync(Time)), ("empty", Sync(EmptyPages)), ("links", Sync(Links)),
-            ("hidden", Sync(Hidden)), ("envelope", Sync(Envelopes)), ("marks", MarksAsync) })
+            ("hidden", Sync(Hidden)), ("hidden in Outlook's files and in zip files", Sync(HiddenElsewhere)), ("envelope", Sync(Envelopes)), ("marks", MarksAsync) })
             try { await part(suite); } catch (Exception e) { suite.Check(false, "the part about " + name + " ran to its end", e.ToString()); }
     }
     static Func<Suite, Task> Sync(Action<Suite> part) => s => Task.Run(() => part(s));
@@ -242,6 +244,48 @@ public sealed class FormatsRepairsChecks : IChecks
         var clean = Samples.Bytes("From: a@studio.example\nSubject: None\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=y\n\npreamble\n--y\nContent-Type: message/rfc822\n\nFrom: b@studio.example\nX-Odd:   kept   \n\n  text  \n--y--\nepilogue");
         var file = MimeMessage.Load(new MemoryStream(Samples.Formats.Encode(Out("None.eml", "application/octet-stream", clean)))).Attachments.OfType<MimePart>().Single(); using var got = new MemoryStream(); file.Content!.DecodeTo(got);
         s.Check(got.ToArray().SequenceEqual(clean), "an email without hidden recipients stays the same in every byte");
+    }
+
+    /// <summary>The same promise for an email that Outlook saved, and for one that lies in a zip file.</summary>
+    static void HiddenElsewhere(Suite s)
+    {
+        static byte[] Send(string name, string type, byte[] bytes, AttachmentKind kind = AttachmentKind.File)
+        {
+            var mime = Samples.Formats.Encode(new() { From = new("Lina", "lina@studio.example"), To = [new("", "omar@studio.example")], Html = "<p>x</p>", Attachments = [(new DraftAttachment("1", name, type, bytes.Length, "", Kind: kind), bytes)] });
+            using var got = new MemoryStream(); MimeMessage.Load(new MemoryStream(mime)).Attachments.OfType<MimePart>().Single().Content!.DecodeTo(got); return got.ToArray();
+        }
+        // In any place and in either way of writing, unused room included.
+        static bool Holds(byte[] file, string word) => file.AsSpan().IndexOf(Encoding.ASCII.GetBytes(word)) >= 0 || file.AsSpan().IndexOf(Encoding.Unicode.GetBytes(word)) >= 0;
+        static string Told(OutlookLetter l) => $"{string.Join(", ", l.People.Select(p => $"{p.Type} {p.Name}"))} | {l.Shown} | {l.Lines.ReplaceLineEndings(" ")} | {string.Join("; ", l.Files.Select(f => f.Letter != null ? "(" + Told(f.Letter) + ")" : f.Name))}";
+
+        const string saved = "From: a@studio.example\nBcc: packed@studio.example\nSubject: Saved\n\nBcc: these are words\n";
+        var letter = new OutlookLetter
+        {
+            People = [(3, "first.hidden@studio.example"), (1, "lina@studio.example"), (3, "second.hidden@studio.example"), (2, "sam@studio.example")], Shown = "first.hidden@studio.example; second.hidden@studio.example", Lines = "To: lina@studio.example\r\nBcc: first.hidden@studio.example,\r\n second.hidden@studio.example\r\nSubject: Proof\r\n\r\n", Unreachable = "first.hidden@studio.example",
+            Files = [("Inner", null, new() { People = [(1, "dana@studio.example"), (3, "deeper.hidden@studio.example")], Shown = "deeper.hidden@studio.example" }), ("Saved.eml", Samples.Bytes(saved), null), ("Plan.txt", Samples.Bytes("first.hidden@ is a word here"), null)]
+        };
+        var file = letter.Write(); var clean = Send("Letter.msg", "application/vnd.ms-outlook", file); var after = OutlookLetter.Read(clean);
+        s.Equal("1 lina@studio.example, 2 sam@studio.example |  | To: lina@studio.example Subject: Proof   | (1 dana@studio.example |  |  | ); Saved.eml; Plan.txt", Told(after), "an email saved by Outlook keeps its people, its header and its files, without the hidden ones");
+        s.Check(!Holds(clean, "first.hidden@studio") && !Holds(clean, "second.hidden") && !Holds(clean, "deeper.hidden") && !Holds(clean, "packed@"), "the hidden names are nowhere in the file any more, unused room included");
+        s.Check(after.Counted == (2, 2) && after.Numbers.SequenceEqual([0, 1]) && after.Files[2].Bytes!.SequenceEqual(letter.Files[2].Bytes!) && after.Files[1].Bytes!.SequenceEqual(Samples.Bytes(saved.Replace("Bcc: packed@studio.example\n", ""))), "the ones that stay are counted anew without a gap, and other files stay as they are", $"{after.Counted} {string.Join(",", after.Numbers)} {after.Files.Length} {Encoding.UTF8.GetString(after.Files[1].Bytes!)}");
+        s.Check(Send("Letter.msg", "application/octet-stream", file, AttachmentKind.Message).SequenceEqual(clean) && Send("Letter", "application/octet-stream", file).SequenceEqual(clean), "it makes no difference what the file is called, and the same email always leaves the same way", $"{Send("Letter.msg", "application/octet-stream", file, AttachmentKind.Message).AsSpan().CommonPrefixLength(clean)} of {clean.Length}");
+        s.Check(Send("Letter.msg", "application/vnd.ms-outlook", clean).SequenceEqual(clean), "without hidden names a saved email stays the same in every byte");
+        var broken = file[..(file.Length / 2)]; s.Check(Send("Broken.msg", "application/vnd.ms-outlook", broken).SequenceEqual(broken), "a damaged one leaves as it is instead of stopping the message");
+
+        static byte[] Zip(params (string Name, byte[] Bytes)[] files)
+        {
+            using var made = new MemoryStream();
+            using (var zip = new ZipArchive(made, ZipArchiveMode.Create, true)) foreach (var (name, bytes) in files) { var e = zip.CreateEntry(name, CompressionLevel.Optimal); e.LastWriteTime = new(2026, 11, 5, 9, 30, 0, TimeSpan.Zero); using var stream = e.Open(); stream.Write(bytes); }
+            return made.ToArray();
+        }
+        static (string Name, byte[] Bytes, DateTime When)[] Open(byte[] file) { using var zip = new ZipArchive(new MemoryStream(file)); return [.. zip.Entries.Select(e => { using var all = new MemoryStream(); using var stream = e.Open(); stream.CopyTo(all); return (e.FullName, all.ToArray(), e.LastWriteTime.DateTime); })]; }
+        var picture = RandomNumberGenerator.GetBytes(3000); var packed = Zip(("Letters/Saved.eml", Samples.Bytes(saved)), ("Plan.bin", picture), ("Letters/Letter.msg", file), ("More.zip", Zip(("Deep.eml", Samples.Bytes(saved)))));
+        var sent = Open(Send("Letters.zip", "application/zip", packed)); var deep = Open(sent[3].Bytes);
+        s.Check(sent.Select(e => e.Name).SequenceEqual(["Letters/Saved.eml", "Plan.bin", "Letters/Letter.msg", "More.zip"]) && sent.All(e => e.When == new DateTime(2026, 11, 5, 9, 30, 0)) && sent[1].Bytes.SequenceEqual(picture), "a zip file keeps its files, their order and their dates");
+        s.Check(!Holds(sent[0].Bytes, "packed@") && Holds(sent[0].Bytes, "Bcc: these are words") && sent[2].Bytes.SequenceEqual(clean) && !Holds(deep[0].Bytes, "packed@"), "the emails in it lose their hidden names, also in a zip file inside it");
+        var other = Zip(("Plan.bin", picture), ("Nobody.eml", Samples.Bytes("From: a@studio.example\nSubject: None\n\nx"))); s.Check(Send("Plans.zip", "application/zip", other).SequenceEqual(other), "a zip file without any stays the same in every byte");
+        var bad = packed[..(packed.Length - 40)]; s.Check(Send("Bad.zip", "application/zip", bad).SequenceEqual(bad), "a damaged zip file leaves as it is");
+        byte[] nested = Samples.Bytes(saved); for (int i = 0; i < 40; i++) nested = Zip(("Again.zip", nested)); var watch = Stopwatch.StartNew(); Send("Nested.zip", "application/zip", nested); s.Check(watch.ElapsedMilliseconds < 5000, "a zip file packed in itself without end stops nothing", $"{watch.ElapsedMilliseconds} ms");
     }
 
     // ---- 7. Outlook's envelope, lost places and marks ----

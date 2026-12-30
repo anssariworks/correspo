@@ -94,10 +94,10 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
 
         FrameworkElement Moment(string label, DatePicker day, TimeBox time)
         {
-            var l = LabelText(label, "Sub", Type.Secondary); l.MinWidth = 40; day.Width = 148; time.Width = 116; time.Margin = new(Space.X2, 0, Space.X5, 0);
+            var l = LabelText(label, "Sub", Type.Secondary); l.MinWidth = 40; day.Width = 148; day.Weeks(CalendarBook.For(desk).Week); time.Width = 116; time.Margin = new(Space.X2, 0, Space.X5, 0);
             day.Named(label + " date").Id($"Replies.{label}.Date"); time.Id($"Replies.{label}.Time");
             // The box inside reports the time the page put there as a change of its own, as late as when it is first shown. Only another text is somebody's change.
-            day.SelectedDateChanged += (_, _) => Touch(); time.Changed += Touch; time.TextChanged += (_, _) => { if (!time.IsDropDownOpen && CalendarTime.Read(time.Text)?.ToTimeSpan() is var typed && typed != Whole(time.Value)) Touch(); };
+            day.SelectedDateChanged += (_, _) => Touch(); time.Changed += Touch; time.TextChanged += (_, _) => { if (!time.IsDropDownOpen && time.Typed != Whole(time.Value)) Touch(); };
             var line = Line(l, day, time); line.Margin = new(0, Space.X3, 0, 0); return line;
         }
         schedule.Children.Add(Moment("Start", startDay, startTime)); schedule.Children.Add(Moment("End", endDay, endTime));
@@ -130,7 +130,7 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
         var both = new Grid(); both.Children.Add(open); both.Children.Add(closed); this.DockIn(both);
         open.SizeChanged += (_, _) => Share(); tools.SizeChanged += (_, _) => Share(); upper.SizeChanged += (_, _) => Share();
         PreviewKeyDown += (_, e) => { if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; _ = SaveAsync(); } };
-        minute.Tick += (_, _) => ShowStored(); minute.Start(); keep.Tick += (_, _) => { keep.Stop(); _ = ReadAheadAsync(); };
+        minute.Tick += (_, _) => ShowStored(); minute.Start(); this.Timed(ShowStored); keep.Tick += (_, _) => { keep.Stop(); _ = ReadAheadAsync(); };
         Layout();
         Ready = LoadAsync(true);
     }
@@ -202,7 +202,7 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
     void Attach()
     {
         if (watched != null) watched.Changed -= OnChanged;
-        watched = null; work = desk.Connected ? desk.Work : null; var able = work?.Mailbox.Accounts.Where(a => work.Can(Capability.AutomaticReplies, a.Id)).ToList() ?? []; if (able.Count == 0 && work != null) able = [.. work.Mailbox.Accounts]; account = able.FirstOrDefault(a => a.Id == (window.Owner as MainWindow)?.Viewed) ?? able.FirstOrDefault(a => !a.Shared) ?? able.FirstOrDefault();
+        watched = null; work = desk.Connected ? desk.Work : null; var able = work?.Mailbox.Accounts.Where(a => !a.Part && work.Can(Capability.AutomaticReplies, a.Id)).ToList() ?? []; if (able.Count == 0 && work != null) able = [.. work.Mailbox.Accounts]; account = able.FirstOrDefault(a => a.Id == (window.Owner as MainWindow)?.Viewed) ?? able.FirstOrDefault(a => !a.Shared) ?? able.FirstOrDefault();
         filling = true; accounts.Items.Clear();
         if (work != null)
         {
@@ -354,7 +354,7 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
         Add("Bold  Ctrl+B", Icons.Bold, () => Exec(EditorCommand.Bold), "Bold", "bold"); Add("Italic  Ctrl+I", Icons.Italic, () => Exec(EditorCommand.Italic), "Italic", "italic"); Add("Underline  Ctrl+U", Icons.Underline, () => Exec(EditorCommand.Underline), "Underline", "underline"); Gap();
         Add("Bullets", Icons.Bullets, () => Exec(EditorCommand.Bullets), "Bullets", "bullets"); Gap();
         // Drawn as in the window a message is written in, so one paragraph direction has one picture.
-        Add("Left-to-right paragraph", ComposeView.DirectionIcon(false), () => Exec(EditorCommand.LeftToRight), "LeftToRight", "ltr"); Add("Right-to-left paragraph", ComposeView.DirectionIcon(true), () => Exec(EditorCommand.RightToLeft), "RightToLeft", "rtl"); Gap();
+        Add("Left-to-right paragraph", ToolSigns.DirectionIcon(false), () => Exec(EditorCommand.LeftToRight), "LeftToRight", "ltr"); Add("Right-to-left paragraph", ToolSigns.DirectionIcon(true), () => Exec(EditorCommand.RightToLeft), "RightToLeft", "rtl"); Gap();
         Add("Link", Icons.Link, Link, "Link"); Add("Undo  Ctrl+Z", Icons.Undo, () => Exec(EditorCommand.Undo), "Undo"); Add("Redo  Ctrl+Y", Redo, () => Exec(EditorCommand.Redo), "Redo");
     }
     void Link()
@@ -378,8 +378,8 @@ sealed class AutoReplyPage : DockPanel, IPreferencePage, IDisposable
         var next = kept with { Mode = (AutoReplyMode)mode.Selected, Audience = (audience.SelectedItem as ComboBoxItem)?.Tag as ExternalAudience? ?? ExternalAudience.None };
         if (next.Mode == AutoReplyMode.Scheduled)
         {
-            if (Stamp(startDay, startTime) is not { } start) { Fail("Enter a start date and a time such as 9:30 or 14:00."); return null; }
-            if (Stamp(endDay, endTime) is not { } end) { Fail("Enter an end date and a time such as 9:30 or 14:00."); return null; }
+            if (Stamp(startDay, startTime) is not { } start) { Fail($"Enter a start date and a time such as {DayClock.Example}."); return null; }
+            if (Stamp(endDay, endTime) is not { } end) { Fail($"Enter an end date and a time such as {DayClock.Example}."); return null; }
             if (end <= start) { Fail("The end must be later than the start."); return null; }
             if (end <= Work.Now) { Fail("The end has already passed. Choose a later one."); return null; }
             next = next with { Start = Exact(start, kept.Start), End = Exact(end, kept.End) };

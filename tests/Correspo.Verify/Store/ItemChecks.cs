@@ -17,13 +17,14 @@ public sealed class StoreContentChecks : IChecks
             await w.OpenAsync(suite, indexed: false);
             await suite.Until(() => w.Provider.Fetched.Contains(new("a", "m6")), "background indexing to start");
             suite.Equal("m6", w.Provider.Fetched.First().Id, "indexing starts with the newest message");
-            var opened = await w.Box.ContentAsync(new("a", "m1"), None).WaitAsync(TimeSpan.FromSeconds(5));
+            var opened = await w.Box.ContentAsync(new("a", "m1"), None).WaitAsync(TimeSpan.FromSeconds(5 * Suite.Patience));
             suite.Equal("a/m1 body 1", opened.Key + " " + opened.Text, "an opened message doesn't wait for a stuck background fetch");
 
             // Two messages opened quickly, answered in the wrong order.
             var slow = new TaskCompletionSource();
             w.Provider.BeforeContent = (key, cancel) => key.Id == "m2" ? slow.Task.WaitAsync(cancel) : Task.CompletedTask;
             var second = w.Box.ContentAsync(new("a", "m2"), None);
+            await suite.Until(() => w.Provider.Fetched.Contains(new("a", "m2")), "the second message to be asked for");
             var third = await w.Box.ContentAsync(new("a", "m3"), None);
             int before = w.Provider.Fetched.Count;
             await Task.Delay(150);

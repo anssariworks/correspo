@@ -5,7 +5,7 @@ namespace Correspo.Shell;
 
 /// <summary>
 /// The company signatures this person has been given, one file each, and the directory details that fill them in. The details come from the company's directory and are kept for a day.
-/// When the directory can't be asked, the last ones that were read are used. They are never typed.
+/// When the directory can't be asked, the last ones that were read are used. Whoever changes a signature by hand has a version of their own from then on, for that address.
 /// </summary>
 public sealed class CompanySignatures(string profile, TimeProvider clock)
 {
@@ -30,8 +30,15 @@ public sealed class CompanySignatures(string profile, TimeProvider clock)
             return all = found;
         }
     }
-    public CompanySignature? Find(string? id) => id == null ? null : All.FirstOrDefault(s => s.Id == id);
-    public static bool Owns(string? id) => id?.StartsWith(CompanySignature.Prefix, StringComparison.Ordinal) == true;
+    public CompanySignature? Find(string? id) => CompanySignature.Behind(id) is { } known ? All.FirstOrDefault(s => s.Id == known) : null;
+    public static bool Owns(string? id) => CompanySignature.Behind(id) != null;
+    /// <summary>What a message says right above a company signature, which has no such line itself.</summary>
+    internal Func<string> Above = () => "";
+    /// <summary>The version of it that was changed by hand for this address, or null.</summary>
+    internal static async Task<Signature?> ChangedAsync(Workspace work, string id, string address, CancellationToken cancel)
+    {
+        string own = CompanySignature.ChangedFor(id, address); return (await work.Drafts.SignaturesAsync(cancel).ConfigureAwait(false)).FirstOrDefault(s => s.Id == own);
+    }
 
     /// <summary>Takes a signature in from its file, or a newer version of one that is here already.</summary>
     public CompanySignature Add(string path) => AddText(File.ReadAllText(path));
@@ -62,9 +69,10 @@ public sealed class CompanySignatures(string profile, TimeProvider clock)
     public async Task<Signature?> ForAsync(Workspace work, string id, Account account, MailAddress from, CancellationToken cancel)
     {
         if (Find(id) is not { } made) return null;
+        if (made.Personal(from) && await ChangedAsync(work, made.Id, from.Address, cancel).ConfigureAwait(false) is { } mine) return mine with { Name = made.Name, Above = Above() };
         var own = made.Personal(from) ? await DetailsAsync(work, account, cancel).ConfigureAwait(false)
             ?? throw new MailException(MailError.Offline, $"The signature “{made.Name}” couldn't be added, because your details in the company directory can't be read yet.") : null;
-        return made.For(from, own) is { } text ? new(made.Id, made.Name, text.Html, []) { Sealed = text } : null;
+        return made.For(from, own) is { } text ? new(made.Id, made.Name, text.Html, []) { Sealed = text, Above = Above() } : null;
     }
 
     internal const string DetailsFile = "company-details.json";

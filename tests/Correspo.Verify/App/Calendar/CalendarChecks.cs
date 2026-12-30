@@ -20,10 +20,10 @@ sealed class CalendarChecks : IChecks
     public async Task RunAsync(Suite suite)
     {
         MeetingForms.Quiet = true; string Shot(string name) => Path.Combine(suite.Evidence, name + ".png"); int answer = 0; string? profile = null; (string Path, string Text) copy;
-        Dialog.Asked.Clear(); Dialog.Answer = (_, _) => answer; void Reply(int n) => answer = n; var culture = CultureInfo.CurrentCulture;
+        Dialog.Asked.Clear(); Dialog.Answer = (_, _) => answer; void Reply(int n) => answer = n;
         try
         {
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US"); Rules(suite); Trouble(suite);
+            Rules(suite); Trouble(suite);
             await using (var w = await World.OpenAsync(suite, "calendar", prefs: p => p.Theme = "Light"))
             {
                 profile = w.Profile; var view = await CalendarAsync(w);
@@ -38,7 +38,7 @@ sealed class CalendarChecks : IChecks
             await File.WriteAllTextAsync(copy.Path, copy.Text);
             Reply(0); await RestartAsync(suite, profile, Shot);
         }
-        finally { Dialog.Answer = null; CalendarReminders.Automatic = false; FrameWindow.ForcedTextScale = null; CultureInfo.CurrentCulture = culture; }
+        finally { Dialog.Answer = null; CalendarReminders.Automatic = false; FrameWindow.ForcedTextScale = null; }
         suite.Check(World.Unhandled.Count == 0, "no unhandled errors", string.Join("\n", World.Unhandled.Take(3)));
     }
 
@@ -109,7 +109,7 @@ sealed class CalendarChecks : IChecks
         asked = await DrawnAsync(); reply(1); var online = await EditorAsync(w.Desk, () => _ = PickAsync(asked, "New online meeting"));
         suite.Check(online.Link != null && Drawn(online), "New online meeting opens with the meeting added, at the drawn time", $"{online.Link}; {online.StartDay.SelectedDate:d} {online.StartTime.Text}–{online.EndTime.Text}"); online.Close(); await ClosedAsync(w.Desk, online);
         asked = await DrawnAsync(); var whole = await EditorAsync(w.Desk, () => _ = PickAsync(asked, "New all-day event")); suite.Check(whole.AllDay.IsChecked == true && whole.StartDay.SelectedDate == day && whole.EndDay.SelectedDate == day && whole.Link == null, "New all-day event takes the date of the drawn time", $"{whole.StartDay.SelectedDate:d}–{whole.EndDay.SelectedDate:d}"); whole.Close(); await ClosedAsync(w.Desk, whole); reply(0); Dialog.Asked.Clear();
-        bool Drawn(MeetingWindow m) => m.StartDay.SelectedDate == day && m.StartTime.Text.Contains(CalendarTime.Clock24(day.AddHours(14))) && m.EndTime.Text.Contains(CalendarTime.Clock24(day.AddHours(15.5)));
+        bool Drawn(MeetingWindow m) => m.StartDay.SelectedDate == day && m.StartTime.Text.Contains(CalendarTime.Clock(day.AddHours(14))) && m.EndTime.Text.Contains(CalendarTime.Clock(day.AddHours(15.5)));
         ContextMenu menu = null!; view.Hours.Press(view.Hours.PointOf(day.AddHours(14)), null);
         var editor = await EditorAsync(w.Desk, () => { view.Hours.Press(view.Hours.PointOf(day.AddHours(14)), null); view.Hours.DragTo(view.Hours.PointOf(day.AddHours(15).AddMinutes(20))); suite.Check(view.Hours.GhostText.Contains(CalendarTime.Clock(day.AddHours(14))) && view.Hours.GhostText.Contains(CalendarTime.Clock(day.AddHours(15.5))), "while dragging, the times are shown", view.Hours.GhostText); view.Hours.Release(); menu = World.Menus().Single(); _ = PickAsync(menu, "New event"); });
         editor.TitleBox.Text = "Paper samples"; World.Click(editor.SendButton); await ClosedAsync(w.Desk, editor); var made = await Stored("Paper samples");
@@ -196,9 +196,11 @@ sealed class CalendarChecks : IChecks
     {
         var book = view.Book; var r = book.Reminders; var now = book.Work.Clock.GetUtcNow(); const string near = "Call Rolf about plates", next = "Deliver the Cove proof";
         CalendarEvent Plan(string title, double minutes, string? link = null) => new() { Account = Sam, Id = "", Uid = "", Title = title, Location = "Studio 2", Start = now.AddMinutes(minutes), End = now.AddMinutes(minutes + 30), TimeZone = Dubai, ReminderMinutes = 15, OnlineMeetingUrl = link };
+        async Task Look() { await World.SettleAsync(60); await r.CheckAsync(); await World.SettleAsync(120); }
+        // What the practice calendar has due at this hour would stand above it.
+        await Look(); if (r.Window is { } early) { World.Click(early.DismissAll.IsVisible ? early.DismissAll : early.Dismiss); await Look(); }
         await book.Provider!.SaveEventAsync(Plan(near, 10), SeriesScope.WholeSeries, false, default); await book.Provider.SaveEventAsync(Plan(next, 30, "https://meet.northline.example/join/cove-proof"), SeriesScope.WholeSeries, false, default); await World.SettleAsync(250);
         bool Has(string t) => r.Window?.Items.Any(i => i.Event?.Event.Title == t) == true; ListBoxItem Line(string t) => r.Window!.List.Items.OfType<ListBoxItem>().First(i => ((Reminder)i.Tag).Event?.Event.Title == t); void Only(string t) { r.Window!.List.SelectedItems.Clear(); Line(t).IsSelected = true; }
-        async Task Look() { await World.SettleAsync(60); await r.CheckAsync(); await World.SettleAsync(120); }
         await Look(); suite.Check(Has(near) && !Has(next) && !r.Window!.IsActive, "a reminder appears when it is due, without taking the keyboard"); w.Clock.Advance(TimeSpan.FromMinutes(16)); await Look(); suite.Check(Has(near) && Has(next), "the next one joins the same window when its time comes");
         suite.Check(System.Windows.Automation.AutomationProperties.GetName(Line(near)).Contains("Started 6 min ago"), "it says how long ago an event started", System.Windows.Automation.AutomationProperties.GetName(Line(near))); await World.ShotAsync(r.Window!, Shot("reminders"));
         // The commands of the reminder window: one line and one height at its normal size, with Join among them.

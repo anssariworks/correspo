@@ -25,10 +25,9 @@ sealed class MeetingStoryChecks : IChecks
 
     public async Task RunAsync(Suite suite)
     {
-        MeetingForms.Quiet = true; var culture = CultureInfo.CurrentCulture; Dialog.Asked.Clear(); Dialog.Answer = (_, _) => 0; string profile; DateTime day; int errors = World.Unhandled.Count;
+        MeetingForms.Quiet = true; Dialog.Asked.Clear(); Dialog.Answer = (_, _) => 0; string profile; DateTime day; int errors = World.Unhandled.Count;
         try
         {
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
             await using (var w = await World.OpenAsync(suite, "meeting-stories", prefs: p => p.Theme = "Light"))
             {
                 profile = w.Profile; var view = await CalendarAsync(w); await using var nadia = await Colleague.SitAsync(suite, w, Nadia); day = NextMonday(view.Book.Today).AddDays(14); await GoAsync(view, day);
@@ -36,7 +35,7 @@ sealed class MeetingStoryChecks : IChecks
             }
             await AgainAsync(suite, profile, day.AddDays(2));
         }
-        finally { Dialog.Answer = null; CultureInfo.CurrentCulture = culture; }
+        finally { Dialog.Answer = null; }
         suite.Check(World.Unhandled.Count == errors, "no unhandled errors", string.Join("\n", World.Unhandled.Skip(errors).Take(3)));
     }
 
@@ -78,7 +77,7 @@ sealed class MeetingStoryChecks : IChecks
         foreach (string typed in new[] { "25:00", "9:75", "noon-ish" })
         {
             m.StartTime.Focus(); await TypeAsync(m.StartTime, typed); World.Click(m.SendButton); await World.SettleAsync(700);
-            suite.Check(w.Desk.Windows.Contains(m) && m.StartTime.Text == typed && !m.StartTime.Valid && Mails(w, Nadia, name) == 0 && Texts(m).Contains("Enter times such as 9:30 or 14:00."), $"With {typed} in the field Send sends nothing, says why, and leaves it there", $"{Now(m.StartTime)}, {Mails(w, Nadia, name)} sent, {Texts(m)}"); if (!w.Desk.Windows.Contains(m)) return;
+            suite.Check(w.Desk.Windows.Contains(m) && m.StartTime.Text == typed && !m.StartTime.Valid && Mails(w, Nadia, name) == 0 && Texts(m).Contains("Enter times such as 09:30 or 14:00."), $"With {typed} in the field Send sends nothing, says why, and leaves it there", $"{Now(m.StartTime)}, {Mails(w, Nadia, name)} sent, {Texts(m)}"); if (!w.Desk.Windows.Contains(m)) return;
         }
         await World.ShotAsync(m, Path.Combine(suite.Evidence, "meeting-nonsense.png")); m.StartTime.Focus(); World.Key(m.StartTime, Key.Escape); await World.SettleAsync(100); suite.Check(m.IsVisible && m.StartTime.Value == At(9, 0) && m.StartTime.Text == "09:00", "Escape brings the time back", Now(m.StartTime));
         World.Click(m.SendButton); await ClosedAsync(w.Desk, m); await World.SettleAsync(300); suite.Equal(1, Mails(w, Nadia, name), "and then it goes out, once");
@@ -129,7 +128,7 @@ sealed class MeetingStoryChecks : IChecks
     static async Task AgainAsync(Suite suite, string profile, DateTime day)
     {
         await using var w = await World.OpenAsync(suite, "meeting-stories", profile); var view = await CalendarAsync(w); await GoAsync(view, day); await World.SoonAsync(() => view.Pane.Shown.Any(b => b.Item.Event.Title == title), 10); int Updates() => Mails(w, Nadia, "Updated: " + title);
-        var block = view.Pane.Shown.FirstOrDefault(b => b.Item.Event.Title == title); suite.Check(block?.TitleText == "Not sent: " + title && block.Item.Start == day.AddHours(9) && view.Pane.Shown.Count(b => b.Item.Event.Title == title) == 1, "After a new start the meeting still says that something in it was not sent, once, at the time the others have", $"{block?.TitleText} {block?.Item.Start}"); suite.Equal(0, Updates(), "and nobody was told"); if (block == null) return;
+        var block = view.Pane.Shown.FirstOrDefault(b => b.Item.Event.Title == title); suite.Check(block?.TitleText == "Changes not sent: " + title && block.Item.Start == day.AddHours(9) && view.Pane.Shown.Count(b => b.Item.Event.Title == title) == 1, "After a new start the meeting still says that something in it was not sent, once, at the time the others have", $"{block?.TitleText} {block?.Item.Start}"); suite.Equal(0, Updates(), "and nobody was told"); if (block == null) return;
         await World.ShotAsync(w.Main, Path.Combine(suite.Evidence, "meeting-not-sent-next-day.png")); var m = await EditorAsync(w.Desk, () => _ = view.Book.OpenAsync(w.Main, block.Item.Event)); suite.Check(m.PlaceBox.Text == "Boathouse" && m.StartTime.Value == At(11, 10) && Texts(m.Bars).Contains("not sent"), "opened, it has the changes", $"{m.PlaceBox.Text} {Now(m.StartTime)} {Texts(m.Bars)}");
         World.Click(m.SendButton); await ClosedAsync(w.Desk, m); await World.SettleAsync(400); await LoadedAsync(view); suite.Check(Updates() == 1 && Block(view, title) is { TitleText: title } now && now.Item.Start == day.AddHours(11).AddMinutes(10), "Send update sends them once, and then the meeting says nothing of it any more", $"{Updates()} updates, {Block(view, title).TitleText} {Block(view, title).Item.Start}");
     }

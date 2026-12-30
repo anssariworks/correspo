@@ -84,7 +84,7 @@ static partial class MimeEncoder
         var mixed = new Multipart("mixed") { body };
         // Plain text can't show a picture, so it travels as a file instead of disappearing.
         if (plain) foreach (var image in images) { image.ContentDisposition!.Disposition = ContentDisposition.Attachment; mixed.Add(image); }
-        foreach (var (info, bytes) in files) mixed.Add(info.Kind == AttachmentKind.Message ? Message(info, bytes) : File(info.Name, info.ContentType, HiddenRecipients.IsMessage(info.Name, info.ContentType) ? HiddenRecipients.Without(bytes) : bytes, ContentDisposition.Attachment));
+        foreach (var (info, bytes) in files) mixed.Add(info.Kind == AttachmentKind.Message ? Message(info, bytes) : File(info.Name, info.ContentType, HiddenRecipients.Without(info.Name, info.ContentType, bytes), ContentDisposition.Attachment));
         return mixed;
     }
 
@@ -175,6 +175,8 @@ static partial class MimeEncoder
     /// <summary>An attached message keeps its own headers except Bcc, which its sender's copy may still hold.</summary>
     static MimeEntity Message(DraftAttachment info, byte[] bytes)
     {
+        // Outlook hands an attached email over in a form of its own. Only as a plain file does it arrive the way it is.
+        if (OutlookFile.Is(bytes)) return File(info.Name, "application/octet-stream", HiddenRecipients.Without(info.Name, info.ContentType, bytes), ContentDisposition.Attachment);
         try
         {
             var inner = MimeMessage.Load(new MemoryStream(HiddenRecipients.Without(bytes), false));

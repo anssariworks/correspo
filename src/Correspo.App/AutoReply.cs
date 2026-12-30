@@ -9,8 +9,7 @@ static class AutoReply
         AutoReplyMode.Scheduled when r.Start <= now && now < r.End => (true, r.End),
         _ => (false, null)
     };
-    /// <summary>With the same clock as the fields under it.</summary>
-    static string Long(DateTimeOffset at) { var t = at.ToLocalTime().DateTime; return $"{When.Day(t)}, {CalendarTime.Clock24(t)}"; }
+    static string Long(DateTimeOffset at) { var t = at.ToLocalTime().DateTime; return $"{When.Day(t)}, {CalendarTime.Clock(t)}"; }
     public static string Statement(AutomaticReplies r, DateTimeOffset now) => r.Mode switch
     {
         AutoReplyMode.On => "Automatic replies are on until you turn them off.",
@@ -44,7 +43,7 @@ sealed class AutoReplyIndicator : Decorator
         var icon = Symbol(AutoReplyPage.Glyph, "Accent", Type.Caption); var text = LabelText("Automatic replies on", "Sub", Type.Caption); text.Margin = new(Space.X2, 0, 0, 0);
         button = Btn("Automatic replies on", Line(icon, text), () => Tools.AutomaticReplies(window)).Id("Status.AutomaticReplies"); button.Padding = new(Space.X2, 1, Space.X2, 1);
         Child = button;
-        minute.Tick += (_, _) => Ask();
+        minute.Tick += (_, _) => Ask(); this.Timed(Ask);
         Loaded += (_, _) => { desk.WorkspaceChanged -= Attach; desk.WorkspaceChanged += Attach; Attach(); minute.Start(); };
         Unloaded += (_, _) => { desk.WorkspaceChanged -= Attach; Detach(); minute.Stop(); };
     }

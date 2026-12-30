@@ -79,6 +79,10 @@ public interface IMessageFormats
     /// <summary>Outlook-style quoted history: separator, From/Sent/To/Cc/Subject block and the original body. Never includes Bcc.</summary>
     string Quote(MessageHeader header, MessageContent content);
     byte[] Encode(OutgoingMessage message);
+    /// <summary>Whether a file may name hidden recipients somewhere inside, so that it can leave other than it lies here.</summary>
+    bool MayHide(string name, string type) => false;
+    /// <summary>A file as it leaves: a saved email without its hidden recipients. The same array when nothing had to be taken out.</summary>
+    byte[] Leaving(string name, string type, byte[] file) => file;
     string PlainText(string html);
     /// <summary>What a plain text says itself, without the emails quoted below it.</summary>
     string Unquoted(string text) => text;

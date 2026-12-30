@@ -197,7 +197,9 @@ sealed class ImapSignInChecks : IChecks
         lock (w.Server.Tokens) w.Server.Tokens.Clear();
         w.Server.CutAll();
         var trouble = await ImapChecks.Trouble(() => w.SyncAsync());
-        s.Check(trouble?.Error == MailError.SignInRequired && w.Provider.Connection == Connection.SignInRequired, "a sign-in that ended", trouble?.Message);
+        // The other connection was cut as well. When it says so a moment later the account is offline first, and signing in is what is missing as soon as it has tried again.
+        for (int i = 0; i < 400 * Suite.Patience && w.Provider.Connection != Connection.SignInRequired; i++) await Task.Delay(10);
+        s.Check(trouble?.Error == MailError.SignInRequired && w.Provider.Connection == Connection.SignInRequired, "a sign-in that ended", $"{trouble?.Message} {w.Provider.Connection}");
         s.Equal(1, w.Shown.Count, "keeps what is shown");
         lock (w.Server.Tokens) w.Server.Tokens.Add("second");
         w.Keys.Now = Token with { Secret = "second" };

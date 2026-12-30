@@ -43,9 +43,9 @@ sealed partial class PreferencesWindow
     void BuildKept(PreferenceForm form)
     {
         form.Section("Your settings in one file", words: "backup back up export import restore new pc computer move transfer copy");
-        form.Toggle("Keep a file with my settings", draft.KeepSettings, v => draft.KeepSettings = v, "Correspo writes your settings, signatures and accounts into it and keeps it up to date by itself. Passwords and mail are not in it. On a new PC, put it in the folder Correspo in your documents, and Correspo offers to bring everything back.", "backup automatic").Id("Accounts.Keep");
+        form.Toggle("Keep a file with my settings", draft.KeepSettings, v => draft.KeepSettings = v, "For a new PC, or the day this one is set up again. Correspo writes your settings, signatures and accounts into the file and keeps it up to date by itself. Passwords and mail are not in it. On the new PC, put it in the folder Correspo in your documents, and Correspo offers to bring everything back.", "backup automatic").Id("Accounts.Keep");
         var place = Wrapped("", "Sub").Id("Accounts.KeptPlace"); string? file = Desk.Kept.Place; bool there = file != null && File.Exists(file);
-        place.Text = Desk.Kept.Problem is { } wrong ? "The file could not be written the last time. " + wrong : there ? $"{file}\nUp to date since {File.GetLastWriteTime(file!):d MMMM yyyy, HH:mm}." : Desk.Work is { Own: true } ? "The file is written a moment after you save." : "The file is written once you have added an account."; if (Desk.Kept.Problem != null) place.Tint("Problem");
+        place.Timed(() => place.Text = Desk.Kept.Problem is { } wrong ? "The file could not be written the last time. " + wrong : there ? $"{file}\n{(Desk.Pref.KeepSettings ? "Up to date since" : "It isn't kept up to date any more. Last written")} {File.GetLastWriteTime(file!):d MMMM yyyy}, {CalendarTime.Clock(File.GetLastWriteTime(file!))}." : !Desk.Pref.KeepSettings ? "There is no such file on this PC." : Desk.Work is { Own: true } ? "The file is written a moment after you save." : "The file is written once you have added an account.", true); if (Desk.Kept.Problem != null) place.Tint("Problem");
         var show = Btn("Show the file", "Show file", () => _ = FileManager.ShowAsync(Desk, file!)).Tint("Field").Id("Accounts.KeptShow"); show.ToolTip = null; show.IsEnabled = there; show.Margin = new(0, 0, Space.X2, 0);
         var bring = Btn("Bring back from a file", "Bring back from a file…", () => _ = BringAsync()).Tint("Field").Id("Accounts.KeptBring"); bring.ToolTip = null; form.Add(place, Space.X1, Space.X3); form.Add(Line(show, bring), 0, Space.X2); form.Finds.Add(new("Your settings in one file", "Bring back from a file", "import restore backup", bring));
     }
@@ -142,7 +142,7 @@ sealed partial class PreferencesWindow
             pick.SelectionChanged += (_, _) => { if (pick.SelectedItem is ComboBoxItem { Tag: string id } && id != shownOwner) { shownOwner = id; ShowMailbox(true); mailbox.Children.OfType<ComboBox>().FirstOrDefault()?.Focus(); } }; Put(pick);
         }
         if ((info.Limitation ?? (owner != null ? null : info.Live ? "Correspo reads this mailbox and changes nothing in it." : "A fictional mail service on this PC. Nothing sent here reaches a real person.")) is { } about) Put(Wrapped(about), Space.X1);
-        if (owner == null) foreach (var (a, i) in Desk.Work.Mailbox.Accounts.Select((a, i) => (a, i))) Put(Wrapped(a.Address.Address + (a.Shared ? "  (shared)" : ""), "Ink", Type.Body), i == 0 ? Space.X3 : Space.X1);
+        if (owner == null) foreach (var (a, i) in Desk.Work.Mailbox.Accounts.Select((a, i) => (a, i))) Put(Wrapped(a.Part ? a.Name : a.Address.Address + (a.Shared ? "  (shared)" : ""), "Ink", Type.Body), i == 0 ? Space.X3 : Space.X1);
         void Group(string title, bool can)
         {
             var some = abilities.Where(a => info.Can(a.Need) == can).ToList(); if (some.Count == 0) return;

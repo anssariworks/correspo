@@ -52,7 +52,7 @@ sealed class NewsView : DockPanel
         // The sender's circle holds Correspo's own mark, where a person has initials.
         double size = Metric.Command + Space.X1; var face = PeopleWindow.Face(size, Type.Body, out _); face.Margin = new(0, 0, Space.X3, 0);
         var mark = new Image { Source = BitmapDecoder.Create(new Uri("pack://application:,,,/Correspo;component/correspo.ico"), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames.Where(f => f.PixelWidth >= 48).MinBy(f => f.PixelWidth), Width = 22, Height = 22 }; System.Windows.Media.RenderOptions.SetBitmapScalingMode(mark, BitmapScalingMode.HighQuality); face.Child = mark;
-        var from = LabelText("Correspo", "Ink", Type.Body, true); var when = LabelText(now.ToLocalTime().ToString("t"), "Sub", Type.Caption); when.VerticalAlignment = VerticalAlignment.Center;
+        var from = LabelText("Correspo", "Ink", Type.Body, true); var when = LabelText("", "Sub", Type.Caption); when.Timed(() => when.Text = CalendarTime.Clock(now.LocalDateTime), true); when.VerticalAlignment = VerticalAlignment.Center;
         var name = new DockPanel(); name.DockIn(when, Dock.Right); name.DockIn(from); var to = LabelText("To  You", "Sub", Type.Secondary); to.Margin = new(0, Space.X1, 0, 0);
         var who = new StackPanel(); who.Children.Add(name); who.Children.Add(to); var line = new DockPanel { Margin = new(side, Space.X3, side, Space.X4) }; line.DockIn(face, Dock.Left); line.DockIn(who); this.DockIn(line, Dock.Top); this.DockIn(Rule(), Dock.Top);
 

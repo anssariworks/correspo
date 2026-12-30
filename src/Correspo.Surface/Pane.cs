@@ -30,7 +30,9 @@ static class Chords
     static readonly HashSet<Key> writing = [Key.X, Key.V, Key.Z, Key.Y, Key.B, Key.I, Key.U, Key.L, Key.E, Key.R, Key.J, Key.Space,
         Key.OemOpenBrackets, Key.OemCloseBrackets, Key.OemPlus, Key.OemComma, Key.OemPeriod];
 
-    /// <summary>Alt with a key does nothing anywhere in Correspo, so neither the page nor the application gets it. Function keys go on to Windows, which owns Alt+F4, and Alt with the number pad still types a character code.</summary>
+    /// <summary>Back and forward, as in a browser. The application gets them and the page doesn't.</summary>
+    public static bool Travels(Key key, ModifierKeys held) => held == ModifierKeys.Alt && key is (Key.Left or Key.Right);
+    /// <summary>Any other key with Alt does nothing anywhere in Correspo, so neither the page nor the application gets it. Function keys go on to Windows, which owns Alt+F4, and Alt with the number pad still types a character code.</summary>
     public static bool Dead(Key key, ModifierKeys held) => held.HasFlag(ModifierKeys.Alt) && !held.HasFlag(ModifierKeys.Control) && !modifiers.Contains(key)
         && key is not ((>= Key.F1 and <= Key.F24) or (>= Key.NumPad0 and <= Key.NumPad9));
 
@@ -43,8 +45,7 @@ static class Chords
         if (alt) return false;
         if (!ctrl || movement.Contains(key)) return false;
         if (!editing) return true;
-        // Undo is asked about first. With nothing left to take back in the text, it may belong to something else.
-        return !writing.Contains(key) && !(key == Key.M && !shift) || key == Key.Z && !shift;
+        return !writing.Contains(key) && !(key == Key.M && !shift);
     }
 }
 
@@ -129,13 +130,19 @@ sealed class Pane : IDisposable
 
     bool Press(Key key, ModifierKeys held, bool again)
     {
-        if (Chords.Dead(key, held)) return true;
-        if (!Chords.Offered(key, held, editing)) return false;
+        bool travels = Chords.Travels(key, held);
+        if (!travels && Chords.Dead(key, held)) return true;
+        if (!travels && !Chords.Offered(key, held, editing)) return false;
         var e = new SurfaceKeyEventArgs(key, held) { Repeat = again };
         Key?.Invoke(owner, e);
-        return e.Handled;
+        // Where there is nowhere to go, the browser in the page must not try it by itself.
+        return e.Handled || travels;
     }
     public void Raise(SurfaceKeyEventArgs e) => Key?.Invoke(owner, e);
+    /// <summary>Whether the page has the keyboard. Only Windows knows: for WPF nothing has it then, because the page is a window of the browser.</summary>
+    public bool HasKeyboard => view.Handle is not 0 and var page && GetFocus() is not 0 and var at && (at == page || IsChild(page, at));
+    [DllImport("user32.dll")] static extern nint GetFocus();
+    [DllImport("user32.dll")] static extern bool IsChild(nint parent, nint child);
 
     // Starting as soon as the view is on screen means the first message doesn't wait for a renderer.
     async void Loaded(object sender, RoutedEventArgs e)

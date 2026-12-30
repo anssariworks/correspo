@@ -37,12 +37,15 @@ public sealed class EventBlock : ContentControl
         string ink = draft || e.Cancelled ? "Sub" : "Ink";
 
         bool row = shape == BlockShape.Row;
-        title = LabelText("", ink, row ? Type.Body : Type.Secondary, shape != BlockShape.Line); title.Bidi((draft ? "Draft: " : e.Cancelled ? "Cancelled: " : unsent ? "Not sent: " : "") + CalendarBook.TitleOf(e));
+        title = LabelText("", ink, row ? Type.Body : Type.Secondary, shape != BlockShape.Line); title.Bidi((draft ? "Draft: " : e.Cancelled ? "Cancelled: " : unsent ? "Changes not sent: " : "") + CalendarBook.TitleOf(e));
         if (e.Cancelled) title.TextDecorations = TextDecorations.Strikethrough;
         detail = LabelText("", ink == "Ink" && row ? "Sub" : ink, row ? Type.Secondary : Type.Caption); detail.VerticalAlignment = VerticalAlignment.Top;
         var place = e.Location.Trim();
         var person = book.PersonOf(e); var who = CalendarBook.Mine(e) ? "" : e.Organizer.Display;
-        void Cue(string glyph, string name) { var s = Symbol(glyph, ink == "Ink" ? "Sub" : ink, row ? Type.Body : Type.Caption); s.Margin = new(Space.X1 + 2, 0, 0, 0); s.ToolTip = name; cues.Children.Add(s); }
+        // The question mark is half as wide as its box. Without that air it ends where the other signs end.
+        void Cue(string glyph, string name) { var s = Symbol(glyph, ink == "Ink" ? "Sub" : ink, row ? Type.Body : Type.Caption); double air = glyph == Icons.Question ? s.FontSize / 4 : 0; s.Margin = new(Space.X1 + 2 - air, 0, -air, 0); s.ToolTip = name; cues.Children.Add(s); }
+        // An event accepted for certain is the usual thing and says nothing. A tentative one has the question mark of its button, as quiet as the signs beside it.
+        if (e.MyResponse == ResponseStatus.Tentative && !e.Cancelled && !CalendarBook.Mine(e)) Cue(Icons.Question, CalendarBook.Done(ResponseStatus.Tentative));
         if (e.HasFiles) Cue(Icons.Attach, "Has files");
         if (e.OnlineMeetingUrl != null) Cue(Icons.Video, "Online meeting");
         if (e.RecurrenceRule != null) Cue(e.IsException ? "\uE777" : Icons.Repeat, e.IsException ? "Changed occurrence of a series" : "Repeats");

@@ -50,7 +50,7 @@ public sealed class KeptChecks : IChecks
 
     public async Task RunAsync(Suite suite)
     {
-        await ClearingAsync(suite); await OpeningAsync(suite); await PicturesAsync(suite); await LeavingAsync(suite); await OlderAsync(suite); await UpgradeAsync(suite); await TrimAsync(suite); await SharedAsync(suite); await HeavyAsync(suite); await FilesAsync(suite); Leftovers(suite);
+        await ClearingAsync(suite); await OpeningAsync(suite); await PicturesAsync(suite); await LeavingAsync(suite); await OlderAsync(suite); await UpgradeAsync(suite); await EnclosedAsync(suite); await TrimAsync(suite); await SharedAsync(suite); await HeavyAsync(suite); await FilesAsync(suite); Leftovers(suite);
     }
 
     static async Task ClearingAsync(Suite suite)
@@ -181,6 +181,20 @@ public sealed class KeptChecks : IChecks
         await suite.Until(() => { w.Clock.Advance(TimeSpan.FromSeconds(5)); return new FileInfo(Path.Combine(w.Directory, "index.db")).Length < before / 4; }, "the file to shrink", 40);
         suite.Check(before > 16_000_000, "and the room it took is given back", $"{before >> 20} MB before, {new FileInfo(Path.Combine(w.Directory, "index.db")).Length >> 10} KB after");
         suite.Equal($"{fine.Key.Id} {broken.Key.Id} ok", await w.Find("marble") + " " + await w.Find("granite") + (w.Stored("SELECT count(*) FROM pragma_integrity_check WHERE integrity_check='ok'") == 1 ? " ok" : " damaged"), "with everything still in it");
+    }
+
+    /// <summary>A PDF that calls itself a part of the text, as every one from an iPhone does. The service names none in what it says about the email.</summary>
+    static async Task EnclosedAsync(Suite suite)
+    {
+        await using var w = new StoreWorld(suite, "kept-enclosed"); var now = w.Clock.GetUtcNow(); var scan = Post(w, "Scan", [], heavy: 4000, date: now.AddDays(-1)); var drawn = Post(w, "Drawn", [1], date: now.AddDays(-2)); var old = Post(w, "Old scan", [2], heavy: 4000, date: now.AddDays(-3)); await Open(suite, w);
+        string Names(StoreWorld at, MessageHeader h) => string.Join(",", at.Box.HeaderAsync(h.Key, None).GetAwaiter().GetResult()?.AttachmentNames ?? ["gone"]); await suite.Until(() => w.Box.Status.IndexComplete, "the texts");
+        suite.Equal("plan.pdf||plan.pdf", $"{Names(w, scan)}|{Names(w, drawn)}|{Names(w, old)}", "an email whose file the service doesn't mention has it in the list, and a picture in a text is still none");
+        suite.Equal("m1 m3", string.Join(' ', (await w.Find("has:attachment")).Split(' ').Order()), "a search for attachments finds both"); suite.Equal("m1 m3", string.Join(' ', (await w.Find("plan.pdf")).Split(' ').Order()), "and so does one for the name of the file");
+        w.Provider.Put(w.Provider[scan.Key]! with { Unread = true, Flag = new(FlagState.Flagged) }); await w.Box.SyncAsync(None); suite.Check(Names(w, scan) == "plan.pdf" && (await w.Box.HeaderAsync(scan.Key, None))!.Flag.State == FlagState.Flagged, "what the service says later about its flag doesn't take the file away again", Names(w, scan));
+        // As a version before this one left it: the texts are here, and the list knows nothing of the files.
+        await Close(w); Alter(w, "DROP TABLE enclosed; PRAGMA user_version=6; UPDATE message SET files=0; UPDATE header SET json=replace(json, '[\"plan.pdf\"]', '[]')"); await Open(suite, w); suite.Equal("", Names(w, scan), "an older index begins without them");
+        await suite.Until(() => { w.Clock.Advance(TimeSpan.FromSeconds(5)); return Names(w, scan) == "plan.pdf" && Names(w, old) == "plan.pdf"; }, "the files of older mail", 30); suite.Check(Asked(w) == 0 && Names(w, drawn) == "", "and learns them from what is on this PC, without asking the service", $"{Asked(w)}");
+        suite.Equal(3L, w.Stored("SELECT count(*) FROM enclosed"), "each email is looked at once");
     }
 
     static async Task TrimAsync(Suite suite)

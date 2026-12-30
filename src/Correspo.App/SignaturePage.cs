@@ -21,6 +21,7 @@ sealed class SignaturePage : DockPanel, IPreferencePage, IDisposable
     internal static readonly Find[] Finds =
     [
         new("", "Signature for new messages", "default automatic", Id: "Signatures.New"), new("", "Signature for replies and forwards", "default automatic", Id: "Signatures.Reply"),
+        new("", "Line above the company signature", "best wishes kind regards closing greeting goodbye", Id: "Signatures.Above"),
         new("", "New signature", "create add write", Id: "Signatures.Create"), new("", "Import a signature", "outlook htm file bring company organisation IT", Id: "Signatures.Import")
     ];
     readonly PreferencesWindow window; readonly Desk desk;
@@ -45,11 +46,15 @@ sealed class SignaturePage : DockPanel, IPreferencePage, IDisposable
     Signature? current;
     bool filling, disposed; int turn;
     readonly StackPanel make;
-    /// <summary>The company signature that is shown. It is looked at here and never written into.</summary>
-    CompanySignature? shown;
-    readonly TextBlock about = Wrapped("", "Sub", Type.Secondary);
+    /// <summary>The company signature that is shown, and the address whose details are in it. Null while an example is shown, which nobody can change.</summary>
+    CompanySignature? shown; string? whose;
+    /// <summary>What there is to know about a company signature: where its details come from, or that it was changed by hand, and the way back.</summary>
+    readonly StackPanel about = new(); readonly TextBlock aboutText = Wrapped("", "Sub", Type.Secondary);
+    /// <summary>The line above every company signature, which is a choice like the two beside it.</summary>
+    readonly TextBox above = new() { VerticalContentAlignment = VerticalAlignment.Center, MaxLength = 120 }; readonly StackPanel aboveRow;
     Button duplicate = null!;
-    internal string AboutText => about.IsVisible ? about.Text : "";
+    internal string AboutText => about.IsVisible ? aboutText.Text : "";
+    internal TextBox AboveBox => above;
     (double Side, double Width, double Height)? fitted;
 
     internal bool Dirty { get; private set; }
@@ -80,6 +85,8 @@ sealed class SignaturePage : DockPanel, IPreferencePage, IDisposable
         var defaults = new Grid(); foreach (var w in new[] { 1.0, 0, 1 }) defaults.ColumnDefinitions.Add(new() { Width = w > 0 ? new(1, GridUnitType.Star) : new(Space.X4) });
         StackPanel Labelled(string text, FrameworkElement field) { var p = new StackPanel(); var l = LabelText(text, "Sub", Type.Secondary); l.Margin = new(0, 0, 0, Space.X1); p.Children.Add(l); p.Children.Add(field); return p; }
         defaults.Children.Add(Labelled("New messages", forNew)); defaults.Children.Add(Labelled("Replies and forwards", forReply).At(0, 2));
+        above.Named("Line above the company signature").Id("Signatures.Above"); Tall(above); above.TextChanged += (_, _) => { if (!filling) window.Draft.Closing = above.Text; };
+        aboveRow = Labelled("Line above the company signature", above); aboveRow.Margin = new(0, Space.X3, 0, 0); defaults.RowDefinitions.Add(new() { Height = GridLength.Auto }); defaults.RowDefinitions.Add(new() { Height = GridLength.Auto }); defaults.Children.Add(aboveRow.At(1, 0));
         account.Named("Account these signatures are for").Id("Signatures.Account"); account.SelectionChanged += (_, _) => { if (!filling) { ShowDefaults(); ShowService(); } };
         accounts.DockIn(LabelText("Account", "Sub", Type.Secondary)); account.Margin = new(Space.X3, 0, 0, 0); accounts.DockIn(account);
         // Focus rings at the left edge need a little room inside the scrolling part.
@@ -108,8 +115,8 @@ sealed class SignaturePage : DockPanel, IPreferencePage, IDisposable
         card.DockIn(top, Dock.Top);
 
         editor = new MailEditorView(desk.Surface).Named("Signature text").Id("Signatures.Body"); editor.WebPicture = MessagePictures.Written(desk.Work, () => Task.FromResult(desk.Pref.AutoPictures));
-        BuildTools(); card.DockIn(tools, Dock.Top);
-        about.Margin = new(0, Space.X3, 0, Space.X3); about.Id("Signatures.About"); card.DockIn(about, Dock.Top);
+        BuildTools();
+        about.Margin = new(0, Space.X3, 0, Space.X1); aboutText.Id("Signatures.About"); card.DockIn(about, Dock.Top); card.DockIn(tools, Dock.Top);
         sheet.Child = editor; sheet.SetResourceReference(Border.BorderBrushProperty, "Line"); sheet.SetResourceReference(Border.CornerRadiusProperty, "ControlRadius"); sheet.Background = ColorOf(Paper);
         card.DockIn(sheet);
         empty.VerticalAlignment = VerticalAlignment.Top; empty.Margin = new(0, Space.X2, 0, 0); empty.Id("Signatures.Empty");
@@ -163,7 +170,7 @@ sealed class SignaturePage : DockPanel, IPreferencePage, IDisposable
         if (!desk.Connected) { empty.Text = "The mailbox is still opening."; empty.Show(true); return; }
         await desk.Guard(async () =>
         {
-            all = (await desk.Work.Drafts.SignaturesAsync(desk.Work.Life)).ToList();
+            all = (await desk.Work.Drafts.SignaturesAsync(desk.Work.Life)).Where(s => !CompanySignatures.Owns(s.Id)).ToList();
             if (disposed) return;
             ShowAccounts(); ShowService(); ShowNames(select ?? (Kept(Defaults.New) ? Defaults.New : null) ?? all.FirstOrDefault()?.Id ?? desk.Company.All.FirstOrDefault()?.Id);
             await OpenAsync(Chosen);
@@ -180,13 +187,13 @@ sealed class SignaturePage : DockPanel, IPreferencePage, IDisposable
     void ShowAccounts()
     {
         filling = true; string now = Account; account.Items.Clear();
-        foreach (var a in desk.Work.Mailbox.Accounts) account.Items.Add(new ComboBoxItem { Content = a.Address.Address, Tag = a.Id, IsSelected = a.Id == now });
+        foreach (var a in desk.Work.Mailbox.Accounts.Where(a => !a.Part)) account.Items.Add(new ComboBoxItem { Content = a.Address.Address, Tag = a.Id, IsSelected = a.Id == now });
         if (account.SelectedItem == null && account.Items.Count > 0) account.SelectedIndex = 0;
         filling = false; accounts.Show(account.Items.Count > 1);
     }
     void ShowDefaults()
     {
-        bool was = filling; filling = true;
+        bool was = filling; filling = true; aboveRow.Show(desk.Company.All.Count > 0); if (above.Text != window.Draft.Closing) above.Text = window.Draft.Closing;
         foreach (var (box, now) in new[] { (forNew, Defaults.New), (forReply, Defaults.Reply) })
         {
             box.Items.Clear(); box.Items.Add(new ComboBoxItem { Content = "No signature", Tag = "" });
@@ -214,10 +221,8 @@ sealed class SignaturePage : DockPanel, IPreferencePage, IDisposable
             list.Items.Clear(); chooser.Items.Clear();
             foreach (var (id, label) in Choices)
             {
-                bool company = CompanySignatures.Owns(id); var text = LabelText(""); text.Bidi(label); text.Margin = new(Space.X3, Space.X2, Space.X3, Space.X2); FrameworkElement row = text;
-                // A lock says at a glance which one is the company's.
-                if (company) { var panel = new DockPanel(); var mark = Symbol(Icons.Lock, "Sub", Type.Caption); mark.Margin = new(0, 0, Space.X3, 0); mark.VerticalAlignment = VerticalAlignment.Center; panel.DockIn(mark, Dock.Right); panel.DockIn(text); row = panel; }
-                list.Items.Add(new ListBoxItem { Style = (Style)Application.Current.FindResource("Item"), Content = row, Tag = id, IsSelected = id == select }.Named(company ? label + ", from your company" : label));
+                bool company = CompanySignatures.Owns(id); var text = LabelText(""); text.Bidi(label); text.Margin = new(Space.X3, Space.X2, Space.X3, Space.X2);
+                list.Items.Add(new ListBoxItem { Style = (Style)Application.Current.FindResource("Item"), Content = text, Tag = id, IsSelected = id == select }.Named(company ? label + ", from your company" : label));
                 chooser.Items.Add(new ComboBoxItem { Content = label, Tag = id, IsSelected = id == select });
             }
             ShowDefaults();
@@ -239,7 +244,7 @@ sealed class SignaturePage : DockPanel, IPreferencePage, IDisposable
         Select(id);
         if (!await FlushAsync()) { if (mine == turn) Select(current?.Id); return; }
         if (mine != turn || disposed) return;
-        shown = desk.Company.Find(id); Shape(); if (shown is { } made) { await ShowCompanyAsync(made, mine); return; }
+        shown = desk.Company.Find(id); whose = null; Shape(); if (shown is { } made) { await ShowCompanyAsync(made, mine); return; }
         var next = all.FirstOrDefault(s => s.Id == id);
         card.Show(next != null); empty.Text = None; empty.Show(next == null);
         current = null; pictures.Clear(); saved.Text = "";
@@ -257,10 +262,30 @@ sealed class SignaturePage : DockPanel, IPreferencePage, IDisposable
     }
 
     const string None = "No signatures yet. Create one, or import the one you use in Outlook or the file your company gives out.";
-    /// <summary>One's own signature has its name and the tools above it. The company's has a sentence there instead.</summary>
+    /// <summary>Every signature has the tools above it. The company's also says where its details come from, and its name comes from its file.</summary>
     void Shape()
     {
-        bool own = shown == null; tools.Show(own); duplicate.Show(own); about.Show(!own); name.IsReadOnly = !own; saved.Text = "";
+        bool own = shown == null; tools.Show(own || whose != null); duplicate.Show(own || whose != null); about.Show(!own); name.IsReadOnly = !own; saved.Text = "";
+    }
+    /// <param name="changed">This one was changed by hand.</param>
+    void ShowAbout(CompanySignature made, bool changed, string words)
+    {
+        about.Children.Clear(); aboutText.Text = words; if (!changed) { aboutText.Margin = new(0, 0, 0, Space.X1); about.Children.Add(aboutText); return; }
+        // The same bar as above an email, because it is the same kind of news: something is different here, and one press puts it back.
+        var bar = ReaderView.Bar("\uE946", words, false, ("Use the original", () => _ = OriginalAsync(made))).Id("Signatures.Changed"); bar.Margin = new(0, 0, 0, Space.X1); about.Children.Add(bar);
+    }
+    const string ByHand = "You changed this signature, so your name, title and numbers no longer follow the company directory.";
+    /// <summary>Takes back what was changed by hand. From then on the details come from the directory again.</summary>
+    internal async Task OriginalAsync(CompanySignature made)
+    {
+        if (whose is not { } address || Dialog.Warn(window, "Use the company's original again?", $"What you changed in “{made.Name}” goes. Messages and drafts that already contain it keep it. This can't be undone.", "Use the original", "Keep my changes") != 0) return;
+        await desk.Guard(async () =>
+        {
+            autosave.Stop(); await gate.WaitAsync();
+            try { await desk.Work.Drafts.DeleteSignatureAsync(CompanySignature.ChangedFor(made.Id, address), CancellationToken.None); Dirty = false; current = null; }
+            finally { gate.Release(); }
+            await (Ready = OpenAsync(made.Id));
+        }, "Could not go back to the original.");
     }
     async Task ShowCompanyAsync(CompanySignature made, int mine)
     {
@@ -268,13 +293,23 @@ sealed class SignaturePage : DockPanel, IPreferencePage, IDisposable
         filling = true; name.Text = made.Name; name.FlowDirection = Direction.IsRightToLeft(made.Name) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight; filling = false;
         var account = desk.Work.Mailbox.Accounts.FirstOrDefault(a => a.Id == Account && made.Personal(a.Address)) ?? desk.Work.Mailbox.Accounts.FirstOrDefault(a => made.Personal(a.Address));
         var own = account == null ? null : await desk.Company.DetailsAsync(desk.Work, account, desk.Work.Life);
+        var changed = account == null ? null : await CompanySignatures.ChangedAsync(desk.Work, made.Id, account.Address.Address, desk.Work.Life);
         if (mine != turn || disposed) return;
-        about.Text = "Your name, title and numbers come from the company directory." + (
-            own != null ? "" : " " + (account != null ? "The directory can’t be read at the moment, so an example is shown." : $"An example is shown until you sign in with an address at {string.Join(" or ", made.People)}."));
+        whose = own != null || changed != null ? account!.Address.Address : null;
+        ShowAbout(made, changed != null, changed != null ? ByHand : "Your name, title and numbers come from the company directory." + (whose != null ? " Change anything here, and it is yours from then on." : "") + (
+            own != null ? "" : " " + (account != null ? "The directory can’t be read at the moment, so an example is shown." : $"An example is shown until you sign in with an address at {string.Join(" or ", made.People)}.")));
         Shape();
         string domain = made.People.FirstOrDefault() ?? "company.example";
         var text = made.Fill(own ?? new("Sara Example", "Senior Consultant", "+971 50 000 0000", "sara@" + domain));
-        await desk.Guard(() => editor.LoadAsync(new EditorDocument(desk.Work.Formats.Sanitise(text.Html), false, WritingFonts.With(window.Draft.Font), window.Draft.FontSize, Paper, "#1B1B1B", ReadOnly: true), (_, _) => Task.FromResult<(byte[], string)?>(null)), "Could not show the signature.");
+        var next = whose == null ? null : changed ?? new Signature(CompanySignature.ChangedFor(made.Id, whose), made.Name, desk.Work.Formats.Sanitise(text.Html), []);
+        foreach (var p in next?.Images ?? []) pictures[p.ContentId ?? ""] = p;
+        await desk.Guard(async () =>
+        {
+            var drafts = desk.Work.Drafts;
+            await editor.LoadAsync(new EditorDocument(next?.Html ?? desk.Work.Formats.Sanitise(text.Html), false, WritingFonts.With(window.Draft.Font), window.Draft.FontSize, Paper, "#1B1B1B", ReadOnly: next == null),
+                async (cid, cancel) => pictures.TryGetValue(cid, out var p) ? (await drafts.ReadAsync(p, cancel), p.ContentType) : null);
+            if (mine == turn) current = next;
+        }, "Could not show the signature.");
     }
 
     // ---- Saving ------------------------------------------------------------------------------------------------------
@@ -291,12 +326,13 @@ sealed class SignaturePage : DockPanel, IPreferencePage, IDisposable
             autosave.Stop();
             if (disposed || !Dirty || current is not { } was) return true;
             Dirty = false;
-            string label = Problem(name.Text) == null ? name.Text.Trim() : was.Name, html = await editor.HtmlAsync(); var formats = desk.Work.Formats;
+            bool company = CompanySignatures.Owns(was.Id); string label = company || Problem(name.Text) != null ? was.Name : name.Text.Trim(), html = await editor.HtmlAsync(); var formats = desk.Work.Formats;
             html = await Task.Run(() => SignatureImport.Clean(formats, html));
             var next = new Signature(was.Id, label, html, SignatureImport.Used(html, pictures.Values));
             await desk.Work.Drafts.SaveSignatureAsync(next, CancellationToken.None);
             current = next; all = all.Select(s => s.Id == next.Id ? next : s).ToList();
             if (!Dirty) saved.Text = "Saved";
+            if (company && shown is { } made && whose != null && aboutText.Text != ByHand) ShowAbout(made, true, ByHand);
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -441,7 +477,7 @@ sealed class SignaturePage : DockPanel, IPreferencePage, IDisposable
         if (current == null) return;
         if (await desk.Guard(() => editor.ExecAsync(command, value), "Could not apply the formatting.")) await desk.Guard(() => editor.FocusAsync(false), "Could not return to the text.");
     }
-    readonly Border inkBar = ComposeView.PenBar();
+    readonly Border inkBar = ToolSigns.PenBar();
     void BuildTools()
     {
         Button Put(string hint, string glyph, Action run, string id) { var b = IconButton(hint, glyph, run).Id("Signature." + id); tools.Children.Add(b); return b; }
@@ -457,7 +493,7 @@ sealed class SignaturePage : DockPanel, IPreferencePage, IDisposable
         font.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter && !font.IsDropDownOpen) { e.Handled = true; SetFont(); } }; size.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter && !size.IsDropDownOpen) { e.Handled = true; SetSize(); } };
         tools.Children.Add(font); tools.Children.Add(size);
         Format("Bold  Ctrl+B", Icons.Bold, EditorCommand.Bold, "bold"); Format("Italic  Ctrl+I", Icons.Italic, EditorCommand.Italic, "italic"); Format("Underline  Ctrl+U", Icons.Underline, EditorCommand.Underline, "underline");
-        Button colour = null!; colour = Put("Text colour", ComposeView.InkSign, () => Colours(colour), "Color"); colour.Content = ComposeView.PenFace(ComposeView.InkSign, inkBar); inkBar.Background = ColorOf("#C00000");
+        Button colour = null!; colour = Put("Text colour", ToolSigns.InkSign, () => Colours(colour), "Color"); colour.Content = ToolSigns.PenFace(ToolSigns.InkSign, inkBar); inkBar.Background = ColorOf("#C00000");
         Put("Link  Ctrl+K", Icons.Link, AskLink, "Link");
         Put("Insert picture", Icons.Picture, () => { if (Pick("Insert picture", "Pictures|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp") is { } f) _ = PicturesAsync([f]); }, "Picture");
         Button table = null!; table = Put("Table", Icons.Table, () => Pop(table, TableMenu()), "Table");

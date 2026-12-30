@@ -230,7 +230,7 @@ public sealed class OnlineDrafts : IAsyncDisposable
             if (Wanted?.Invoke() == false) return;
         }
         // The words that are there may be the ones from here, when only the note about them was lost.
-        if (there != null && !same && await SimilarAsync(there, draft, account, cancel).ConfigureAwait(false)) { await NoteAsync(Linked(there, draft, copy!.Mark), cancel).ConfigureAwait(false); Settle(id); return; }
+        if (there != null && !same && await SimilarAsync(there, draft, account, cancel).ConfigureAwait(false)) { await NoteAsync(Linked(there, draft, copy!.Mark, await LeavingAsync(draft, cancel).ConfigureAwait(false)), cancel).ConfigureAwait(false); Settle(id); return; }
         // Somebody wrote in it there and here. The one from here is the draft from now on. The other one goes where it can be found, once this one has arrived.
         bool both = there != null && !same;
         // On an ordinary server a draft that was changed has a number of its own.
@@ -320,7 +320,7 @@ public sealed class OnlineDrafts : IAsyncDisposable
     /// <param name="own">What the one before it was like when it was still exactly what this PC had put there. Null when somebody had written in it.</param>
     async Task ArriveAsync(OnlineCopy before, OnlineDraft made, Draft draft, string mark, string print, OnlineCopy? own, CancellationToken cancel, string put = "")
     {
-        var next = Linked(made, draft, mark) with { Print = print, Put = put, Old = before.Id is { } was && was != made.Header.Key.Id ? was : null };
+        var next = Linked(made, draft, mark, await LeavingAsync(draft, cancel).ConfigureAwait(false)) with { Print = print, Put = put, Old = before.Id is { } was && was != made.Header.Key.Id ? was : null };
         await NoteAsync(next, CancellationToken.None).ConfigureAwait(false); Settle(draft.Id); lock (gate) { refused.Remove(draft.Id); stored[draft.Id] = clock.GetUtcNow(); }
         if (next.Old == null || mailbox.Provider.ServiceOf(draft.Account) is not IDraftFolder folder) return;
         if (own == null) await BothAsync(draft.Id, draft.Subject, cancel).ConfigureAwait(false);
@@ -412,6 +412,19 @@ public sealed class OnlineDrafts : IAsyncDisposable
     }
     /// <summary>What is in the files of a draft. An email that goes along as a file is written anew by some services, so only its name counts.</summary>
     static string Parts(Draft draft) => Parts(SendRules.Travelling(draft).Where(a => Kept(a.Kind, a.Name, a.ContentType)).Select(a => a.Sha256));
+    /// <summary>The same for a draft as it is handed over, when a saved email in it loses its hidden recipients on the way.</summary>
+    async Task<string> LeavingAsync(Draft draft, CancellationToken cancel)
+    {
+        var hashes = new List<string>();
+        foreach (var a in SendRules.Travelling(draft).Where(a => Kept(a.Kind, a.Name, a.ContentType)))
+        {
+            if (!formats.MayHide(a.Name, a.ContentType)) { hashes.Add(a.Sha256); continue; }
+            if (!leaving.TryGetValue(a.Sha256, out var hash)) { var bytes = await drafts.ReadAsync(a, cancel).ConfigureAwait(false); leaving[a.Sha256] = hash = Convert.ToHexString(SHA256.HashData(await Task.Run(() => formats.Leaving(a.Name, a.ContentType, bytes), cancel).ConfigureAwait(false))); }
+            hashes.Add(hash);
+        }
+        return Parts(hashes);
+    }
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> leaving = new(StringComparer.OrdinalIgnoreCase);
     static bool Kept(AttachmentKind kind, string name, string type) => kind == AttachmentKind.File && !name.EndsWith(".eml", StringComparison.OrdinalIgnoreCase) && !type.Equals("message/rfc822", StringComparison.OrdinalIgnoreCase);
     static string Parts(IEnumerable<string> hashes) => hashes.Select(h => h.ToLowerInvariant()).Order(StringComparer.Ordinal).ToArray() is { Length: > 0 } all ? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('|', all))))[..24] : "";
     async Task<string> PartsAsync(MessageKey key, CancellationToken cancel)
@@ -428,7 +441,7 @@ public sealed class OnlineDrafts : IAsyncDisposable
     }
     /// <summary>A draft from elsewhere is found again by its own message id, if that is one that can be asked for.</summary>
     static string MarkOf(MessageHeader h) => h.InternetMessageId.Trim(' ', '<', '>') is { Length: > 5 and < 200 } id && id.Contains('@') && id.All(c => char.IsAsciiLetterOrDigit(c) || "@.-_+=$%!#".Contains(c)) ? id : "";
-    static OnlineCopy Linked(OnlineDraft there, Draft draft, string mark) => new(draft.Id, draft.Account, there.Header.Key.Id, mark, there.Header.Stamp, there.Words, draft.Revision, Outbox.Fingerprint(draft), Files(draft), Held: there.Files, Parts: Parts(draft));
+    static OnlineCopy Linked(OnlineDraft there, Draft draft, string mark, string? parts = null) => new(draft.Id, draft.Account, there.Header.Key.Id, mark, there.Header.Stamp, there.Words, draft.Revision, Outbox.Fingerprint(draft), Files(draft), Held: there.Files, Parts: parts ?? Parts(draft));
     /// <summary>Whether the index gives a reason to ask the mailbox. After a start, a copy it doesn't know may have gone in the meantime.</summary>
     async Task<bool> DoubtfulAsync(OnlineCopy copy, CancellationToken cancel)
     {
@@ -439,9 +452,10 @@ public sealed class OnlineDrafts : IAsyncDisposable
     /// <summary>Whether the mailbox has these very words. Not every service tells them with the draft, so they are fetched then. That is only asked when the note about a save was lost, or before one version has to give way.</summary>
     async Task<bool> SimilarAsync(OnlineDraft there, Draft draft, Account account, CancellationToken cancel)
     {
-        var h = there.Header; string here = await WordsAsync(draft, account, cancel).ConfigureAwait(false), parts = Parts(draft); if (there.Words == here) return parts.Length == 0 || await PartsAsync(h.Key, cancel).ConfigureAwait(false) == parts;
+        var h = there.Header; string here = await WordsAsync(draft, account, cancel).ConfigureAwait(false), parts = Parts(draft); if (there.Words == here) return parts.Length == 0 || await SameFilesAsync().ConfigureAwait(false);
         var said = formats.Read(h.Key, await mailbox.Provider.ContentAsync(h.Key, cancel).ConfigureAwait(false));
-        return DraftWords.Of(h.To, h.Cc, h.Bcc, h.Subject, said.Html.Length > 0 ? said.Html : said.Text, said.Html.Length > 0, said.Attachments.Where(a => a.Listed).Select(a => a.Name)) == here && await PartsAsync(h.Key, cancel).ConfigureAwait(false) == parts;
+        return DraftWords.Of(h.To, h.Cc, h.Bcc, h.Subject, said.Html.Length > 0 ? said.Html : said.Text, said.Html.Length > 0, said.Attachments.Where(a => a.Listed).Select(a => a.Name)) == here && await SameFilesAsync().ConfigureAwait(false);
+        async Task<bool> SameFilesAsync() { var far = await PartsAsync(h.Key, cancel).ConfigureAwait(false); return far == parts || far == await LeavingAsync(draft, cancel).ConfigureAwait(false); }
     }
     static string Files(Draft draft) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{draft.Format}|{draft.Sensitivity}|" + string.Join('|', SendRules.Travelling(draft).Where(a => a.Kind != AttachmentKind.CloudLink).Select(a => $"{a.Sha256}/{a.Name}/{a.Inline}/{a.ContentId}").Order(StringComparer.Ordinal)))))[..16];
     /// <summary>An answer that was only opened has a subject and people already, and nobody has written it.</summary>

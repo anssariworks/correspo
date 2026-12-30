@@ -21,7 +21,7 @@ Preferences, Accounts changes the choice at any time and shows the introduction 
 | `mailto:...` | Starts a new message. |
 | `<file>.eml` | Opens a saved message. |
 
-Data lives in `%LOCALAPPDATA%\Correspo`. Closing Correspo and deleting that folder resets everything. The settings file in your documents stays: see "Settings in one file".
+Data lives in `%LOCALAPPDATA%\Correspo`. Closing Correspo and deleting that folder resets everything. If you keep a settings file in your documents, it stays: see "Settings in one file".
 
 ## Good to know
 
@@ -33,9 +33,9 @@ Data lives in `%LOCALAPPDATA%\Correspo`. Closing Correspo and deleting that fold
 - **Find in an email:** Ctrl+F. Enter goes on, Shift+Enter goes back. Forward is Ctrl+Shift+F, and Ctrl+Shift+E searches the list on screen.
 - **Storage.** Preferences, Storage shows how much room the copies of your mail take on this PC, clears them with one click, and sets how large and how old they may get by themselves. Mail, drafts, calendar and settings are never cleared.
 - **Leftover pictures.** When somebody deletes a part of an email, Outlook often leaves its pictures behind. Correspo doesn't list them as files. The menu of the email shows them: "Show 3 pictures the text doesn't use". A forward takes them along.
-- **Drafts** are saved on this PC as you write. "Saved" beside the text means that it is on the disk. One from your phone or from Outlook opens for writing with a click.
+- **Drafts** are saved on this PC as you write. "Saved" with the time, at the end of the subject line, means that it is on the disk. One from your phone or from Outlook opens for writing with a click.
 - **Drafts in the mailbox too.** Preferences, Writing has a switch for this, and it is off until you want it. With it on, a draft goes to the mailbox's own Drafts folder ten seconds after you stop, or at once when you close it, and there is one copy of it. If a draft was really changed in both places, the one on this PC goes on, the other one goes to Deleted Items, and Correspo says so. If a mail server can't take drafts, they stay on this PC, and a note says so.
-- **Corrections.** Correspo begins sentences with a capital letter and puts common typing mistakes right. Ctrl+Z straight afterwards brings your own word back, and it then stays. A blue line marks a slip of grammar; right-click it for what it probably should be. Preferences, Writing has a switch for each.
+- **Corrections.** Correspo begins sentences with a capital letter and puts common typing mistakes right. Ctrl+Z straight afterwards brings your own word back, and it then stays. A red line marks a word that is probably wrong. Click it, with either button, and choose the right one. A blue line marks a slip of grammar, and a right-click shows what it probably should be. Preferences, Writing has a switch for each.
 - **Synonyms** are in the menu of a right-clicked word. "More synonyms…" opens that word at Merriam-Webster in your browser.
 - **Lists.** The arrows beside the two list buttons offer other bullets and numbers. A right-click in a numbered list restarts it, goes on from the list before it, or sets the number it begins with.
 - **Mentions.** Type @ and a name, and choose the person. They are added to To.
@@ -60,33 +60,38 @@ Data lives in `%LOCALAPPDATA%\Correspo`. Closing Correspo and deleting that fold
 - **Dark emails.** In a dark theme emails are shown dark as well, with their pictures unchanged. "Show original colours" in the reader's More menu shows one email in its own colours, and Preferences, Reading turns this off for good. Printing, saving, replying and forwarding always use the original colours.
 - **Showing a file in its folder** opens Foldera when it is on this PC, and File Explorer when it isn't. If Foldera runs as administrator, Windows keeps Correspo away from it. Correspo then says so and uses Windows' own windows. Close Foldera and open it normally to put that right.
 - **Files of earlier emails.** When an answer quotes older emails, their files stand under each quoted Subject line. Double-click to open one, drag it to a folder or another program, or press its arrow for the menu. They come from the original email in your mailbox; if that email isn't there, nothing is shown.
-- **Company signatures** are one file from your company. Your details come from its directory, the address in From decides which one is used, and shared addresses never show a person.
+- **Company signatures** are one file from your company. Your details come from its directory, the address in From decides which one is used, and shared addresses never show a person. "Best wishes," stands above it. Both can be changed in Preferences, Signatures, and a double click opens the signature in one message: [COMPANY-SIGNATURES.md](COMPANY-SIGNATURES.md).
 - **Subjects with the same name** but different people stand under one row. Its arrow opens it.
 - **If something goes wrong,** Preferences, About, "Copy details for a problem report" gathers versions and errors, without mail, names or addresses.
 - **Your Outlook signature** is never copied by itself. If you want it as a backup: Preferences, Signatures, "Import…" opens in Outlook's own signature folder.
-- **The Attach menu** lists the files you had open last, then "Choose files…" for any other file.
+- **The Attach menu** lists the six files you had open last, then "Choose files…" for any other file.
 - **Compress** is in the arrow menu of a file you have attached. It makes photos, Word, PowerPoint, Excel and PDF files smaller by giving their pictures a sensible size. Your own file stays as it is, and only the copy in the email changes. Signed and protected PDFs are left alone. So is a file that would hardly get smaller. "Rename…" is in the same menu.
 - **Date and sender in file names.** While you save, two buttons beside the name add the date and the sender of the email. Preferences, Reading, "Files you save" sets how the date is written; at first it is 20261228.
 - **From a file to its email** [Experimental]. Switch on "Find the email a saved file came with" in Preferences, Reading. From then on a right-click on a file you saved offers "Show its email". It also works after the file was renamed, moved or edited. Files saved before the switch are not known.
 - **Unsubscribe** stands above an email from a mailing list that offers it. Correspo asks before it does anything.
 - **Known name, new address.** Correspo says so when somebody you know seems to write from an address you have never seen, or from one that nearly looks like a known one. Preferences, Reading has the switch.
 - **Attaching and saving** open Foldera's Quick Picker when Foldera is running and its Quick Picker is switched on (in Foldera's own settings). To attach, choose a file and press "Use file". To save, go to a folder or select one; the bottom row shows the file name and that folder, and Save puts it there. Otherwise Windows' own window opens.
-- **Undo.** Ctrl+Z works in every field, To, Cc and Bcc included.
+- **Undo.** While you write, Ctrl+Z takes back what you wrote, in the text, To, Cc, Bcc and the subject, and nothing else. In the list and while you read, it takes back what you last did to an email.
+- **Keys while you write.** Ctrl+B, Ctrl+I and Ctrl+U make text bold, italic and underlined. Ctrl+Shift+V pastes the words alone, without their colours and sizes. The keys for emails, such as Ctrl+Shift+V for Move, work in the list and while you read.
 - **Subjects** can be sorted by latest mail, by activity (most messages first) or from A to Z. Click the button beside "Subjects", or right-click it to choose.
 - **Writing.** Send, the addresses, the subject, the text tools and the page are one surface. Tools that don't fit a narrow window move into More.
-- **The Alt key does nothing** in Correspo. Alt+F4, Alt+Tab and AltGr letters still work, because those belong to Windows and to the keyboard.
-- **Back and Forward buttons** are off. Preferences, Appearance brings them back; the mouse's own back and forward buttons work either way.
+- **Back and forward.** Alt+Left goes back to where you were and Alt+Right forward again, as in a browser. The mouse's own back and forward buttons do the same. Preferences, Appearance can put two buttons for it at the top of the window.
+- **The Alt key by itself does nothing** in Correspo. Alt+F4, Alt+Tab and AltGr letters still work, because those belong to Windows and to the keyboard.
 - **The open email in the list** has an outline or is filled with the accent colour: Preferences, Appearance.
-- **Today, Yesterday, Older.** A thin line with the word on it stands between the days in every list.
-- **Bring back.** A right-click on an email in Deleted Items puts it back where it was. Ctrl+Z does the same straight after deleting, also for a draft.
+- **The time of day** is written in 24 or 12 hours everywhere in Correspo: Preferences, Appearance. What you type is understood either way.
+- **Today, Yesterday, Older.** The word stands above the first email of each part, in every list.
+- **Bring back.** A right-click on an email in Deleted Items puts it back where it was. Ctrl+Z in the list does the same straight after deleting, also for a draft.
 - **Paste as attachment.** A right-click in a draft offers it while a picture or a file is copied.
-- **Open what you just saved.** After a file is saved, a line at the bottom offers to open it, and goes away by itself.
+- **What you just saved.** After you save a file, a card in the lower right corner offers "Open" and "Show in folder". It goes by itself after ten seconds, and stays while you point at it. Several stand above one another with the newest at the bottom. F6 takes the keyboard to it.
+- **Files you open from an email** can be edited. Word and Excel ask once with "Enable Editing", because the file came by email. What you save there is a copy on this PC and not in the email; Correspo keeps it for 30 days. Use "Save as" to keep it for good.
+- **All files of an email are in sight**, however many there are. When there are very many, each becomes smaller and a long name is shortened in the middle. Point at it for the whole name.
+- **Online archive.** In classic Outlook it belongs to the account it is from. Its emails are in the lists and its folders under "Mail folders", but it is no account of its own.
 - **New mail** shows in the corner while you work in another program, with the first words of its text and a flag to press. What arrived while the PC slept is announced in one line. The bell on it keeps Correspo quiet for an hour or until tomorrow. Preferences, Notifications sets whose mail is announced, from which accounts, with or without a sound, and the hours, days and meetings in which it isn't. A small red circle on the taskbar button says that there is unread mail.
 - **Sender circles** show a picture when the mailbox supplies one, and initials otherwise. The read-only Outlook connection supplies none yet.
 - **Updates.** A copy that was installed with the setup program looks for a newer version at its start and once a day, fetches it, and installs it at the next start: Preferences, About has the switch. The Microsoft Store updates its own copies, and a portable copy is replaced by hand.
 - **What's new.** After an update an email from Correspo opens once with the changes. It isn't in your mailbox and is gone when you leave it. Preferences, About shows it again.
 - **Default mail app.** Preferences, Accounts puts Correspo on Windows' list of mail apps and opens the page of Windows where you choose it.
-- **Settings in one file.** Once you have added an account, Correspo keeps `Correspo settings (name of the PC).json` in the folder `Correspo` in your documents, and keeps it up to date. It holds settings, signatures and accounts, without passwords and without mail. On a new PC, put it into the same folder before the first start, and Correspo offers to bring everything back. Preferences, Accounts can also read it later, or switch it off.
+- **Settings in one file.** This is for a new PC, or for the day this one is set up again. Switch it on in Preferences, Accounts. From then on Correspo keeps `Correspo settings (name of the PC).json` in the folder `Correspo` in your documents up to date. It holds settings, signatures and accounts, without passwords and without mail. On the new PC, put it into the same folder before the first start, and Correspo offers to bring everything back. Preferences, Accounts can also read it later.
 - **Automatic replies** are a page in Preferences. Type in "Search settings" (F3) to find any setting.
 
 ## Build

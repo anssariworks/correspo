@@ -1,8 +1,11 @@
 using System.Text.Json.Nodes;
+using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Correspo.Controlled;
 using Correspo.Outgoing;
 using Correspo.Shell;
+using Correspo.Surface;
 using MimeKit;
 
 namespace Correspo.Verify;
@@ -98,12 +101,13 @@ sealed class CompanySignatureChecks : IChecks
             async Task<ComposeView> Start(ComposeMode mode = ComposeMode.New, MessageRow? source = null) { var old = main.Compose; await desk.ComposeAsync(main, mode, source, Mail.Sam); return await main.ComposedAsync(old); }
             async Task From(ComposeView c, string address) { World.Click(c.FromMenu().OfType<MenuItem>().First(i => ((string)i.Header).Contains($"<{address}>", StringComparison.Ordinal))); await World.SettleAsync(700); }
 
-            // Taken in on the Preferences page, where it can be seen and not written into.
+            // Taken in on the Preferences page, where it is seen as it will be sent.
             Preferences.Open(main, "Signatures"); var p = Preferences.Current(desk)!; var s = p.Signatures!; await s.Ready; await World.SettleAsync();
             SignaturePage.Picked = () => Sample; try { await s.ImportAsync(); } finally { SignaturePage.Picked = null; } await s.Ready; await World.UntilAsync(() => s.Editor.Ready, "the company signature"); await World.SettleAsync(400);
             suite.Check(p.MessageText.Contains("Added “Northline Studio”", StringComparison.Ordinal) && p.MessageText.Contains(Mail.Sam, StringComparison.Ordinal), "importing the file says whose messages start with it", p.MessageText);
             string shown = await s.Editor.EvalAsync("document.querySelector('#editor, [contenteditable]').isContentEditable + ' ' + document.body.innerText");
-            suite.Check(shown.StartsWith("false", StringComparison.Ordinal) && shown.Contains("Haddad", StringComparison.Ordinal) && !World.ById<TextBox>(p, "Signatures.Name").IsReadOnly == false, "the page shows mine and lets nobody write into it", shown);
+            suite.Check(shown.StartsWith("true", StringComparison.Ordinal) && shown.Contains("Haddad", StringComparison.Ordinal), "the page shows mine, and I can write into it", shown);
+            suite.Check(s.AboveBox is { IsVisible: true, Text: "Best wishes," }, "the line above it is there from the start", s.AboveBox.Text);
             suite.Check(s.AboutText.Contains("company directory", StringComparison.Ordinal) && !Writing.Words(s).Contains("Reporting desk", StringComparison.Ordinal), "and says where the details come from, with nothing about other addresses", s.AboutText);
             suite.Equal("true 240", await s.Editor.EvalAsync("document.querySelector('img[src]').complete + ' ' + document.querySelector('img[src]').naturalWidth"), "the logo is in the preview");
             await World.ShotAsync(p, Path.Combine(suite.Evidence, "signatures-company-light.png")); await p.SaveAsync(); await World.SettleAsync(300);
@@ -111,9 +115,14 @@ sealed class CompanySignatureChecks : IChecks
             // A new message, a reply and a forward.
             var c = await Start(); string html = await c.Editor.HtmlAsync(); suite.Check(Count(html) == 1 && html.Contains("Haddad", StringComparison.Ordinal), "a new message has it once", html);
             suite.Equal("false", await c.Editor.EvalAsync("String(document.querySelector('[data-signature]').isContentEditable)"), "and it can't be typed into");
+            string room = await c.Editor.EvalAsync("(() => { const a = document.querySelector('.correspo-closing > div').getBoundingClientRect(), t = document.querySelector('[data-signature] table').getBoundingClientRect(); return ((t.top - a.bottom) / a.height).toFixed(2); })()");
+            suite.Check(double.Parse(room.Trim('"'), System.Globalization.CultureInfo.InvariantCulture) is > .9 and < 1.2, "exactly one empty line is between “Best wishes,” and the table of the signature", room);
             c.To.Add([new("Dana", Mail.Dana)]); c.SubjectBox.Text = "Company new"; await c.Editor.TypeAsync("Words above."); await World.ShotAsync(main, Path.Combine(suite.Evidence, "company-signature-compose-light.png"));
             World.Click(c.SendButton); await World.UntilAsync(() => w.Received(Mail.Dana, "Company new").Count == 1, "the new message", 20); var got = w.Received(Mail.Dana, "Company new")[0].Mime.HtmlBody!;
             suite.Check(got.Split(Logo).Length == 2 && got.IndexOf("Words above.", StringComparison.Ordinal) is > 0 and var at && at < got.IndexOf(Logo, StringComparison.Ordinal), "it arrives once, below what was written", got);
+            suite.Check(got.Split("Best wishes,").Length == 2 && got.IndexOf("Words above.", StringComparison.Ordinal) < got.IndexOf("Best wishes", StringComparison.Ordinal) && got.IndexOf("Best wishes", StringComparison.Ordinal) < got.IndexOf(Logo, StringComparison.Ordinal), "with “Best wishes” once, between the text and the signature", got);
+            suite.Check(System.Text.RegularExpressions.Regex.IsMatch(got, @"Best wishes,</div>\s*<div[^>]*>(<br ?/?>|&nbsp;)</div>\s*</div>\s*<div[^>]*>\s*(<div[^>]*>\s*)*<table"), "and the empty line is a line of its own in what is sent", got);
+            string plain = w.Received(Mail.Dana, "Company new")[0].Mime.TextBody!; suite.Check(System.Text.RegularExpressions.Regex.IsMatch(plain, @"Best wishes,\r?\n\s*\r?\n"), "in the plain text as well", plain);
             var letter = w.Service.Inspect(Mail.Sam).First(i => i.Folder.Kind == FolderKind.Inbox && !MimeMessage.Load(new MemoryStream(i.Mime)).Attachments.Any()); var row = await w.RowAsync(letter.Key);
             foreach (var mode in new[] { ComposeMode.Reply, ComposeMode.Forward })
             {
@@ -130,13 +139,16 @@ sealed class CompanySignatureChecks : IChecks
             suite.Check(c.FromLabel.Contains("Reporting desk", StringComparison.Ordinal), "and From shows the name the address goes by", c.FromLabel);
             World.Click(c.SendButton); await World.UntilAsync(() => w.Received(Mail.Dana, "Company shared").Count == 1, "the shared message", 20); var mime = w.Received(Mail.Dana, "Company shared")[0].Mime;
             suite.Check(mime.From.Mailboxes.Single() is { Name: "Reporting desk", Address: Mail.Reports } && !(mime.HtmlBody + mime.TextBody + mime.From).Contains("Haddad", StringComparison.OrdinalIgnoreCase), "no person's name is in the message, in the signature, the text or the From line", mime.From + "\n" + mime.TextBody);
-            c = await Start(); await c.Editor.TypeAsync("Elsewhere."); await From(c, Mail.Freelance); html = await c.Editor.HtmlAsync(); suite.Check(Count(html) == 0 && !html.Contains(Logo, StringComparison.Ordinal), "an address outside the company loses it", html);
-            await From(c, Mail.Sam); html = await c.Editor.HtmlAsync(); suite.Check(Count(html) == 1 && html.Contains("Elsewhere.", StringComparison.Ordinal), "and gets it back on the way back, with the text untouched", html);
+            suite.Equal(2, mime.HtmlBody!.Split("Best wishes").Length, "“Best wishes” is there once after the change of address");
+            c = await Start(); await c.Editor.TypeAsync("Elsewhere."); await From(c, Mail.Freelance); html = await c.Editor.HtmlAsync(); suite.Check(Count(html) == 0 && !html.Contains(Logo, StringComparison.Ordinal), "an address outside the company loses it", html); suite.Check(!html.Contains("Best wishes", StringComparison.Ordinal), "and the line above it with it", html);
+            await From(c, Mail.Sam); html = await c.Editor.HtmlAsync(); suite.Check(Count(html) == 1 && html.Contains("Elsewhere.", StringComparison.Ordinal), "and gets it back on the way back, with the text untouched", html); suite.Equal(2, html.Split("Best wishes").Length, "with its line");
             c.SubjectBox.Text = "Company draft"; await c.SaveAsync(); kept = c.Id;
+            await ChangedAsync(suite, w, (m, r) => Start(m, r), From);
             int asked = Quiet.Asked; await desk.DiscardAsync((await Start()).Id); suite.Equal(asked, Quiet.Asked, "the directory is asked once a day, not once a message");
         }
         await using (var w = await World.OpenAsync(suite, "company", profile, wrap: Quiet.Around))
         {
+            suite.Check(await CompanySignatures.ChangedAsync(w.Desk.Work, w.Desk.Company.All[0].Id, Mail.Sam, default) == null, "the original is in use again after a restart");
             var main = w.Main; Quiet.Silent = true; await w.Desk.OpenDraftAsync(kept); await World.UntilAsync(() => main.Compose is { Ready: true }, "the draft again"); var c = main.Compose!; await World.SettleAsync(500); string html = await c.Editor.HtmlAsync();
             suite.Check(Count(html) == 1 && html.Contains("Elsewhere.", StringComparison.Ordinal), "a draft opened again after a restart has one, not two", html);
             c.To.Add([new("Dana", Mail.Dana)]); World.Click(c.SendButton); await World.UntilAsync(() => w.Received(Mail.Dana, "Company draft").Count == 1, "the draft to arrive", 20); suite.Equal(2, w.Received(Mail.Dana, "Company draft")[0].Mime.HtmlBody!.Split(Logo).Length, "and is sent with it once, exactly");
@@ -145,5 +157,38 @@ sealed class CompanySignatureChecks : IChecks
             File.Delete(Path.Combine(w.Desk.Work.Root, "company-details.json")); old = main.Compose; await w.Desk.ComposeAsync(main, ComposeMode.New, null, Mail.Sam); c = await main.ComposedAsync(old); html = await c.Editor.HtmlAsync();
             suite.Check(Count(html) == 0 && Writing.Words(c.Bars).Contains("company directory", StringComparison.Ordinal), "without any details the message says why it has no signature", Writing.Words(c.Bars)); await w.Desk.DiscardAsync(c.Id);
         }
+    }
+
+    /// <summary>The owner, on 29 December 2026: "what? just let me change it."</summary>
+    static async Task ChangedAsync(Suite suite, World w, Func<ComposeMode, MessageRow?, Task<ComposeView>> start, Func<ComposeView, string, Task> from)
+    {
+        var main = w.Main; var desk = w.Desk; Task<ComposeView> Start() => start(ComposeMode.New, null); static string Mark(string html) => System.Text.RegularExpressions.Regex.Match(html, "data-signature=\"([^\"]*)\"").Groups[1].Value;
+        async Task<MimeMessage> SendAsync(ComposeView v, string subject) { v.To.Set([new("Dana", Mail.Dana)], ""); v.SubjectBox.Text = subject; World.Click(v.SendButton); await World.UntilAsync(() => w.Received(Mail.Dana, subject).Count == 1, subject, 20); return w.Received(Mail.Dana, subject)[0].Mime; }
+
+        // In one message: a click says how, a double click opens it, and typing changes it there and nowhere else.
+        var c = await Start(); await c.Editor.TypeAsync("Only here."); await World.SettleAsync(300); main.Activate();
+        async Task<Point> NameAsync(MailEditorView e) { var at = (await e.EvalAsync("(() => { const w = document.createTreeWalker(document.getElementById('editor'), NodeFilter.SHOW_TEXT); let n; while (n = w.nextNode()) if (n.data.includes('Haddad')) { const r = document.createRange(); r.setStart(n, n.data.indexOf('Haddad') + 2); r.setEnd(n, n.data.indexOf('Haddad') + 3); const b = r.getBoundingClientRect(); return (b.left + b.width / 2) + ' ' + (b.top + b.height / 2); } return '0 0'; })()")).Trim('"').Split(' '); return new(double.Parse(at[0], System.Globalization.CultureInfo.InvariantCulture), double.Parse(at[1], System.Globalization.CultureInfo.InvariantCulture)); }
+        var spot = await NameAsync(c.Editor); await Hand.ClickAsync(c.Editor, spot.X, spot.Y); suite.Check(await World.SoonAsync(() => main.StatusText.Contains("Double-click the signature", StringComparison.Ordinal)), "a click on it in a message says how to change it", main.StatusText);
+        await Task.Delay(700); await Hand.ClickAsync(c.Editor, spot.X, spot.Y, times: 2); string html = await c.Editor.HtmlAsync(); suite.Check(Mark(html).StartsWith("changed:", StringComparison.Ordinal), "a double click opens it", Mark(html));
+        await Hand.PressAsync(Key.End); await Hand.TypeAsync(" (away)"); html = await c.Editor.HtmlAsync(); suite.Check(html.Contains("(away)", StringComparison.Ordinal), "and it takes what is typed", html);
+        for (int i = 0; i < 8 && !Mark(await c.Editor.HtmlAsync()).StartsWith("company:", StringComparison.Ordinal); i++) await Hand.PressAsync(Key.Z, ModifierKeys.Control); html = await c.Editor.HtmlAsync(); suite.Check(Mark(html).StartsWith("company:", StringComparison.Ordinal) && !html.Contains("(away)", StringComparison.Ordinal) && await c.Editor.EvalAsync("String(document.querySelector('[data-signature]').isContentEditable)") == "false", "Ctrl+Z goes all the way back, and it is one piece again", $"{Mark(html)}");
+        await Hand.ClickAsync(c.Editor, spot.X, spot.Y, times: 2); await Hand.PressAsync(Key.End); await Hand.TypeAsync(" (away)"); var sent = await SendAsync(c, "Changed here"); suite.Check(sent.HtmlBody!.Contains("(away)", StringComparison.Ordinal) && sent.HtmlBody.Split(Logo).Length == 2 && !sent.HtmlBody.Contains("data-signature", StringComparison.Ordinal), "the message leaves with what was written into it", sent.HtmlBody);
+        c = await Start(); html = await c.Editor.HtmlAsync(); suite.Check(Mark(html).StartsWith("company:", StringComparison.Ordinal) && !html.Contains("(away)", StringComparison.Ordinal), "the next message has the signature as it was", Mark(html));
+        // The line above it is text. Changed, it belongs to its writer and stays through another address.
+        await c.Editor.EvalAsync("document.querySelector('.correspo-closing').textContent = 'Many thanks'"); await from(c, Mail.Reports); html = await c.Editor.HtmlAsync(); suite.Check(html.Contains("Many thanks", StringComparison.Ordinal) && !html.Contains("Best wishes", StringComparison.Ordinal), "a line that was changed stays as it was written", html); await desk.DiscardAsync(c.Id);
+
+        // For good, on the page.
+        Preferences.Open(main, "Signatures"); var p = Preferences.Current(desk)!; var s = p.Signatures!; await s.Ready; await World.UntilAsync(() => s.Editor.Ready, "the page"); await World.SettleAsync(500); p.Activate(); s.AboveBox.Text = "Kind regards,";
+        spot = await NameAsync(s.Editor); await Hand.ClickAsync(s.Editor, spot.X, spot.Y); await Hand.PressAsync(Key.End); await Hand.TypeAsync(", CPA"); suite.Check(await World.SoonAsync(() => s.SavedText == "Saved", 6) && s.AboutText.Contains("You changed this signature", StringComparison.Ordinal), "typing into it on the page keeps it, and the page says what that means", $"{s.SavedText}, {s.AboutText}");
+        await World.ShotAsync(p, Path.Combine(suite.Evidence, "signatures-company-changed-light.png")); await p.SaveAsync(); await World.SettleAsync(400);
+        c = await Start(); html = await c.Editor.HtmlAsync(); suite.Check(html.Contains("CPA", StringComparison.Ordinal) && html.Contains("Kind regards", StringComparison.Ordinal) && html.Split("data-signature=").Length == 2 && await c.Editor.EvalAsync("String(document.querySelector('[data-signature]').isContentEditable)") == "true", "every new message has the changed one, with the new line above it, and it can be written into", html);
+        await World.ShotAsync(main, Path.Combine(suite.Evidence, "company-signature-changed-light.png")); await from(c, Mail.Reports); html = await c.Editor.HtmlAsync(); suite.Check(html.Contains("Reporting desk", StringComparison.Ordinal) && !html.Contains("Haddad", StringComparison.Ordinal) && !html.Contains("CPA", StringComparison.Ordinal), "a shared address still never shows a person", html);
+        await from(c, Mail.Sam); html = await c.Editor.HtmlAsync(); suite.Check(html.Contains("CPA", StringComparison.Ordinal) && html.Split("data-signature=").Length == 2, "and back at one's own address it is the changed one", html); sent = await SendAsync(c, "Changed for good"); suite.Check(sent.HtmlBody!.Contains("CPA", StringComparison.Ordinal) && sent.HtmlBody.Split(Logo).Length == 2 && sent.TextBody!.Contains("CPA", StringComparison.Ordinal), "it is sent as it was changed, once", sent.HtmlBody);
+        suite.Check(!(await desk.Work.Drafts.SignaturesAsync(default)).Where(x => !CompanySignatures.Owns(x.Id)).Any(x => x.Html.Contains("CPA", StringComparison.Ordinal)), "it doesn't appear as a second signature");
+
+        // And back.
+        Preferences.Open(main, "Signatures"); p = Preferences.Current(desk)!; s = p.Signatures!; await s.Ready; await World.UntilAsync(() => s.Editor.Ready, "the page"); await World.SettleAsync(400); suite.Check(s.AboutText.Contains("You changed this signature", StringComparison.Ordinal), "the page still knows after it was closed", s.AboutText);
+        s.AboveBox.Text = "Best wishes,"; Dialog.Answer = (_, _) => 0; try { World.Click(World.ById<Button>(p, "Bar.Use the original")); await World.UntilAsync(() => !s.AboutText.Contains("You changed", StringComparison.Ordinal), "the original"); await s.Ready; } finally { Dialog.Answer = null; }
+        await World.SettleAsync(300); suite.Check(!Writing.Words(s).Contains("CPA", StringComparison.Ordinal) && !(await s.Editor.EvalAsync("document.body.innerText")).Contains("CPA", StringComparison.Ordinal), "“Use the original” brings the company's version back"); await p.SaveAsync(); await World.SettleAsync(300);
     }
 }

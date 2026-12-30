@@ -59,7 +59,7 @@ sealed class SafeSettingsChecks : IChecks
     static async Task StartsAsync(Suite s, string documents)
     {
         string profile, list; Guid draft; Border? Bar(MainWindow m) => World.ById<Decorator>(m, "StandIn") is { IsVisible: true } d ? World.All<Border>(d).FirstOrDefault() : null; string Said(MainWindow m) => Bar(m) is { } b ? string.Join(" ", World.All<TextBlock>(b).Select(t => t.Text)) : "";
-        await using (var w = await World.OpenAsync(s, "safe", prefs: p => p.Theme = "Light"))
+        await using (var w = await World.OpenAsync(s, "safe", prefs: p => (p.Theme, p.KeepSettings) = ("Light", true)))
         {
             profile = w.Profile; var a = await AddAsync(w.Desk); await w.Main.SwitchAsync(Workspace.KindOf(a.Id)); await w.Main.Ready; await w.Desk.Work.Drafts.SaveSignatureAsync(new("mine", "Mine", "<p>Here</p>", []), default); w.Desk.Kept.Soon();
             await World.UntilAsync(() => Directory.GetFiles(documents, "*.json").Length == 1 && Read(Directory.GetFiles(documents, "*.json")[0]).Contains("\"mine\"", StringComparison.Ordinal), "the settings file");
@@ -89,8 +89,11 @@ sealed class SafeSettingsChecks : IChecks
         s.Check(main.Desk.Work.Kind != Workspace.Practice && File.ReadAllBytes(settings + ".unreadable").SequenceEqual(mine[..(mine.Length / 2)]), "with damaged settings too, and the damaged file is kept", main.Desk.Work.Kind); await EndAsync(main); File.WriteAllBytes(settings, mine);
 
         // ---- The list of accounts is damaged ----
+        string[] Offers(MainWindow m) => [.. World.All<Button>(Bar(m)!).Select(b => string.Join(" ", World.All<TextBlock>(b).Select(t => t.Text))).Where(t => t.Length > 0)];
+        File.WriteAllText(list, whole[..(whole.Length / 2)]); KeptSettings.Documents = s.Folder("safe-nothing"); (main, start) = await WelcomeChecks.FirstAsync(profile, "Light"); await start; await main.Ready; await World.SettleAsync(300);
+        s.Equal("Accounts", string.Join(", ", Offers(main)), "without a settings file, a damaged list of accounts leads to the accounts and nowhere else"); await World.ShotAsync(main, Path.Combine(s.Evidence, "stand-in-no-file.png")); await EndAsync(main); KeptSettings.Documents = documents;
         File.WriteAllText(list, whole[..(whole.Length / 2)]); (main, start) = await WelcomeChecks.FirstAsync(profile, "Dark"); await start; await main.Ready; await World.SettleAsync(300);
-        s.Check(main.Desk.Work.Kind == Workspace.Practice && Said(main).Contains("can't read its list of accounts", StringComparison.Ordinal), "a damaged list of accounts is said at the start", Said(main)); s.Equal(kind, main.Desk.Pref.Mailbox, "and the mailbox is not forgotten");
+        s.Check(main.Desk.Work.Kind == Workspace.Practice && Said(main).Contains("can't read its list of accounts", StringComparison.Ordinal), "a damaged list of accounts is said at the start", Said(main)); s.Equal("Bring my settings back, Accounts", string.Join(", ", Offers(main)), "and with a settings file, that is offered first"); s.Equal(kind, main.Desk.Pref.Mailbox, "and the mailbox is not forgotten");
         await World.ShotAsync(main, Path.Combine(s.Evidence, "stand-in-dark.png")); Dialog.Asked.Clear(); Dialog.Answer = (_, _) => 0; World.Click(World.All<Button>(Bar(main)!).First(b => World.All<TextBlock>(b).Any(t => t.Text == "Bring my settings back")));
         await World.UntilAsync(() => main.Desk.Work.Kind != Workspace.Practice, "the settings to be back", 20); await main.Ready; await World.SettleAsync(300); var one = main.Desk.Accounts.All.Single();
         s.Check(Dialog.Asked.Count > 0 && one.Address == Work && Workspace.KindOf(one.Id) == kind && Bar(main) == null, "one click brings the account back from the settings file", Dialog.Asked.FirstOrDefault()); s.Check(File.Exists(list + ".unreadable") && main.Desk.Accounts.Vault.Has(one.Id), "the damaged list is kept, and the password is still there");

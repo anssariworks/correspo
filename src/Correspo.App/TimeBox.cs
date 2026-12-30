@@ -16,7 +16,7 @@ public sealed class TimeBox : TextBox
     static readonly ControlTemplate look = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="TextBox">
           <Grid>
-            <Border x:Name="frame" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4">
+            <Border x:Name="frame" Background="{DynamicResource Search}" CornerRadius="{DynamicResource ControlRadius}">
               <DockPanel>
                 <Button x:Name="PART_Arrow" DockPanel.Dock="Right" Width="32" Focusable="False" ClickMode="Press" Cursor="Arrow" AutomationProperties.Name="Show times">
                   <Button.Template><ControlTemplate TargetType="Button"><Border Background="Transparent"><TextBlock Text="&#xE70D;" FontFamily="{DynamicResource IconFont}" FontSize="12" Foreground="{DynamicResource Sub}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></ControlTemplate></Button.Template>
@@ -27,8 +27,9 @@ public sealed class TimeBox : TextBox
             <Popup x:Name="PART_Popup" AllowsTransparency="True" StaysOpen="True" Placement="Bottom" VerticalOffset="4" Focusable="False"/>
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="frame" Property="BorderBrush" Value="{DynamicResource AccentMark}"/></Trigger>
-            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="frame" Property="Background" Value="{DynamicResource SearchOver}"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="frame" Property="Background" Value="{DynamicResource SearchOn}"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.38"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
         """);
@@ -45,12 +46,14 @@ public sealed class TimeBox : TextBox
 
     public TimeBox(string name)
     {
-        SetResourceReference(StyleProperty, typeof(TextBox)); Template = look; Width = 104; Height = Metric.Field; MinHeight = 0; Padding = new(0); VerticalContentAlignment = VerticalAlignment.Center; this.Named(name);
+        SetResourceReference(StyleProperty, typeof(TextBox)); Template = look; Width = 112; Height = Metric.Field; MinHeight = 0; Padding = new(0); VerticalContentAlignment = VerticalAlignment.Center; this.Named(name);
         SetResourceReference(CaretBrushProperty, "Ink"); Write();
         GotKeyboardFocus += (_, _) => SelectAll();
         LostKeyboardFocus += (_, _) => Leave();
         TextChanged += (_, _) => { if (IsDropDownOpen) Mark(); };
         PreviewKeyDown += (_, e) => e.Handled = Press(e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
+        // The same time on the other clock. Text that isn't a time stays what it is, and only what is said about it changes.
+        this.Timed(() => { Close(); rows = null; if (Valid) Write(); else Take(); });
     }
     public override void OnApplyTemplate()
     {
@@ -58,15 +61,17 @@ public sealed class TimeBox : TextBox
         ((Button)GetTemplateChild("PART_Arrow")).Click += (_, _) => { if (IsDropDownOpen) Leave(); else { Focus(); Open(); } };
     }
 
+    /// <summary>What the text says so far, before it is taken.</summary>
+    internal TimeSpan? Typed => CalendarTime.Read(Text, value)?.ToTimeSpan();
     /// <summary>Reads what is typed. Returns false when it isn't a time.</summary>
     public bool Take(string? text = null)
     {
-        if (CalendarTime.Read(text ?? Text) is not { } read) { Valid = false; ToolTip = "Enter a time such as 9:30 or 14:00."; SetResourceReference(ForegroundProperty, "Problem"); return false; }
+        if (CalendarTime.Read(text ?? Text, value) is not { } read) { Valid = false; ToolTip = $"Enter a time such as {DayClock.Example}."; SetResourceReference(ForegroundProperty, "Problem"); return false; }
         bool changed = read.ToTimeSpan() != value; value = read.ToTimeSpan(); Write(); if (changed) Changed?.Invoke();
         return true;
     }
     void Write() { bool wrong = !Valid; Valid = true; ToolTip = null; Text = Said(value); SetResourceReference(ForegroundProperty, "Ink"); this.Settled(); if (wrong) Righted?.Invoke(); }
-    static string Said(TimeSpan time) => CalendarTime.Clock24(DateTime.Today + time);
+    static string Said(TimeSpan time) => CalendarTime.Clock(DateTime.Today + time);
 
     bool Press(Key key, ModifierKeys mods)
     {
@@ -86,7 +91,7 @@ public sealed class TimeBox : TextBox
     /// <summary>To the next half hour, or the one before, and no further than the day goes. In the open list it is only shown until it is taken.</summary>
     void Turn(int by)
     {
-        int now = (int)(CalendarTime.Read(Text)?.ToTimeSpan() ?? value).TotalMinutes, next = (by > 0 ? now / Step + by : (now + Step - 1) / Step + by) * Step;
+        int now = (int)(Typed ?? value).TotalMinutes, next = (by > 0 ? now / Step + by : (now + Step - 1) / Step + by) * Step;
         var to = TimeSpan.FromMinutes(by > 0 ? Math.Max(now, Math.Min(next, Last)) : Math.Max(next, 0));
         if (IsDropDownOpen) Text = Said(to); else Take(Said(to));
         SelectAll();
@@ -128,8 +133,8 @@ public sealed class TimeBox : TextBox
     /// <summary>Marks the row of the time in the field. A time between two rows has none, and the nearest comes into sight.</summary>
     void Mark(bool centre = false)
     {
-        if (rows == null || CalendarTime.Read(Text) is not { } time) return;
-        int minutes = (int)time.ToTimeSpan().TotalMinutes, at = Math.Min((minutes + Step / 2 - 1) / Step, Last / Step); rows.SelectedIndex = minutes % Step == 0 ? at : -1;
+        if (rows == null || Typed is not { } time) return;
+        int minutes = (int)time.TotalMinutes, at = Math.Min((minutes + Step / 2 - 1) / Step, Last / Step); rows.SelectedIndex = minutes % Step == 0 ? at : -1;
         if (centre && Child<ScrollViewer>(rows) is { } view) view.ScrollToVerticalOffset(Math.Max(0, at - Math.Floor(view.ViewportHeight / 2))); else rows.ScrollIntoView(rows.Items[at]);
     }
 

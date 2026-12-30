@@ -52,7 +52,7 @@ static class ToolBench
     }
     public static async Task<MessageRow> RowAsync(this World w, MessageKey key)
     {
-        MessageHeader? found = null; var limit = DateTime.UtcNow.AddSeconds(15);
+        MessageHeader? found = null; var limit = DateTime.UtcNow.AddSeconds(15 * Suite.Patience);
         while ((found = await w.Desk.Work.Mailbox.HeaderAsync(key, default)) == null) { if (DateTime.UtcNow > limit) throw new TimeoutException("The message never reached the index"); await Task.Delay(40); }
         return new MessageRow(found, await w.Desk.Work.Mailbox.SubjectOfAsync(key, default) ?? "", found.Subject);
     }

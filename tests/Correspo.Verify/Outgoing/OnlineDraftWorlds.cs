@@ -42,9 +42,10 @@ abstract class Far : IAsyncDisposable
     public virtual Task WriteAsync(string subject, string html) => throw new NotSupportedException();
     /// <summary>Deleted Items on the other device, or gone for good.</summary>
     public abstract Task DropAsync(string subject, bool forGood);
-    public virtual async Task UntilAsync(Func<bool> done, string what)
+    /// <param name="seconds">How long it may really take on a PC that has nothing else to do.</param>
+    public virtual async Task UntilAsync(Func<bool> done, string what, double seconds = 12)
     {
-        for (long end = Environment.TickCount64 + 12_000; !done();) { if (Environment.TickCount64 > end) throw new TimeoutException("It never came to this: " + what); await Task.Delay(4); }
+        for (long end = Environment.TickCount64 + (long)(seconds * 1000 * Suite.Patience); !done();) { if (Environment.TickCount64 > end) throw new TimeoutException("It never came to this: " + what); await Task.Delay(4); }
     }
     public virtual Task RunAsync(Task work) => work;
     public abstract ValueTask DisposeAsync();
@@ -125,7 +126,7 @@ sealed class GraphFar(TimeSpan? late = null, bool restless = false, TimeSpan? sl
     }
     public override Task EditAsync(string subject, string next, string words) { world.Graph.Rewrite(One(subject), next, $"<html><body><p>{words}</p></body></html>"); return Task.CompletedTask; }
     public override Task DropAsync(string subject, bool forGood) { var i = One(subject); if (forGood) world.Graph.Destroy(i); else world.Graph.Shift(i, "deleteditems"); return Task.CompletedTask; }
-    public override Task UntilAsync(Func<bool> done, string what) => world.Until(done, what, 60 * 24);
+    public override Task UntilAsync(Func<bool> done, string what, double seconds = 12) => world.Until(done, what, 60 * 24);
     public override Task RunAsync(Task work) => world.Run(work);
     public override ValueTask DisposeAsync() => world.DisposeAsync();
 }
@@ -216,8 +217,19 @@ sealed class Near(Far far, string folder) : IAsyncDisposable
         return this;
     }
     public async Task StopAsync() { await far.RunAsync(Online.DisposeAsync().AsTask()); Outbox.Dispose(); await far.RunAsync(Box.DisposeAsync().AsTask()); Drafts.Dispose(); }
-    /// <summary>Lets a second go by over and over until it is so.</summary>
-    public Task UntilAsync(Func<bool> done, string what) { int turn = 0; return far.UntilAsync(() => { if (done()) return true; if (++turn % 3 == 0) Clock.Advance(TimeSpan.FromSeconds(1)); return false; }, what); }
+    /// <summary>
+    /// Lets a second go by over and over until it is so. What is waited for happens by this clock, so it is this clock that says when it has taken too long: on a PC without free memory every turn takes many times as
+    /// long, and the minute after which a draft is tried again didn't fit into a few real seconds any more. The real time is only there to end a check that hangs.
+    /// </summary>
+    public Task UntilAsync(Func<bool> done, string what)
+    {
+        int turn = 0; var began = Clock.GetUtcNow();
+        return far.UntilAsync(() =>
+        {
+            if (done()) return true; if (++turn % 3 != 0) return false;
+            Clock.Advance(TimeSpan.FromSeconds(1)); return Clock.GetUtcNow() - began < TimeSpan.FromMinutes(10) ? false : throw new TimeoutException("It never came to this in ten minutes: " + what);
+        }, what, 60);
+    }
     /// <summary>Everything there is to do has been done, and what the mailbox had to say has been heard.</summary>
     public async Task RestAsync()
     {

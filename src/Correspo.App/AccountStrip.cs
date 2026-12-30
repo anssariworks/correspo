@@ -12,7 +12,7 @@ sealed record AccountFace(string Id, string Label, string Whole, Color Color)
     public string Letter => StringInfo.GetNextTextElement(Label).ToUpperInvariant();
     /// <summary>The user's own accounts in their order. A shared mailbox is no account of theirs: it belongs to the one it is reached through.</summary>
     public static IReadOnlyList<AccountFace> Of(IReadOnlyList<Account> accounts, Settings pref) =>
-        [.. accounts.Where(a => !a.Shared).Select(a => new AccountFace(a.Id, pref.AccountNames.GetValueOrDefault(a.Id) ?? Short(a), a.Name.Equals(a.Address.Address, StringComparison.OrdinalIgnoreCase) ? a.Name : $"{a.Name}\n{a.Address.Address}", Palette.Of(CalendarBook.ColorOf(accounts, a.Id))))];
+        [.. accounts.Where(a => a.Own).Select(a => new AccountFace(a.Id, pref.AccountNames.GetValueOrDefault(a.Id) ?? Short(a), a.Name.Equals(a.Address.Address, StringComparison.OrdinalIgnoreCase) ? a.Name : $"{a.Name}\n{a.Address.Address}", Palette.Of(CalendarBook.ColorOf(accounts, a.Id))))];
     /// <summary>A name that is short already stays. Two accounts of one person often share the person's name, so otherwise the address says which one it is.</summary>
     internal static string Short(Account a)
     {
@@ -89,12 +89,4 @@ sealed class AccountStrip : ScrollViewer
         }
         static SolidColorBrush Solid(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
     }
-    /// <summary>A person in front of an envelope, drawn as a line like the other icons of the bar.</summary>
-    public static FrameworkElement Icon()
-    {
-        var line = new System.Windows.Shapes.Path { Data = person, StrokeThickness = 1.7, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round }; line.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Ink");
-        var box = new Canvas { Width = 24, Height = 24 }; box.Children.Add(line); return new Viewbox { Width = 22, Height = 22, Child = box };
-    }
-    static readonly Geometry person = Frozen("M9.2 17.5H4.8A2.3 2.3 0 0 1 2.5 15.2V6.8A2.3 2.3 0 0 1 4.8 4.5H17.2A2.3 2.3 0 0 1 19.5 6.8V8M3 6.6L11 11.4L15 9M14.4 13.4A2.6 2.6 0 1 0 19.6 13.4A2.6 2.6 0 1 0 14.4 13.4M12.2 21.2C12.5 18.9 14.4 17.8 17 17.8S21.5 18.9 21.8 21.2");
-    static Geometry Frozen(string data) { var g = Geometry.Parse(data); g.Freeze(); return g; }
 }

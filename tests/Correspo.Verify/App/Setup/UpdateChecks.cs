@@ -41,7 +41,7 @@ sealed class ReleasePage : IUpdateSource
 sealed class UpdateChecks : IChecks
 {
     public string Area => "Updates";
-    public int Minimum => 38;
+    public int Minimum => 39;
     sealed class Portable(string packages) : TestVelopackLocator("CorrespoTest", "9.0.0", packages, null) { public override bool IsPortable => true; }
     sealed class Loose(string packages) : TestVelopackLocator("CorrespoTest", "9.0.0", packages, null) { public override SemanticVersion? CurrentlyInstalledVersion => null; }
 
@@ -98,6 +98,7 @@ sealed class UpdateChecks : IChecks
         }
         var u = Make(); suite.Check(u is { Stage: UpdateStage.Unasked, Works: true }, "an installed copy can update itself");
         await u.TickAsync(); suite.Check(page.Asked == 1 && u.Stage == UpdateStage.Current && u.Text.StartsWith("Correspo is up to date.", StringComparison.Ordinal), "it looks after the start and says that it is up to date", $"{page.Asked} {u.Text}");
+        string full = u.Text; DayClock.Use(Hours.Twelve); string half = u.Text; DayClock.Use(Hours.TwentyFour); suite.Check(HourKit.Right(full, Hours.TwentyFour) && !HourKit.Wrong(full, Hours.TwentyFour) && HourKit.Right(half, Hours.Twelve) && !HourKit.Wrong(half, Hours.Twelve), "the time of the last look is said on the clock that is chosen now", $"{full} {half}");
         clock.Advance(TimeSpan.FromHours(23)); await u.TickAsync(); int early = page.Asked; clock.Advance(TimeSpan.FromHours(2)); await u.TickAsync();
         suite.Check(early == 1 && page.Asked == 2, "and again a day later, not sooner", $"{early}, {page.Asked}");
         clock.Advance(TimeSpan.FromDays(-400)); await u.TickAsync(); suite.Equal(3, page.Asked, "a clock that was set back doesn't stop it");

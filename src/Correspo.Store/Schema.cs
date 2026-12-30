@@ -85,5 +85,27 @@ internal static class Schema
         CREATE INDEX message_undivided ON message(date) WHERE quoted < 0 AND indexed = 1;
         CREATE VIRTUAL TABLE own USING fts5(body, content='', contentless_delete=1, prefix='1 2 3', tokenize='unicode61 remove_diacritics 0');
         """,
+        """
+        -- Since 1.4 a folder is made of threads: mail that is linked for certain. Which threads are one folder is decided again when something arrives under their title, so what came first makes no difference.
+        -- evidence.subject is evidence.thread from now on. Every folder there was becomes one thread and never comes apart. Drafts and notices get a thread each when the index next opens (thread 0 until then).
+        DELETE FROM evidence WHERE kind = 'n' OR kind = 'm' AND value IN (SELECT mid FROM message WHERE draft=1) AND value NOT IN (SELECT mid FROM message WHERE draft=0);
+        UPDATE OR IGNORE evidence SET subject=(SELECT target FROM subject s WHERE s.id=evidence.subject) WHERE subject IN (SELECT id FROM subject WHERE target IS NOT NULL);
+        DELETE FROM evidence WHERE subject NOT IN (SELECT id FROM subject WHERE target IS NULL);
+        CREATE TABLE thread(id INTEGER PRIMARY KEY, subject INTEGER NOT NULL);
+        INSERT INTO thread SELECT DISTINCT subject, subject FROM evidence;
+        CREATE INDEX thread_subject ON thread(subject);
+        ALTER TABLE evidence RENAME COLUMN subject TO thread;
+        ALTER TABLE message ADD COLUMN thread INTEGER NOT NULL DEFAULT 0;
+        UPDATE message SET thread=subject WHERE subject<>0 AND draft=0 AND notice<>1 AND subject IN (SELECT id FROM thread);
+        CREATE INDEX message_thread ON message(thread, date);
+        -- The titles with several folders are sorted once more. Until 1.3 an answer could stay in one of its own for good.
+        INSERT INTO evidence(topic, kind, value, letter, thread) SELECT 0, 'u', topic, '', 0 FROM evidence WHERE topic<>0 GROUP BY topic HAVING count(DISTINCT thread) > 1;
+        INSERT INTO evidence(topic, kind, value, letter, thread) VALUES(0, 'u', '0', '', 0);
+        """,
+        """
+        -- Also since 1.4. A mail service leaves out the files that an email calls a part of its text, such as every PDF sent from an iPhone. The content of the email names them all.
+        -- names is what the list shows then, a line for each file, and empty where the service had named them all. An email without a row hasn't been looked at.
+        CREATE TABLE enclosed(id INTEGER PRIMARY KEY, names TEXT NOT NULL);
+        """,
     ];
 }

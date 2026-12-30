@@ -1,4 +1,5 @@
 using System.IO;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using Correspo.Controlled;
@@ -10,13 +11,13 @@ namespace Correspo.Verify;
 sealed class AccountStripChecks : IChecks
 {
     public string Area => "Several accounts";
-    public int Minimum => 34;
+    public int Minimum => 42;
     const string Sam = "sam.haddad@northline.example", Reports = "reports@northline.example", Freelance = "sam@haddad.example", Personal = "sam@letterbox.example";
 
     public async Task RunAsync(Suite suite)
     {
         PracticeWorld.WithPersonal = true;
-        try { await StripAsync(suite); await OlderAsync(suite); await AloneAsync(suite); } finally { PracticeWorld.WithPersonal = false; }
+        try { await StripAsync(suite); await OlderAsync(suite); await AloneAsync(suite); await ArchiveAsync(suite); } finally { PracticeWorld.WithPersonal = false; }
     }
 
     static async Task StripAsync(Suite suite)
@@ -104,6 +105,37 @@ sealed class AccountStripChecks : IChecks
         PracticeWorld.WithPersonal = true; await using var w = await World.OpenAsync(suite, "older", profile); await World.SettleAsync(400);
         suite.Equal(3, AccountFace.Of(w.Desk.Work.Mailbox.Accounts, w.Desk.Pref).Count, "an older practice mailbox gets the personal account"); suite.Check(w.Service.Inspect(Sam).Count == before && w.Service.Inspect(Sam).Count(i => i.Unread) == unread, "and its other mail stays exactly as it was");
         suite.Check(w.Service.Inspect(Personal).Count > 8, "with its mail in it", w.Service.Inspect(Personal).Count.ToString());
+    }
+    interface IWhole : IMailProvider, IDirectory, ICalendar, IAutomaticReplies, IMailRules;
+    /// <summary>Lists one of two accounts the way classic Outlook lists an online archive: under the name and the address of the same person.</summary>
+    class WithArchive : DispatchProxy
+    {
+        IMailProvider inner = null!;
+        public static IMailProvider Over(IMailProvider inner) { var made = Create<IWhole, WithArchive>(); ((WithArchive)(object)made).inner = inner; return made; }
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            object? result; try { result = method!.Invoke(inner, args); } catch (TargetInvocationException ex) when (ex.InnerException != null) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ex.InnerException); throw; }
+            return method.Name == nameof(IMailProvider.AccountsAsync) ? Listed((Task<IReadOnlyList<Account>>)result!) : result;
+        }
+        static async Task<IReadOnlyList<Account>> Listed(Task<IReadOnlyList<Account>> asked)
+        {
+            var all = await asked; var mine = all.First(a => a.Id == Sam);
+            return Correspo.Live.OutlookSession.Parts([mine, .. all.Where(a => a.Id == Freelance).Select(a => a with { Name = "Online Archive - " + Sam, Address = mine.Address, Identities = mine.Identities })]);
+        }
+    }
+    /// <summary>"why am i seeing two email accounts?" Outlook had listed the online archive beside the mailbox.</summary>
+    static async Task ArchiveAsync(Suite suite)
+    {
+        Account One(string id, string address, bool shared = false) => new(id, id, new("Sam Haddad", address), []) { Shared = shared };
+        string Said(params Account[] all) => string.Join(" ", Correspo.Live.OutlookSession.Parts(all).Select(a => a.Id + (a.Own ? "" : a.Part ? "(part)" : "(shared)")));
+        suite.Equal("mail archive(part) old(part) other reports(shared) none", Said(One("mail", Sam), One("archive", Sam.ToUpperInvariant()), One("old", Sam), One("other", Freelance), One("reports", Reports, true), One("none", "")), "an archive and a data file of the same person are parts of the account, and other addresses, shared mailboxes and files without an address aren't");
+        await using var w = await World.OpenAsync(suite, "archive", wrap: WithArchive.Over); var main = w.Main; await w.IndexedAsync(); await World.SettleAsync(400); var accounts = w.Desk.Work.Mailbox.Accounts;
+        suite.Check(accounts.Count == 2 && accounts[1].Part && AccountFace.Of(accounts, w.Desk.Pref).Count <= 1 && !main.Accounts.IsVisible && !World.ById<Button>(main, "Nav.Accounts").IsVisible, "an archive is no second account: there is no strip and no button for it", $"{accounts.Count} listed, {AccountFace.Of(accounts, w.Desk.Pref).Count} shown");
+        suite.Check(main.Rows.Any(r => r.Key.Account == Freelance) && main.Rows.Any(r => r.Key.Account == Sam), "its mail is in the list with everything else"); suite.Check(World.All<MessageRowView>(main.List).All(r => !r.OwnerMark.IsVisible), "and no row says which of the two it is from");
+        if (!w.Desk.Pref.FoldersOpen) World.Click(World.ById<Button>(main, "Go.Folders")); await World.SettleAsync(300); suite.Check(World.All<Button>(main).Any(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "Go.Folder" && ((string)b.Tag).StartsWith(Freelance + "|", StringComparison.Ordinal)), "its folders can still be reached");
+        var old = main.Rows.First(r => r.Key.Account == Freelance); var draft = await w.Desk.ComposeAsync(main, ComposeMode.Reply, old.Row, null); await World.SettleAsync(500);
+        suite.Equal($"{Sam} {Sam}", $"{draft!.Account} {draft.From.Address}", "a reply to an email in the archive is written from the account it belongs to"); var senders = main.Compose!.FromMenu().OfType<MenuItem>().Select(i => (string)i.Header).ToList(); suite.Check(senders.Count > 0 && senders.Distinct().Count() == senders.Count && !senders.Any(h => h.Contains("Archive", StringComparison.Ordinal)), "and From offers each address once and no archive", string.Join(", ", senders)); await w.Desk.DiscardAsync(draft.Id);
+        suite.Check(World.Unhandled.Count == 0, "no unhandled errors with an archive", string.Join("\n", World.Unhandled.Take(3)));
     }
     static async Task AloneAsync(Suite suite)
     {

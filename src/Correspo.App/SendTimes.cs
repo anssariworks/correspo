@@ -22,11 +22,10 @@ public static class SendTimes
     }
     static int Days(DateTimeOffset at, DateTimeOffset now) => (at.ToLocalTime().Date - now.ToLocalTime().Date).Days;
     /// <summary>For a sentence that begins with "Goes out": "tomorrow at 8:00 AM", "on Monday at 8:00 AM".</summary>
-    /// <param name="clock">Another clock than that of Windows, for a sentence beside a field for the time.</param>
-    public static string Words(DateTimeOffset at, DateTimeOffset now, Func<DateTime, string>? clock = null)
+    public static string Words(DateTimeOffset at, DateTimeOffset now)
     {
         at = at.ToLocalTime();
-        return Days(at, now) switch { 0 => "today", 1 => "tomorrow", > 1 and < 7 => at.ToString("'on' dddd", CultureInfo.CurrentCulture), _ => at.ToString(at.Year == now.ToLocalTime().Year ? "'on' ddd d MMM" : "'on' ddd d MMM yyyy", CultureInfo.CurrentCulture) } + " at " + (clock ?? CalendarTime.Clock)(at.DateTime);
+        return Days(at, now) switch { 0 => "today", 1 => "tomorrow", > 1 and < 7 => at.ToString("'on' dddd", CultureInfo.CurrentCulture), _ => at.ToString(at.Year == now.ToLocalTime().Year ? "'on' ddd d MMM" : "'on' ddd d MMM yyyy", CultureInfo.CurrentCulture) } + " at " + CalendarTime.Clock(at.DateTime);
     }
     /// <summary>The same where there is little room.</summary>
     public static string Short(DateTimeOffset at, DateTimeOffset now)
@@ -92,10 +91,10 @@ sealed class SendTimeDialog : ToolDialog
         var work = owner.Desk.Work; var now = work.Now.LocalDateTime;
         // An hour from now, on the half hour, unless it has a time already.
         var from = start is { } set && set > work.Now ? set.LocalDateTime : now.Date.AddMinutes(Math.Ceiling((now.TimeOfDay.TotalMinutes + 60) / 30) * 30);
-        Day = MeetingForms.Date("Day", from.Date).Id("SendTime.Day"); Day.DisplayDateStart = now.Date; Time.Value = from.TimeOfDay; Day.Margin = new(0, 0, Space.X2, 0);
+        Day = MeetingForms.Date("Day", from.Date, CalendarBook.For(owner.Desk).Week).Id("SendTime.Day"); Day.DisplayDateStart = now.Date; Time.Value = from.TimeOfDay; Day.Margin = new(0, 0, Space.X2, 0);
         Put(Line(Day, Time)); var says = Put(Wrapped("", "Ink", Type.Body), Space.X4); Put(Wrapped(SendTimes.Who(work, account), "Sub", Type.Secondary), Space.X1);
         bool Good() => Day.SelectedDate != null && Time.Valid && At > work.Now;
-        void Say() { says.Text = Good() ? $"Goes out {SendTimes.Words(At, work.Now, CalendarTime.Clock24)}." : !Time.Valid ? "Enter a time such as 9:30 or 14:00." : "That time has passed. Choose a later one."; says.SetResourceReference(TextBlock.ForegroundProperty, Good() ? "Ink" : "Problem"); }
+        void Say() { says.Text = Good() ? $"Goes out {SendTimes.Words(At, work.Now)}." : !Time.Valid ? $"Enter a time such as {DayClock.Example}." : "That time has passed. Choose a later one."; says.SetResourceReference(TextBlock.ForegroundProperty, Good() ? "Ink" : "Problem"); }
         Day.SelectedDateChanged += (_, _) => Say(); Time.Changed += Say; Time.Righted += Say; Say();
         base.Add("Schedule", 0, () => { Time.Take(); Say(); return Good(); }, true); base.Add("Cancel", -1);
         Loaded += (_, _) => Time.Focus();

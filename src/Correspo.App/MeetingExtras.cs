@@ -174,12 +174,12 @@ public sealed partial class MeetingWindow
             var said = LabelText(told, "Sub", Type.Secondary); said.Margin = new(Space.X3, 0, 0, 0); var row = new DockPanel { Margin = new(0, 0, 0, Space.X1) }; row.DockIn(mark); row.DockIn(name); row.DockIn(said); row.Named($"{name.Text}, {told}"); row.Id("Event.Response"); responses.Children.Add(row);
             if (a.Proposed is not { } wish) continue;
             DateTime from = CalendarTime.In(wish.Start, book.Zone).DateTime, to = CalendarTime.In(wish.End, book.Zone).DateTime; bool taken = Start == wish.Start && End == wish.End;
-            var asked = Wrapped($"Proposes {CalendarTime.Range(from, to, false, book.Today, CalendarTime.Clock24)}" + (taken ? ". Send the update to move the meeting." : ""), "Ink", Type.Secondary); asked.VerticalAlignment = VerticalAlignment.Center; var line = new WrapPanel { Margin = new(Space.X5, -Space.X1, 0, Space.X1) }; line.Children.Add(asked);
+            var asked = Wrapped($"Proposes {CalendarTime.Range(from, to, false, book.Today)}" + (taken ? ". Send the update to move the meeting." : ""), "Ink", Type.Secondary); asked.VerticalAlignment = VerticalAlignment.Center; var line = new WrapPanel { Margin = new(Space.X5, -Space.X1, 0, Space.X1) }; line.Children.Add(asked);
             if (!taken && book.Obstacle == null) { var use = Btn("Use this time", LabelText("Use this time", "Accent", Type.Secondary), () => { Set(CalendarTime.In(wish.Start, zone).DateTime, CalendarTime.In(wish.End, zone).DateTime); Touch(); }).Id("Event.UseTime"); use.Named($"Use the time {name.Text} proposes"); use.ToolTip = null; use.Padding = new(Space.X2, Space.X1, Space.X2, Space.X1); use.Margin = new(Space.X1, 0, 0, 0); line.Children.Add(use); }
             responses.Children.Add(line);
         }
     }
-    string Stamp(DateTimeOffset at) { var t = CalendarTime.In(at, book.Zone).DateTime; return t.Date == book.Today ? CalendarTime.Clock24(t) : CalendarTime.Day(t) + ", " + CalendarTime.Clock24(t); }
+    string Stamp(DateTimeOffset at) { var t = CalendarTime.In(at, book.Zone).DateTime; return t.Date == book.Today ? CalendarTime.Clock(t) : CalendarTime.Day(t) + ", " + CalendarTime.Clock(t); }
 
     // ---- Drafts ------------------------------------------------------------------------------------------------------
 
@@ -194,7 +194,7 @@ public sealed partial class MeetingWindow
         // The last words may not have been heard of yet, and they are a change like any other.
         if (!fresh && !dirty) { if (editor != null && Ready) await editor.CatchUpAsync(); if (gone || !dirty) return true; if (busy) return false; }
         bars.Children.Clear();
-        if (allDay.IsChecked != true && (!start.Take() || !end.Take())) { Block("Enter times such as 9:30 or 14:00."); return false; }
+        if (allDay.IsChecked != true && (!start.Take() || !end.Take())) { Block($"Enter times such as {DayClock.Example}."); return false; }
         try
         {
             await ArrivedAsync(); await ReadBodyAsync(); keep.Stop(); var now = Snapshot(); drafted = true; dirty = false; book.KeepDraft(id, now); UnsavedEvent.Forget(book.Work, id); Reflect(); return true;
@@ -249,7 +249,7 @@ sealed class ForwardDialog : ToolDialog
     bool ready, checking;
     ForwardDialog(FrameWindow owner, CalendarBook book, CalendarEvent e) : base(owner, "Forward the invitation", 520)
     {
-        Put(Wrapped($"“{CalendarBook.TitleOf(e)}”, {book.When(book.Place(e), CalendarTime.Clock24)}." + (CalendarBook.Mine(e) ? "" : $" {e.Organizer.Display} is told who else is invited."), "Ink", Type.Body));
+        Put(Wrapped($"“{CalendarBook.TitleOf(e)}”, {book.When(book.Place(e))}." + (CalendarBook.Mine(e) ? "" : $" {e.Organizer.Display} is told who else is invited."), "Ink", Type.Body));
         To = new RecipientBox(owner.Desk, "To") { Account = e.Account }; To.Id("Forward.To"); To.Group = () => [To]; To.Changed += () => error.Text = ""; var label = Put(Tools.FieldLabel("To"), Space.X4); label.HorizontalAlignment = HorizontalAlignment.Left;
         Put(To, Space.X1);
         var words = Put(Tools.FieldLabel("Comment (optional)"), Space.X4); words.HorizontalAlignment = HorizontalAlignment.Left; Comment = Put(MeetingForms.Directed(MeetingForms.Lines("Comment").Id("Dialog.Comment")), Space.X1 + 2); Put(error, Space.X1 + 2);

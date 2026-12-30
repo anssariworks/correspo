@@ -65,7 +65,7 @@ public sealed partial class SurfaceEditorChecks : IChecks
             await Crash();
             reading = Record(() => view.HtmlAsync());
         }
-        var closing = await reading.WaitAsync(TimeSpan.FromSeconds(3));
+        var closing = await reading.WaitAsync(TimeSpan.FromSeconds(3 * Suite.Patience));
         suite.Equal(false, view.Ready, "A closed editor is no longer ready");
         suite.Check(closing is OperationCanceledException, "A read still waiting when the editor closes ends instead of hanging", closing?.GetType().Name ?? "no error");
     }
@@ -549,7 +549,7 @@ public sealed partial class SurfaceEditorChecks : IChecks
         await Settled(P("Hello <b>there</b><img src=\"x\">"), "Script and event handlers are dropped even if a cleaner lets them through");
 
         using var gate = new ManualResetEventSlim();
-        view.CleanPaste = _ => { gate.Wait(5000); return "<b>pasted</b>"; };
+        view.CleanPaste = _ => { gate.Wait((int)(5000 * Suite.Patience)); return "<b>pasted</b>"; };
         await Load(P("AZ"));
         await Select("s.collapse($('#editor').firstChild.firstChild,1)");
         await PasteAsync("x", "x");
@@ -1278,10 +1278,11 @@ public sealed partial class SurfaceEditorChecks : IChecks
         keys.Clear();
         foreach (var key in new[] { Key.Enter, Key.S, Key.K, Key.N, Key.B, Key.Z, Key.V, Key.R, Key.A }) stage.Chord(key, Key.LeftCtrl);
         stage.Chord(Key.M, Key.LeftCtrl, Key.LeftShift);
-        bool swallowed = stage.Chord(Key.S, Key.LeftAlt) && stage.Chord(Key.Left, Key.LeftAlt);
+        bool swallowed = stage.Chord(Key.S, Key.LeftAlt) && stage.Chord(Key.Up, Key.LeftAlt) && stage.Chord(Key.Left, Key.LeftAlt, Key.LeftShift);
+        bool travels = stage.Chord(Key.Left, Key.LeftAlt) && stage.Chord(Key.Right, Key.LeftAlt); // The application goes back and forward, and the page never does it by itself.
         bool typed = !stage.Chord(Key.E, Key.LeftCtrl, Key.LeftAlt) && !stage.Chord(Key.NumPad1, Key.LeftAlt); // AltGr+E types a character on some layouts, Alt with the number pad a character code
-        // Ctrl+Z is offered once the text has nothing left to take back, so that it can bring back a draft that was thrown away.
-        suite.Equal("Control+Return Control+S Control+K Control+N Control+Z Control-Shift+M swallowed typed", string.Join(' ', keys).Replace("Shift-Control", "Control-Shift") + (swallowed ? " swallowed" : " ALT REACHED THE PAGE") + (typed ? " typed" : " ALTGR LOST"), "Send, save, link and new mail are offered, formatting and typing are not, and Alt with a key reaches neither the page nor the application");
+        // Ctrl+Z belongs to the text, also when nothing is left to take back (owner, 29 December 2026: "Control Z to only do one thing when you have the compose window open, which is undo the text").
+        suite.Equal("Control+Return Control+S Control+K Control+N Control-Shift+M Alt+Left Alt+Right swallowed travels typed", string.Join(' ', keys).Replace("Shift-Control", "Control-Shift") + (swallowed ? " swallowed" : " ALT REACHED THE PAGE") + (travels ? " travels" : " BACK REACHED THE PAGE") + (typed ? " typed" : " ALTGR LOST"), "Send, save, link and new mail are offered, and back and forward. Formatting and typing are not, and Alt with any other key reaches neither the page nor the application");
         suite.Equal(0, stage.Escaped.Count, "No key typed in the editor is replayed to the window behind it");
         await stage.PressAsync("Ctrl+Enter");
         await stage.PressAsync("Ctrl+S");

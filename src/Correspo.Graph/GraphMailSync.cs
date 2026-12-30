@@ -239,14 +239,14 @@ internal sealed class GraphMailSync(GraphClient client, GraphMailFolders tree, A
         var full = messages.Where(m => Yes(m, "hasAttachments")).Select(m => Text(m, "id")).ToArray();
         var files = new Dictionary<string, string[]>(StringComparer.Ordinal);
         // Without this selection the service would send every file along.
-        async Task<IEnumerable<(string Id, Reply Reply)>> Names(string more) => full.Zip(await client.BatchAsync([.. full.Select(id => Call.Get($"me/messages/{Id(id)}/attachments?$select=id,name,isInline{more}&$top=100"))], cancel).ConfigureAwait(false));
+        async Task<IEnumerable<(string Id, Reply Reply)>> Names(string more) => full.Zip(await client.BatchAsync([.. full.Select(id => Call.Get($"me/messages/{Id(id)}/attachments?$select=id,name,contentType,isInline{more}&$top=100"))], cancel).ConfigureAwait(false));
         // The id tells a picture that was left behind from one that was attached. A service that doesn't know the question is asked without it.
         var named = learned.NoPictureIds ? await Names("").ConfigureAwait(false) : await Names(",microsoft.graph.fileAttachment/contentId").ConfigureAwait(false);
         if (!learned.NoPictureIds && named.Any(n => n.Reply.Problem is { Status: 400 })) { learned.NoPictureIds = true; named = await Names("").ConfigureAwait(false); }
         foreach (var (id, reply) in named)
             if (reply.Problem is { } problem && IsDown(problem)) throw problem;
             else if (reply.Problem != null) halves.Add(id);
-            else files[id] = [.. List(reply.Body, "value").Where(a => !Yes(a, "isInline") && !AttachmentInfo.IsLeftover(Text(a, "name").Trim(), Known(a, "contentId"))).Select(FileName).Where(n => n.Length > 0)];
+            else files[id] = [.. List(reply.Body, "value").Where(Listed).Select(FileName).Where(n => n.Length > 0)];
         // What the service knows as read was read. Marked as unread there later on, it is unread. And a reminder goes with its flag.
         void Settle(string part, Func<JsonElement, bool> over, Func<Note, Note> change) => notes.Change(messages.Where(m => Part(m, part) != null && over(m)).Select(m => Text(m, "id")).Where(id => notes[id] != null), (_, note) => change(note));
         Settle("isRead", m => Yes(m, "isRead"), note => note with { Read = false });
@@ -254,6 +254,8 @@ internal sealed class GraphMailSync(GraphClient client, GraphMailFolders tree, A
         return [.. messages.Select(m => GraphMailMapping.Header(m, folder(m), owner, clock.LocalTimeZone, files.GetValueOrDefault(Text(m, "id")) ?? [], notes[Text(m, "id")])).OrderByDescending(h => h.Date)];
     }
 
+    /// <summary>The rule of the open email. The service calls a PDF part of the text when its sender did, and it is a file all the same.</summary>
+    static bool Listed(JsonElement a) => new AttachmentInfo("", Text(a, "name").Trim(), Text(a, "contentType").ToLowerInvariant(), 0, Yes(a, "isInline"), Known(a, "contentId"), Text(a, "@odata.type").EndsWith("itemAttachment", StringComparison.OrdinalIgnoreCase) ? AttachmentKind.Message : AttachmentKind.File).Listed;
     static string FileName(JsonElement a) => Text(a, "name").Trim() is { Length: > 0 } name && Text(a, "@odata.type").EndsWith("itemAttachment", StringComparison.OrdinalIgnoreCase) && !name.EndsWith(".eml", StringComparison.OrdinalIgnoreCase)
         ? name + ".eml" : Text(a, "name").Trim();
 

@@ -16,7 +16,8 @@ public abstract class RowItem : INotifyPropertyChanged
     public abstract string Spoken { get; }
     public int Position { get; set; }
     public int SetSize { get; set; }
-    protected void Refresh() => PropertyChanged?.Invoke(this, new(null));
+    /// <summary>Has what is shown and spoken of it written anew, for a change that isn't in the row itself, such as the clock.</summary>
+    protected internal void Refresh() => PropertyChanged?.Invoke(this, new(null));
 }
 
 /// <summary>How message rows are drawn in one list. The sizes follow Compact here and not the shell's own density, because the preferences show a sample of a choice that isn't applied yet.</summary>
@@ -74,7 +75,7 @@ public sealed class MessageItem(MessageRow row, DateTimeOffset now) : RowItem
     }
     public bool Update(MessageRow next, DateTimeOffset time)
     {
-        // Of the clock, a row shows only which day it is read on: "Yesterday" was "14:05" the day before.
+        // Of the clock, a row shows only which day it is read on: "Mon 14:05" was "14:05" on the day itself.
         bool changed = !Same(Row, next) || Day(Now) != Day(time);
         Row = next; Now = time;
         if (changed) Refresh();
@@ -282,7 +283,7 @@ public sealed class VirtualList : ListBox, System.Windows.Controls.Primitives.IC
 /// <summary>The name of a part of the list on the thin line that begins it. It belongs to the row under it but not to what is chosen or pressed there. Rows without one make nothing for it.</summary>
 public sealed class RowHeading : DockPanel
 {
-    TextBlock? word; Border? line; MessageItem? item;
+    TextBlock? word; MessageItem? item;
     public RowHeading()
     {
         IsHitTestVisible = false; Visibility = Visibility.Collapsed;
@@ -299,8 +300,7 @@ public sealed class RowHeading : DockPanel
         if (item?.Head is not { } head || GetValue(MessageRowView.LookProperty) is not RowLook look) { if (Visibility != Visibility.Collapsed) { Visibility = Visibility.Collapsed; this.Remeasure(); } return; }
         if (word == null)
         {
-            word = LabelText("", "Sub", Type.Secondary); word.VerticalAlignment = VerticalAlignment.Center; word.Margin = new(0, 0, Space.X3, 0); AutomationProperties.SetHeadingLevel(word, AutomationHeadingLevel.Level2);
-            line = new Border { Height = 1, VerticalAlignment = VerticalAlignment.Center, SnapsToDevicePixels = true }.Tint("PartLine"); this.DockIn(word); this.DockIn(line);
+            word = LabelText("", "Sub", Type.Secondary); word.VerticalAlignment = VerticalAlignment.Center; word.Margin = new(0, 0, Space.X3, 0); AutomationProperties.SetHeadingLevel(word, AutomationHeadingLevel.Level2); this.DockIn(word);
         }
         // From the left edge of the circles to the right edge of the times. The row's inset and its outline come before both.
         double inset = ((Thickness)Application.Current.Resources["RowInset"]).Left + 1;

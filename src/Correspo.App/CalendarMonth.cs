@@ -77,7 +77,8 @@ public sealed class CalendarMonth : CalendarPane
             }
             foreach (var s in spots.Where(s => Enumerable.Range(s.From, s.To - s.From + 1).All(d => s.Lane < Visible(d))))
             {
-                var b = Add(s.Item, BlockShape.Line, s.Item.Banner || w < 96 ? null : CalendarTime.Clock(s.Item.Start));
+                // Where the time would leave the title no room, the title has it all. "2:00 PM" takes more than "14:00".
+                var b = Add(s.Item, BlockShape.Line, s.Item.Banner || w < (DayClock.Now == Hours.Twelve ? 120 : 96) ? null : CalendarTime.Clock(s.Item.Start));
                 b.Width = Math.Max(4, (s.To - s.From + 1) * w - 6); b.Height = Lane - 2; Put(b, s.From * w + 3, y + Head + s.Lane * Lane);
                 if (Chosen == s.Item.Key) b.Selected = true;
                 b.MouseLeftButtonDown += (_, e) => { e.Handled = true; if (e.ClickCount == 1) Press(e.GetPosition(sheet), b); };

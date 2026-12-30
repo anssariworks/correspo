@@ -69,7 +69,8 @@ sealed class FindingChecks : IChecks
         main.Reader.OpenFind(); box.Text = "the"; World.Key(box, Key.Escape); suite.Equal(0, await Marks(), "a search closed at once leaves no marks");
         // Other colours draw the same email anew, and the search goes on in it.
         main.Reader.OpenFind(); await Type(box, "the"); await World.UntilAsync(() => result.Text.Contains(" of ", StringComparison.Ordinal), "the count", 8); w.Desk.Pref.ReaderZoom = 1.1; w.Desk.Pref.Theme = "Navy"; w.Desk.Restyle();
-        suite.Check(await Marks() > 20 && main.Reader.Finding, "an email drawn anew keeps the search that is open over it"); World.Key(box, Key.Escape); suite.Equal(0, await Marks(), "and closing it then takes the marks away");
+        int anew = await Marks(); for (int i = 0; i < 8 && anew <= 20; i++) anew = await Marks();
+        suite.Check(anew > 20 && main.Reader.Finding, "an email drawn anew keeps the search that is open over it"); World.Key(box, Key.Escape); suite.Equal(0, await Marks(), "and closing it then takes the marks away");
         // An answer is written while the search is on.
         main.Reader.OpenFind(); await Type(box, "the"); await World.UntilAsync(() => result.Text.Contains(" of ", StringComparison.Ordinal), "the count", 8);
         await Commands.RunAsync(main, MailCommand.Reply, [read.Row]); await World.UntilAsync(() => main.Compose is { IsVisible: true, Ready: true }, "the answer"); await World.SettleAsync(500);

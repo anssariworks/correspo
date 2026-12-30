@@ -73,7 +73,7 @@ sealed class WritingFontChecks : IChecks
 
         // A font of somebody else's PC.
         await v.Editor.InsertHtmlAsync("<p style=\"font-family:'No Such Letters',Calibri\">From another PC</p>"); await v.Editor.ExecAsync(Correspo.Surface.EditorCommand.SelectAll); v.Editor.Focus(); await World.SoonAsync(() => box.Text == "No Such Letters");
-        suite.Check(box.Text == "No Such Letters" && box.ToolTip as string == ComposeView.Missing("No Such Letters") && AutomationProperties.GetHelpText(box).Contains("isn’t on this PC", StringComparison.Ordinal), "a font this PC lacks keeps its name, and the box says that another is shown", $"{box.Text} {box.ToolTip}"); await World.ShotAsync(main, Path.Combine(suite.Evidence, "font-missing.png"));
+        suite.Check(box.Text == "No Such Letters" && box.ToolTip as string == ToolBand.Missing("No Such Letters") && AutomationProperties.GetHelpText(box).Contains("isn’t on this PC", StringComparison.Ordinal), "a font this PC lacks keeps its name, and the box says that another is shown", $"{box.Text} {box.ToolTip}"); await World.ShotAsync(main, Path.Combine(suite.Evidence, "font-missing.png"));
         await v.Editor.ExecAsync(Correspo.Surface.EditorCommand.SelectAll); box.SelectedItem = "Arial"; await World.SoonAsync(() => box.ToolTip == null); suite.Check(box.ToolTip == null && box.Text == "Arial", "with another font the note is gone", box.Text); await main.CloseDraftAsync(main.Drafts.Single());
 
         // One that was installed for this person alone, as Aptos would be. Windows keeps those elsewhere, and not every program looks there.

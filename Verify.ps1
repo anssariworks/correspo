@@ -8,11 +8,13 @@ The person at this PC goes first: the run stays below the priority of ordinary p
 Windows of the checks open on a desktop of their own (Quiet.ps1), so nothing appears on screen and the keyboard stays with the person.
 The few checks that read real screen pixels or the clipboard report "untested" there. Run those on screen, briefly:
   .\Verify.ps1 -Visible -Area "Reader on screen","Editor surface"
+While nobody works on this PC, -Full uses all of the processor and up to four areas at a time. The memory rule stays, and so does measuring speed alone.
 #>
 [CmdletBinding()]
-param([string[]]$Area, [int]$Lanes=2, [int]$LimitMinutes=12, [string]$Build='Verify', [switch]$Quiet, [switch]$Visible, [switch]$Keep)
+param([string[]]$Area, [int]$Lanes=2, [int]$LimitMinutes=12, [string]$Build='Verify', [switch]$Quiet, [switch]$Visible, [switch]$Keep, [switch]$Full)
 
 $ErrorActionPreference='Stop'
+if($Full -and !$PSBoundParameters.ContainsKey('Lanes')){ $Lanes=4 }
 $env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
 $dotnet=Join-Path $PSScriptRoot '.tools\dotnet\dotnet.exe'
 if(!(Test-Path -LiteralPath $dotnet)){ $dotnet=(Get-Command dotnet.exe).Source }
@@ -46,8 +48,8 @@ $alone=[Collections.Generic.List[object]]@($known | Where-Object Alone)
 $running=[Collections.Generic.List[object]]::new(); $done=@(); $clock=[Diagnostics.Stopwatch]::StartNew()
 function Start-Area($item){
     $slug=$item.Area -replace '[^\w]+','-'
-    if($offScreen){ $p=Start-Quiet -CommandLine "`"$exe`" --area `"$($item.Area)`" --workspace `"$work\$slug`" --evidence `"$parts\$slug`"" -Output "$parts\$slug.log" -ErrorFile "$parts\$slug.err" -Directory $PSScriptRoot -WholeProcessor:$item.Alone }
-    else { $p=Start-Process -FilePath $exe -ArgumentList '--area',"`"$($item.Area)`"",'--workspace',"`"$work\$slug`"",'--evidence',"`"$parts\$slug`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$parts\$slug.log" -RedirectStandardError "$parts\$slug.err"; [Correspo.QuietDesktop]::Hold($p.Handle,$item.Alone) }
+    if($offScreen){ $p=Start-Quiet -CommandLine "`"$exe`" --area `"$($item.Area)`" --workspace `"$work\$slug`" --evidence `"$parts\$slug`"" -Output "$parts\$slug.log" -ErrorFile "$parts\$slug.err" -Directory $PSScriptRoot -WholeProcessor:($item.Alone -or $Full) }
+    else { $p=Start-Process -FilePath $exe -ArgumentList '--area',"`"$($item.Area)`"",'--workspace',"`"$work\$slug`"",'--evidence',"`"$parts\$slug`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$parts\$slug.log" -RedirectStandardError "$parts\$slug.err"; [Correspo.QuietDesktop]::Hold($p.Handle,($item.Alone -or $Full)) }
     $null=$p.Handle
     [pscustomobject]@{Item=$item;Slug=$slug;Process=$p;Since=[DateTime]::UtcNow;Hung=$false}
 }
@@ -68,7 +70,7 @@ while($queue.Count -or $alone.Count -or $running.Count){
 $passed=0;$failed=0;$untested=0;$bad=@();$metrics=[ordered]@{};$areas=@();$times=[ordered]@{}
 foreach($run in $done | Sort-Object { $_.Item.Area }){
     $times[$run.Item.Area]=[Math]::Round($run.Seconds,1)
-    if(!$run.Result){ $failed++; $bad+="$($run.Item.Area): $(if($run.Hung){"stopped after $LimitMinutes minutes"}else{'ended without a result'})"; continue }
+    if(!$run.Result){ $failed++; $bad+="$($run.Item.Area): $(if($run.Hung){"stopped after $LimitMinutes minutes"}else{"ended without a result, with code 0x$('{0:X}' -f $run.Process.ExitCode). $(Get-Content "$parts\$($run.Slug).err" -Raw -ErrorAction SilentlyContinue)"})"; continue }
     $passed+=$run.Result.passed; $failed+=$run.Result.failed; $untested+=$run.Result.untested
     $areas+=[pscustomobject]@{area=$run.Item.Area;passed=$run.Result.passed;failed=$run.Result.failed;untested=$run.Result.untested;seconds=[Math]::Round($run.Seconds,1)}
     $run.Result.outcomes | Where-Object State -eq 'FAIL' | ForEach-Object { $bad+="$($_.Area): $($_.Id)  $($_.Detail)" }

@@ -8,17 +8,32 @@ namespace Correspo.Formats;
 
 /// <summary>
 /// Takes the lines with hidden recipients out of a message, however deeply it lies inside others and also where one is packed as a file. Every other byte stays as it is.
-/// One rule for whatever leaves this PC: an attached email, a saved email that is attached as a file, and the message a service is given.
+/// One rule for whatever leaves this PC: an attached email, a saved email that is attached as a file, also Outlook's own kind and also inside a zip file, and the message a service is given.
 /// </summary>
 static class HiddenRecipients
 {
     /// <summary>Each packing makes a message a third larger, so nothing real comes near this.</summary>
     const int Deepest = 24;
 
-    /// <returns>The same array when there was nothing to take out.</returns>
-    public static byte[] Without(byte[] mime) => Without(mime, 0);
+    /// <summary>What one attachment may cost. A zip file can be made to unpack without end, and nothing real comes near this either.</summary>
+    internal sealed class Effort { public int Depth; public long Left = 1L << 30; }
 
-    static byte[] Without(byte[] mime, int depth)
+    /// <returns>The same array when there was nothing to take out.</returns>
+    public static byte[] Without(byte[] mime) => Without(mime, new Effort());
+    /// <summary>A file on its way out. Emails lose their hidden recipients, whichever program saved them and also where they lie in a zip file. Everything else is not looked into.</summary>
+    /// <returns>The same array when there was nothing to take out.</returns>
+    public static byte[] Without(string name, string type, byte[] file) => Without(name, type, file, new Effort());
+    internal static byte[] Without(string name, string type, byte[] file, Effort effort)
+    {
+        if (effort.Depth >= Deepest) return file;
+        effort.Depth++;
+        try { return OutlookFile.Is(file) ? OutlookFile.Without(file, effort) : ZipFiles.Is(name, type, file) ? ZipFiles.Without(file, effort) : IsMessage(name, type) ? Without(file, effort) : file; }
+        finally { effort.Depth--; }
+    }
+    /// <summary>Whether a file with this name may be an email or hold one. Its content decides.</summary>
+    public static bool Concerns(string name, string type) => IsMessage(name, type) || OutlookFile.Named(name, type) || ZipFiles.Named(name, type);
+
+    static byte[] Without(byte[] mime, Effort effort)
     {
         var places = new Places();
         try { using var stream = new MemoryStream(mime, false); new Finder(stream, places).ReadMessage(); }
@@ -27,7 +42,7 @@ static class HiddenRecipients
         if (!places.Heads.Contains(0)) places.Heads.Add(0);
         var changes = new List<(int From, int To, byte[] New)>();
         foreach (long head in places.Heads) Lines(mime, (int)head, changes);
-        if (depth < Deepest) foreach (var (head, from, to) in places.Files) if (Packed(mime, (int)head, (int)from, (int)to, depth) is { } made) changes.Add(((int)from, (int)to, made));
+        foreach (var (head, from, to) in places.Files) if (Packed(mime, (int)head, (int)from, (int)to, effort) is { } made) changes.Add(((int)from, (int)to, made));
         if (changes.Count == 0) return mime;
 
         using var kept = new MemoryStream(mime.Length); int at = 0;
@@ -41,7 +56,7 @@ static class HiddenRecipients
     }
 
     /// <summary>The lines to take out of the header that begins here. It ends at the first empty line.</summary>
-    static void Lines(byte[] mime, int at, List<(int, int, byte[])> changes)
+    static void Lines(byte[] mime, int at, List<(int From, int To, byte[] New)> changes)
     {
         bool hidden = false;
         while (at < mime.Length)
@@ -55,17 +70,27 @@ static class HiddenRecipients
         }
     }
 
+    /// <summary>The header of a message as a text, without those lines. The same text when there were none.</summary>
+    internal static string Lines(string header)
+    {
+        var bytes = Encoding.UTF8.GetBytes(header); var changes = new List<(int From, int To, byte[] New)>(); Lines(bytes, 0, changes);
+        if (changes.Count == 0) return header;
+        using var kept = new MemoryStream(); int at = 0;
+        foreach (var (from, to, _) in changes) { kept.Write(bytes, at, from - at); at = to; }
+        kept.Write(bytes, at, bytes.Length - at); return Encoding.UTF8.GetString(kept.GetBuffer(), 0, (int)kept.Length);
+    }
+
     /// <summary>A message that travels as a file inside this one, without its hidden recipients. Null when nothing had to be taken out, or when it is no message.</summary>
-    static byte[]? Packed(byte[] mime, int head, int from, int to, int depth)
+    static byte[]? Packed(byte[] mime, int head, int from, int to, Effort effort)
     {
         HeaderList headers;
         try { using var lines = new MemoryStream(mime, head, from - head, false); headers = HeaderList.Load(lines); } catch (FormatException) { return null; }
         var type = ContentType.TryParse(headers[HeaderId.ContentType] ?? "", out var given) ? given : new("application", "octet-stream");
         string name = (ContentDisposition.TryParse(headers[HeaderId.ContentDisposition] ?? "", out var place) ? place.FileName : null) ?? type.Name ?? "";
-        if (!IsMessage(name, type.MimeType)) return null;
+        if (!Concerns(name, type.MimeType)) return null;
         MimeUtils.TryParse(headers[HeaderId.ContentTransferEncoding] ?? "", out ContentEncoding encoding);
         byte[] inside; using (var open = new MemoryStream()) { new MimeContent(new MemoryStream(mime, from, to - from, false), encoding).DecodeTo(open); inside = open.ToArray(); }
-        var clean = Without(inside, depth + 1);
+        var clean = Without(name, type.MimeType, inside, effort);
         if (ReferenceEquals(clean, inside)) return null;
         using var made = new MemoryStream();
         if (encoding is ContentEncoding.Base64 or ContentEncoding.QuotedPrintable or ContentEncoding.UUEncode)

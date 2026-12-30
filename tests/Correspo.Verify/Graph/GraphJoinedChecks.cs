@@ -37,6 +37,6 @@ sealed class GraphJoinedChecks : IChecks
         var made = await provider.SaveEventAsync(new CalendarEvent { Account = "m1", Id = "", Uid = Guid.NewGuid().ToString("N"), Title = "Page turn", Start = DateTimeOffset.UtcNow.AddHours(2), End = DateTimeOffset.UtcNow.AddHours(3), TimeZone = "UTC", Organizer = owner.Address, MyResponse = ResponseStatus.Organizer }, SeriesScope.WholeSeries, false, default);
         suite.Check(made.Id.Length > 0 && await Until(() => told > quiet), "a meeting that wasn't there before is noticed", $"{other.Events.Count} events, asked {other.Count("GET", "calendarView")} times, last {other.Last("GET", "calendarView").Query}"); int asked = other.Count("GET", "calendarView"); await Until(() => other.Count("GET", "calendarView") > asked + 1); int now = told; await Task.Delay(900); suite.Equal(now, told, "and noticed once");
         await provider.DisposeAsync(); await Task.Delay(100); asked = other.Count("GET", "calendarView"); await Task.Delay(900); suite.Equal(asked, other.Count("GET", "calendarView"), "a closed mailbox asks nothing any more");
-        static async Task<bool> Until(Func<bool> so) { var end = DateTime.UtcNow.AddSeconds(6); while (!so() && DateTime.UtcNow < end) await Task.Delay(20); return so(); }
+        static async Task<bool> Until(Func<bool> so) { var end = DateTime.UtcNow.AddSeconds(6 * Suite.Patience); while (!so() && DateTime.UtcNow < end) await Task.Delay(20); return so(); }
     }
 }

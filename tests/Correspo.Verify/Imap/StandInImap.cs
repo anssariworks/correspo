@@ -393,7 +393,8 @@ sealed class StandInImap(StandIn server, Wire wire)
         try
         {
             wire.Say("+ idling"); await wire.FlushAsync(cancel);
-            var end = wire.LineAsync(cancel);
+            // Where the connection ends first, nobody asks for this line any more. What became of it is looked at all the same.
+            var end = wire.LineAsync(cancel); _ = end.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
             while (true)
             {
                 News(false); await wire.FlushAsync(cancel);

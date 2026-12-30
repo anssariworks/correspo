@@ -78,7 +78,7 @@ sealed class CalendarReminders
             if ((book.State.Remind || book.Desk.Pref.QuietMeetings) && (stale || (now - loaded).Duration() > TimeSpan.FromMinutes(30)))
             {
                 // Shared calendars belong to a team, so their events don't call for the user's attention.
-                var own = book.Accounts.Where(a => !a.Shared).Select(a => a.Id).ToList(); stale = false;
+                var own = book.Accounts.Where(a => a.Own).Select(a => a.Id).ToList(); stale = false;
                 var from = book.Today.AddDays(-Math.Clamp((int)Math.Ceiling((now - book.State.Checked).TotalDays) + 1, 2, Longest));
                 var found = await book.FetchAsync(from, book.Today.AddDays(16), own, book.Work.Life);
                 upcoming = found.Or(upcoming, true); loaded = now; if (found.Problem != null) stale = true;
@@ -138,7 +138,7 @@ sealed class ReminderWindow : FrameWindow
     List<Reminder> items = []; bool placed;
     internal IReadOnlyList<Reminder> Items => items; internal ListBox List => list; internal Button Snooze => snooze; internal Button Dismiss => dismiss; internal Button DismissAll => all; internal ComboBox Wait => wait;
 
-    public ReminderWindow(CalendarBook book, CalendarReminders owner) : base(book.Desk, "Reminders", 592, 300, 360, 220)
+    public ReminderWindow(CalendarBook book, CalendarReminders owner) : base(book.Desk, "Reminders", Wide, High, 360, 220)
     {
         this.book = book; this.owner = owner; ShowActivated = false; Topmost = true; WindowStartupLocation = WindowStartupLocation.Manual; ShowInTaskbar = true;
         caption = Caption("Reminders", Icons.Bell);
@@ -153,10 +153,20 @@ sealed class ReminderWindow : FrameWindow
         Root.DockIn(foot, Dock.Bottom); var paper = new Border { Child = list, Margin = new(Space.X3, Space.X1, Space.X3, 0), BorderThickness = new(1) }.Tint("Paper"); paper.SetResourceReference(Border.BorderBrushProperty, "Line"); paper.SetResourceReference(Border.CornerRadiusProperty, "ControlRadius"); Root.DockIn(paper);
         list.SelectionChanged += (_, _) => Fit(); list.MouseDoubleClick += (_, e) => { if (e.ChangedButton == MouseButton.Left && Chosen is [var one]) Open(one); };
         PreviewKeyDown += (_, e) => { if (e.OriginalSource is not ListBoxItem) return; if (e.Key == Key.Enter) { e.Handled = true; if (Chosen is [var one]) Open(one); } else if (e.Key == Key.Delete) { e.Handled = true; Raise(dismiss); } };
-        Loaded += (_, _) => { if (placed) return; placed = true; var area = SystemParameters.WorkArea; Left = area.Right - ActualWidth - Edge; Top = area.Bottom - ActualHeight - Edge; };
+        Loaded += (_, _) => { if (placed) return; placed = true; Corner(ActualWidth, ActualHeight); }; FitText();
         // Closing the window puts everything off for a while instead of losing it.
         Closing += (_, _) => { if (items.Count > 0 && !book.Work.Life.IsCancellationRequested && owner.Due() is { Count: > 0 } left) owner.Leave(left); };
     }
+    const double Wide = 592, High = 300; double fitted;
+    void Corner(double width, double height) { var area = SystemParameters.WorkArea; Left = area.Right - width - Edge; Top = area.Bottom - height - Edge; }
+    /// <summary>Larger text needs a larger window, as in every dialog, or there is room for one reminder only. It stays in its corner.</summary>
+    void FitText()
+    {
+        if (fitted == TextScale) return; fitted = TextScale; var area = SystemParameters.WorkArea;
+        Width = Math.Min(Wide * TextScale, area.Width - Edge * 2); Height = Math.Min(High * TextScale, area.Height - Edge * 2); if (placed) Corner(Width, Height);
+    }
+    // The text size can change while it is open.
+    protected override void Restyle() => FitText();
     /// <summary>Everything but an event's name leaves the user where they are: the main window stays as it is, and when this one closes the program they came from is in front again.</summary>
     protected override bool Returns => false;
     IntPtr came;
@@ -192,7 +202,7 @@ sealed class ReminderWindow : FrameWindow
             var name = LabelText("", "Ink", Type.Body, true); name.Bidi(owner.Title(i));
             var title = new Button { Style = (Style)Application.Current.FindResource("Link"), Content = name, Focusable = false, HorizontalAlignment = HorizontalAlignment.Left, Tag = i }.Named("Open " + owner.Title(i)).Id("Reminder.Open"); title.Click += (_, _) => Open(i);
             title.MouseEnter += (_, _) => name.TextDecorations = TextDecorations.Underline; title.MouseLeave += (_, _) => name.TextDecorations = null; var left = LabelText(owner.Until(i), "Accent", Type.Secondary); left.Margin = new(Space.X3, 0, 0, 0);
-            var detail = LabelText("", "Sub", Type.Secondary); detail.Bidi(owner.Detail(i)); detail.Margin = new(0, 2, 0, 0);
+            var detail = LabelText("", "Sub", Type.Secondary); detail.Bidi(owner.Detail(i)); detail.Margin = new(0, 2, 0, 0); detail.TextWrapping = TextWrapping.Wrap; detail.TextTrimming = TextTrimming.None; // Where a meeting is has to be readable whole.
             var text = new StackPanel(); text.Children.Add(title); text.Children.Add(detail);
             var row = new DockPanel { Margin = new(Space.X2, Space.X2, Space.X3, Space.X2) }; row.DockIn(left, Dock.Right); if (i.Mail != null) { var flag = FlagOf(FlagShape.Filled, 16); flag.Margin = new(0, 0, Space.X3, 0); row.DockIn(flag); } row.DockIn(text);
             list.Items.Add(new ListBoxItem { Content = row, Tag = i, IsSelected = kept.Contains(i.Key), Focusable = true, FocusVisualStyle = null, HorizontalContentAlignment = HorizontalAlignment.Stretch, Style = (Style)Application.Current.FindResource("Suggestion") }.Named(string.Join(", ", new[] { owner.Title(i), owner.Until(i), owner.Detail(i) }.Where(t => t.Length > 0))));

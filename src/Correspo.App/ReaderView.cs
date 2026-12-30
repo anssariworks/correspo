@@ -33,6 +33,8 @@ public sealed partial class ReaderView : Grid, IDisposable
     readonly Action<ReadText> readable;
     readonly StackPanel bars = new(), actions = Line();
     readonly Dictionary<string, (string Id, int Count)> subjects = [];
+    /// <summary>What the text of an email keeps for itself when it has very many files.</summary>
+    const double LeastText = 72;
     readonly AttachmentStrip files;
     readonly Border failure = new() { Visibility = Visibility.Collapsed };
     readonly WaitView wait;
@@ -122,6 +124,9 @@ public sealed partial class ReaderView : Grid, IDisposable
         who.Children.Add(sender); who.Children.Add(expand);
         line.DockIn(face); line.DockIn(who);
         Seat(); page.SizeChanged += (_, e) => { if (e.WidthChanged) Shape(); };
+        // The files have all the height that is left once the header stands and a few lines of the text can be read.
+        void Files() { if (page.ActualHeight > 0) files.Most = page.ActualHeight - new FrameworkElement[] { top, line, bars, find }.Where(p => p.IsVisible).Sum(p => p.ActualHeight + p.Margin.Top + p.Margin.Bottom) - files.Margin.Top - files.Margin.Bottom - 1 - LeastText; }
+        foreach (var part in new FrameworkElement[] { page, top, line, bars, find }) part.SizeChanged += (_, _) => Files();
 
         BuildFind();
         page.DockIn(top, Dock.Top); page.DockIn(line, Dock.Top); page.DockIn(bars, Dock.Top); page.DockIn(find, Dock.Top); page.DockIn(Rule(), Dock.Top); page.DockIn(files, Dock.Top);
@@ -166,8 +171,8 @@ public sealed partial class ReaderView : Grid, IDisposable
         // Every edge of the header comes from the same few measures, so a change of density moves all of it together.
         double side = Metric.ReaderSide, text = Metric.ReaderText - PageSide;
         line.Margin = new(side, 0, side, Space.X4);
-        // The files belong to what was sent, so they stand under the line, at the top of the message.
-        find.Margin = new(side, 0, side, Space.X2); files.Margin = new(side, Space.X3, side, 0); Inset(bars);
+        // The files belong to what was sent, so they stand under the line, at the top of the message. The page scrolls away under them, so the air between the two is theirs.
+        find.Margin = new(side, 0, side, Space.X2); files.Margin = new(side, Space.X3, side, Space.X3); Inset(bars);
         face.Width = face.Height = Metric.Command + Space.X1; face.CornerRadius = new(face.Width / 2);
         Edges(); Shape();
         body.Margin = new(text, 0, text, Pref.Rounded ? Space.X3 : 0);

@@ -13,7 +13,7 @@ namespace Correspo.Verify;
 sealed class WishChecks : IChecks
 {
     public string Area => "Bring back, open and paste";
-    public int Minimum => 22;
+    public int Minimum => 24;
 
     public async Task RunAsync(Suite s)
     {
@@ -63,11 +63,16 @@ sealed class WishChecks : IChecks
         {
             await w.DeliverAsync(Mail.Jonas, Mail.Sam, "Files to open", "<p>Two files</p>", [("Site plan.pdf", [37, 80, 68, 70]), ("setup.exe", [77, 90, 3, 4])]); await main.NavigateAsync(new Place(ListScope.Latest)); await World.UntilAsync(() => main.Rows.Any(r => r.Header.Subject == "Files to open"), "the mail", 20);
             await main.OpenAsync(main.Rows.First(r => r.Header.Subject == "Files to open")); await World.UntilAsync(() => main.Reader.Files.Items.Count == 2, "the files"); var files = main.Reader.Files;
+            // The page scrolls away under the files, so the air between the two has to be outside of the page.
+            var reader = main.Reader; var page = World.All<MailReaderView>(reader).Single(); await World.SettleAsync(200);
+            double Under(UIElement e) => e.TranslatePoint(new(0, e.RenderSize.Height), reader).Y; double chip = World.All<Border>(files).Where(b => b.IsVisible && b.ActualHeight > 20).Max(Under), text = page.TranslatePoint(new(0, 0), reader).Y; s.Check(text - chip is >= 10 and <= 24, "while reading there is air between the attachments and the text too, also when the text is scrolled", $"{text - chip:0.#}");
+            foreach (var row in main.Rows.Where(r => r.Header.AttachmentNames.Count == 0).Take(1)) { await main.OpenAsync(row); await World.SettleAsync(200); s.Check(!files.IsVisible || files.ActualHeight == 0, "an email without files has no gap for them"); }
+            await main.OpenAsync(main.Rows.First(r => r.Header.Subject == "Files to open")); await World.UntilAsync(() => files.Items.Count == 2, "the files again");
             async Task Save(int i) { AttachmentStrip.SavePath = n => Path.Combine(folder, n); try { await files.SaveAsync(files.Items[i]); } finally { AttachmentStrip.SavePath = null; } await World.SettleAsync(150); }
-            await Save(0); s.Check(main.StatusFirst.IsVisible && Writing.Words(main.StatusFirst) == "Open" && Writing.Words(main.StatusAction) == "Show in folder" && opened.Count == 0, "a file that was saved offers to be opened, next to its folder, and nothing opens by itself"); await World.ShotAsync(main, Path.Combine(s.Evidence, "saved-open.png"));
-            World.Click(main.StatusFirst); await World.UntilAsync(() => opened.Count == 1, "the file"); s.Equal(Path.Combine(folder, "Site plan.pdf"), opened[0], "Open opens the file where it was saved, not a copy"); await Save(1); s.Check(!main.StatusFirst.IsVisible && main.StatusAction.IsVisible, "a program is never offered to be started, only its folder is");
-            await Save(0); File.Delete(Path.Combine(folder, "Site plan.pdf")); World.Click(main.StatusFirst); await World.SettleAsync(400); s.Check(opened.Count == 1 && main.StatusText == "Site plan.pdf is no longer there.", "a file that is gone meanwhile is said to be gone", main.StatusText);
-            w.Desk.Say("Something else"); s.Check(!main.StatusFirst.IsVisible, "and the next thing the line says has no Open beside it");
+            await Save(0); s.Check(main.Saved?.Cards is [{ Open: { } first }] && Writing.Words(first) == "Open" && opened.Count == 0, "a file that was saved offers to be opened, next to its folder, and nothing opens by itself"); await World.ShotAsync(main, Path.Combine(s.Evidence, "saved-open.png"));
+            World.Click(main.Saved!.Cards[^1].Open!); await World.UntilAsync(() => opened.Count == 1, "the file"); s.Equal(Path.Combine(folder, "Site plan.pdf"), opened[0], "Open opens the file where it was saved, not a copy"); await Save(1); s.Check(main.Saved?.Cards[^1] is { Open: null, Show.IsVisible: true }, "a program is never offered to be started, only its folder is");
+            await Save(0); File.Delete(Path.Combine(folder, "Site plan.pdf")); World.Click(main.Saved!.Cards[^1].Open!); await World.SettleAsync(400); s.Check(opened.Count == 1 && main.StatusText == "Site plan.pdf is no longer there.", "a file that is gone meanwhile is said to be gone", main.StatusText);
+            await Save(0); w.Desk.Say("Something else"); s.Check(main.StatusText == "Something else" && main.Saved?.Cards[^1].Open != null, "and the next thing the bottom line says takes nothing away from the card");
         }
         finally { AttachmentStrip.Launched = null; AttachmentStrip.SavePath = null; }
     }

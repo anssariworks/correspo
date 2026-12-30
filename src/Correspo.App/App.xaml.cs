@@ -12,6 +12,7 @@ static class Program
         // A copy from a folder has no installer, and so no need for its log and its name for the taskbar.
         // Left to itself, a waiting update begins here and ends every running copy. A click on a mail link would then close the window somebody is writing in, so OnStartup decides.
         if (Updates.Packed) VelopackApp.Build().SetAutoApplyOnStartup(false).OnRestarted(_ => Updates.Returned = true).OnBeforeUninstallFastCallback(_ => { FileMenu.Remove(static _ => { }); MailApp.Remove(static _ => { }); }).Run();
+        DayClock.Begin();
         var app = new App(); app.InitializeComponent(); app.Run();
     }
 }

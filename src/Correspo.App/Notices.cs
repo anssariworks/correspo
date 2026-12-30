@@ -23,7 +23,7 @@ static class Notices
     internal static TimeOnly Time(string text, int usual) => TimeOnly.TryParseExact(text, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : new(usual, 0);
     /// <summary>The morning a pause "until tomorrow" ends: when the quiet hours do, and at eight without them.</summary>
     internal static DateTimeOffset Morning(Settings p, DateTimeOffset now) { var at = now.Date.AddDays(1) + (p.QuietHours ? Time(p.QuietTo, 8) : new TimeOnly(8, 0)).ToTimeSpan(); return new(at, now.Offset); }
-    internal static string Until(DateTimeOffset until, DateTimeOffset now) => until.Date == now.Date ? $"{until:t}" : until.Date == now.Date.AddDays(1) ? $"{until:t} tomorrow" : $"{until:dddd d MMMM, t}";
+    internal static string Until(DateTimeOffset until, DateTimeOffset now) => until.Date == now.Date ? $"{until:t}" : until.Date == now.Date.AddDays(1) ? $"{until:t} tomorrow" : $"{until:dddd d MMMM}, {until:t}";
 
     public static void Pause(Desk desk, DateTimeOffset? until)
     {

@@ -62,8 +62,8 @@ public sealed partial class MainWindow
             if (collapse is { } one) { collapse = null; if (Row(e) == one) { list.SelectedItem = one; list.FocusRow(one); } }
             // The highlighted email opens again when a draft covers it.
             if (Row(e) is { } i && list.SelectedItems.Count == 1 && list.SelectedItem == i && (i.Key.IsLocalDraft ? active?.Id != i.Key.DraftId : Covered || Desk.Writable(i.Row))) _ = OpenAsync(i);
-            // An email that a list opened by itself was asked for once somebody clicks on it.
-            else if (Row(e) is { } mine && mine.Key == reader.Row?.Key && list.SelectedItem == mine) picked = true;
+            // An email that a list opened by itself was asked for once somebody clicks on it, also while it is still on its way.
+            else if (Row(e) is { } mine && (mine.Key == reader.Row?.Key || reader.Coming(mine.Key)) && list.SelectedItem == mine) picked = true;
         };
         list.ContextMenu = new ContextMenu();
         list.ContextMenuOpening += (_, e) => { e.Handled = true; if (list.SelectedItems.Count > 0) Pop(list, Commands.Menu(this, Selection), System.Windows.Controls.Primitives.PlacementMode.MousePoint); };
@@ -609,7 +609,7 @@ public sealed partial class MainWindow
     const int Glance = 3000;
     async Task ReadAsync(MessageRow row, double offset, bool chosen = true)
     {
-        bool same = reader.Row is { } r && (r.Key == row.Key || r.Header.InternetMessageId.Length > 0 && r.Header.InternetMessageId == row.Header.InternetMessageId), asked = chosen || picked && same;
+        bool same = reader.Coming(row.Key) || reader.Row is { } r && (r.Key == row.Key || r.Header.InternetMessageId.Length > 0 && r.Header.InternetMessageId == row.Header.InternetMessageId), asked = chosen || picked && same;
         // My own copy that takes over from another one is still the same email, and nobody has moved on from it.
         if (displayed is { } d && d.Key != row.Key && d.Header.InternetMessageId is { Length: > 0 } id && id == row.Header.InternetMessageId) { if (kept == d.Key) kept = row.Key; displayed = null; }
         LeaveMessage(row.Key); picked = asked; ShowReader();
@@ -664,7 +664,7 @@ public sealed partial class MainWindow
         foreach (var (b, _, _, c) in commands)
         {
             var why = c == MailCommand.Undo ? Desk.UndoTitle == null ? "There is nothing to undo." : null : InCalendar && c is not (MailCommand.New or MailCommand.NewMeeting or MailCommand.NewOnline) ? "Go back to Mail to use this." : Commands.Obstacle(Desk, c, chosen);
-            b.IsEnabled = why == null; b.ToolTip = why ?? (c == MailCommand.Undo ? $"Undo {Desk.UndoTitle!.ToLowerInvariant()}  Ctrl+Z" : tips.TryGetValue(b, out var t) ? t : tips[b] = b.ToolTip);
+            b.IsEnabled = why == null; b.ToolTip = why ?? (c == MailCommand.Undo ? $"Undo {Desk.UndoTitle!.ToLowerInvariant()}{(DraftShown == null ? "  Ctrl+Z" : "")}" : tips.TryGetValue(b, out var t) ? t : tips[b] = b.ToolTip);
             if (why != null) tips.TryAdd(b, b.ToolTip);
         }
     }

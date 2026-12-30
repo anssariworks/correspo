@@ -54,7 +54,7 @@ public sealed class GraphMailTextChecks : IChecks
         // Somebody waits in front of the screen while the service has asked the others to wait.
         graph.Trouble = r => r.Path.Contains("mailFolders", StringComparison.Ordinal) ? new(Status: 429, Wait: 40) : null; var folders = world.Provider.FoldersAsync(World.Owner.Id, None);
         while (graph.All("GET", @"me/mailFolders.*").Length == 0) await Task.Delay(1); await Task.Delay(50);
-        var start = world.Clock.GetUtcNow(); var opened = await world.Provider.TextAsync(world.Key(world.Mail("Now", mime: Rich(0, 0))), true, None).WaitAsync(TimeSpan.FromSeconds(10));
+        var start = world.Clock.GetUtcNow(); var opened = await world.Provider.TextAsync(world.Key(world.Mail("Now", mime: Rich(0, 0))), true, None).WaitAsync(TimeSpan.FromSeconds(10 * Suite.Patience));
         suite.Check(opened.Html != null && world.Clock.GetUtcNow() == start && !folders.IsCompleted, "An opened message asks at once while the others have to wait"); graph.Trouble = _ => null; await world.Run(folders);
 
         List<string> told = []; world.Provider.Timed += told.Add; await world.Run(world.Provider.TextAsync(key, true, None)); suite.Check(told is [var line] && line.StartsWith("asked text, 200, ", StringComparison.Ordinal) && !line.Contains("Study") && !line.Contains(key.Id), "How long it took is told in figures, with no word of the message", string.Join(" | ", told));

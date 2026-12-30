@@ -17,6 +17,15 @@ export const make = (tag, style = '') => { const e = document.createElement(tag)
 export const rtl = n => getComputedStyle(n).direction === 'rtl';
 export const spacer = n => n?.nodeType === 8 || (n?.nodeType === 3 && !/[^ \t\r\n\f]/.test(n.data));
 
+/** Puts a list under this place while it fits there, otherwise on the side with more room, where the rest can be scrolled to. */
+export function hang(box, spot) {
+  box.style.maxHeight = '';
+  const size = box.getBoundingClientRect(), below = innerHeight - spot.bottom - 12, over = spot.top - 12, up = size.height > below && over > below, high = Math.min(size.height, up ? over : below);
+  box.style.maxHeight = high + 'px';
+  box.style.left = Math.max(8, Math.min(spot.left, innerWidth - size.width - 8)) + scrollX + 'px';
+  box.style.top = (up ? spot.top - high - 4 : spot.bottom + 4) + scrollY + 'px';
+}
+
 /** A blank block has no height without a line break. */
 export function fill(block) {
   if (!block.textContent && !block.querySelector(media + ',br')) block.append(make('br'));

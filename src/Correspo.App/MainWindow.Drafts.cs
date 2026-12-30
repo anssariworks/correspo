@@ -1,3 +1,4 @@
+using Correspo.Surface;
 
 namespace Correspo.Shell;
 
@@ -324,12 +325,15 @@ public sealed partial class MainWindow
     void OnKey(object sender, KeyEventArgs e)
     {
         // The keys some keyboards have for it, as in a browser.
-        if (e.Key is Key.BrowserBack or Key.BrowserForward && Welcome == null) { e.Handled = true; _ = TravelAsync(e.Key == Key.BrowserForward); return; }
+        if (e.Key is Key.BrowserBack or Key.BrowserForward && Welcome == null) { e.Handled = true; Travel(e.Key == Key.BrowserForward); return; }
         var key = e.Key == Key.System ? e.SystemKey : e.Key; if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt) return;
-        var focus = Keyboard.FocusedElement as DependencyObject;
+        if (MailEditorView.Wrote(e)) return;
+        // Where the key was pressed and not what WPF takes for focused, which is nothing at all while a page has the keyboard.
+        var focus = e.OriginalSource as DependencyObject;
         var from = focus != null && Ancestor<ComposeView>(focus) != null ? PressFrom.Editor : focus is TextBox or ComboBox ? PressFrom.Field : focus != null && Ancestor<ReaderView>(focus) != null ? PressFrom.Reader : PressFrom.List;
         if (Press(key, With(e), from, e.IsRepeat)) e.Handled = true;
     }
+    protected override void Travel(bool ahead) { if (Welcome == null) _ = TravelAsync(ahead); }
     /// <summary>Focus decides what a key does. Editing keys never reach mail commands from a field or an editor.</summary>
     /// <param name="again">The key is being held down.</param>
     internal bool Press(Key key, ModifierKeys mods, PressFrom from, bool again = false)
@@ -339,6 +343,8 @@ public sealed partial class MainWindow
         const ModifierKeys ctrl = ModifierKeys.Control, shift = ModifierKeys.Shift;
         void Run(Func<Task> run) => Dispatcher.InvokeAsync(run);
         void Do(Action run) => Dispatcher.InvokeAsync(run);
+        // Also from inside a page or a draft, as in a browser. The draft is kept.
+        if (Back(key, mods) is { } back) { if (!again) Do(() => Travel(!back)); return true; }
         if (from == PressFrom.Editor && active?.View?.Press(key, mods) == true) return true;
         switch (key, mods)
         {
@@ -356,7 +362,10 @@ public sealed partial class MainWindow
             case (Key.W, ctrl): Do(CloseFront); return true;
             case (Key.OemComma, ctrl): Do(() => Preferences.Open(this)); return true;
         }
-        // Outside a text it always means the last thing done to mail, whatever was clicked since.
+        // While a draft is on screen, taking back, bringing back and pasting mean its text, wherever was clicked last. (The owner's decision, 29 December 2026.)
+        // The next draft in the list opens by itself when one is thrown away. Until somebody writes in it, nobody is writing, and the thrown one comes back.
+        if (from is PressFrom.List or PressFrom.Reader && DraftShown is { } draft && ComposeView.Its(key, mods) && !(key == Key.Z && mods == ctrl && Desk.UndoesDraft && !draft.Written)) return draft.Press(key, mods);
+        // Without one it always means the last thing done to mail, whatever was clicked since.
         if (key == Key.Z && mods == ctrl && from is PressFrom.List or PressFrom.Reader && !calendarFrame.IsVisible) { if (!again) Run(Desk.UndoAsync); return true; }
         if (from is PressFrom.Editor || calendarFrame.IsVisible) return false;
         if (from == PressFrom.Field && !(key is Key.R && mods.HasFlag(ctrl))) return false;
@@ -379,6 +388,8 @@ public sealed partial class MainWindow
         Run(() => Commands.RunAsync(this, command, rowsNow));
         return true;
     }
+    /// <summary>The draft on screen. Null while mail or the calendar is.</summary>
+    internal ComposeView? DraftShown => calendarFrame.IsVisible || news != null ? null : active?.View;
     /// <summary>Closes the tab on screen: the calendar, a draft, which is kept, or an email. The Mail tab stays, since it is Correspo itself.</summary>
     void CloseFront()
     {
@@ -393,10 +404,14 @@ public sealed partial class MainWindow
         int at = list.SelectedIndex + (up ? -1 : 1);
         if (at >= 0 && at < rows.Count) { list.SelectedIndex = at; Reveal(rows[at]); list.FocusRow(rows[at]); }
     }
-    void CyclePanes(int step)
+    internal override void Pass(int step) { Activate(); CyclePanes(step, step > 0 ? 2 : 0); }
+    /// <param name="from">The part it goes on from, for whoever comes from the cards of saved files. They stand between the last part and the first.</param>
+    void CyclePanes(int step, int? from = null)
     {
         var stops = new List<Action> { () => { if (sideFrame.IsVisible) { if (subjectRows.Count > 0) subjects.FocusRow(subjects.SelectedItem ?? subjectRows[0]); else subjectQuery.Focus(); } }, () => { if (rows.Count > 0) list.FocusRow(list.SelectedItem ?? rows[0]); else list.Focus(); }, () => { if (active?.View is { } v) _ = v.FocusAsync(true); else if (waitingFor != null) waitingEdit.Focus(); else Front.Body.Focus(); } };
-        int now = sideFrame.IsKeyboardFocusWithin ? 0 : listFrame.IsKeyboardFocusWithin ? 1 : 2, next = (now + step + 3) % 3;
+        int now = from ?? (sideFrame.IsKeyboardFocusWithin ? 0 : listFrame.IsKeyboardFocusWithin ? 1 : 2);
+        if (from == null && (now, step) is (2, > 0) or (0, < 0) && Saved?.Reach() == true) return;
+        int next = (now + step + 3) % 3;
         if (next == 0 && !sideFrame.IsVisible) next = (next + step + 3) % 3;
         stops[next]();
     }

@@ -82,7 +82,7 @@ public sealed class ReplyPlanner(IMailbox mailbox, IDraftStore drafts, IMessageF
         static string Both(string? mine, string theirs) => string.Join("; ", new[] { mine ?? "", theirs }.Where(t => t.Trim().Length > 0).Distinct());
         // Another program may drop the name of the signature and keep the class. Without either, nobody can take the signature out again when the sender changes, so its writer has to know.
         if (SignatureIn(body) == null && before?.SignatureId is { } mine) body = System.Text.RegularExpressions.Regex.Replace(body, "<div(?=[^>]*\\sclass=\"[^\"]*correspo-signature)", $"<div data-signature=\"{WebUtility.HtmlEncode(mine).Replace("$", "$$")}\"");
-        string? signature = SignatureIn(body); bool lost = signature == null && before?.SignatureId != null; SealedSignature? company = signature?.StartsWith(CompanySignature.Prefix, StringComparison.Ordinal) != true ? null
+        string? mark = SignatureIn(body), signature = CompanySignature.Behind(mark) ?? mark; bool lost = signature == null && before?.SignatureId != null; SealedSignature? company = mark?.StartsWith(CompanySignature.Prefix, StringComparison.Ordinal) != true ? null
             : before?.SignatureId == signature && before.Sealed is { } kept ? kept : (await SignatureAsync(account, identity.Address, signature, cancel).ConfigureAwait(false)).Sealed;
         var now = clock.GetUtcNow();
         return new Draft
@@ -225,10 +225,18 @@ public sealed class ReplyPlanner(IMailbox mailbox, IDraftStore drafts, IMessageF
             Signature? filled = null; string? why = null;
             try { if (company != null) filled = await company(id, account, from, cancel).ConfigureAwait(false); }
             catch (MailException ex) { why = ex.Message; }
-            return (filled?.Sealed is { } text ? Marked(id, formats.Sanitise(text.Html)) : "", [], id, filled?.Sealed, why);
+            if (filled is not { Sealed: null } changed) return (filled?.Sealed is { } text ? Above(filled) + Marked(id, formats.Sanitise(text.Html)) : "", [], id, filled?.Sealed, why);
+            var (own, pictures) = Fresh(changed); return (Above(changed) + Marked(changed.Id, own), pictures, id, null, null);
         }
         var signature = (await drafts.SignaturesAsync(cancel).ConfigureAwait(false)).FirstOrDefault(s => s.Id == id);
         if (signature == null) return ("", [], null, null, null);
+        var (html, images) = Fresh(signature); return (Marked(id, html), images, id, null, null);
+    }
+    /// <summary>The line above a signature. It is known by its class, so that it can go with the signature as long as nobody has changed it.
+    /// An empty line follows it that is a line of its own: a signature is mostly a table, and Outlook gives no heed to room around one.</summary>
+    static string Above(Signature s) => s.Above.Trim().Length == 0 ? "" : $"<div class=\"correspo-closing\"><div>{WebUtility.HtmlEncode(s.Above.Trim())}</div><div><br></div></div>";
+    static (string Html, IReadOnlyList<DraftAttachment> Images) Fresh(Signature signature)
+    {
         var shown = Markup.ContentIds(signature.Html);
         var renamed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var images = new List<DraftAttachment>();
@@ -238,7 +246,7 @@ public sealed class ReplyPlanner(IMailbox mailbox, IDraftStore drafts, IMessageF
             var unique = $"{Guid.NewGuid():N}@signature.correspo.invalid";
             if (shown.Contains(old) && renamed.TryAdd(old, unique)) images.Add(image with { Id = Guid.NewGuid().ToString("N"), Inline = true, ContentId = unique });
         }
-        return (Marked(id, Markup.ReplaceContentIds(signature.Html, renamed)), images, id, null, null);
+        return (Markup.ReplaceContentIds(signature.Html, renamed), images);
     }
     static string Marked(string id, string html) => $"<div class=\"correspo-signature\" data-signature=\"{WebUtility.HtmlEncode(id)}\">{html}</div>";
 }

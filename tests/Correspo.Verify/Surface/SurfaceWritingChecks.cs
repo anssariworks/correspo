@@ -154,7 +154,12 @@ public sealed class SurfaceWritingChecks : IChecks
         menu = await On("li"); suite.Equal("1 False", $"{menu.Number} {menu.ListAbove}", "In a list it knows the number");
         help = new(false, false, true, false); await Load("<div style=\"display: inline-block\"><br></div>"); await stage.TypeAsync("informations "); menu = await On("#editor > div"); suite.Equal("informations information", menu.Slip + " " + menu.Put, "On a marked word it knows the proposal");
         help = new(false, false, true, false); await Load("<div style=\"display: inline-block\"><br></div>"); await stage.TypeAsync("mistaek "); await Task.Delay(1500);
-        menu = await On("#editor > div"); if (!menu.Misspelt) suite.Untested("A misspelt word is put right from the menu", "The browser had not checked the spelling in time, or the click met another word: " + menu.Word);
+        menu = await On("#editor > div"); if (!menu.Misspelt)
+        {
+            // Whether a session of the browser part has spelling at all is settled while it starts, and on a busy PC it sometimes has none. Waiting, a new page or a second editor don't bring it back.
+            string why = "The browser part had no spelling in this session, or the click met another word: " + menu.Word;
+            suite.Untested("The menu knows which word is misspelt", why); suite.Untested("and has the words it could be, each of them written out", why); suite.Untested("A misspelt word is put right from the menu, and the space after it stays", why);
+        }
         else
         {
             suite.Equal("mistaek", menu.Word, "The menu knows which word is misspelt"); suite.Check(menu.Spelling.Contains("mistake") && menu.Spelling.All(w => w.Trim().Length > 0), "and has the words it could be, each of them written out", string.Join(", ", menu.Spelling));

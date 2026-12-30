@@ -18,7 +18,7 @@ public sealed class SuggestedWordChecks : IChecks
         MailAddress leen = new("Leen Qasim", "leen@qasim-translation.example"); string profile;
         await using (var w = await World.OpenAsync(suite, "suggested-words", prefs: p => p.Theme = "Light"))
         {
-            await w.IndexedAsync(); var (desk, main) = (w.Desk, w.Main); var book = (PhraseBook)desk.Work.Phrases; profile = w.Profile; await World.UntilAsync(() => book.Rounds > 1, "the sent mail to be learned", 40);
+            await w.IndexedAsync(); var (desk, main) = (w.Desk, w.Main); var book = (PhraseBook)desk.Work.Phrases; profile = w.Profile; await LearnedAsync(w, book);
             foreach (var (line, rest) in ((string, string)[])[("Dea", "r Leen,"), ("Hello", " Leen,"), ("Tha", "nk you"), ("Ple", "ase"), ("by the end", " of next week")]) suite.Equal(rest, await book.SuggestAsync(line, [leen], default), $"the practice mailbox already goes on after “{line}”");
             suite.Equal(null, await book.SuggestAsync("Marking", [leen], default), "and keeps quiet where it knows nothing");
 
@@ -62,6 +62,19 @@ public sealed class SuggestedWordChecks : IChecks
             suite.Equal(null, await book.SuggestAsync("Dea", [leen], default), "after a restart the old mail stays forgotten");
         }
         suite.Equal(0, World.Unhandled.Count, "no unhandled error");
+    }
+
+    /// <summary>Waits until every sent email is learned. The rounds don't tell: when the mailbox was complete before learning began, the first one learns everything and nothing asks for a second.</summary>
+    static async Task LearnedAsync(World w, PhraseBook book)
+    {
+        var box = (Mailbox)w.Desk.Work.Mailbox; var limit = DateTime.UtcNow.AddSeconds(40 * Suite.Patience);
+        while (true)
+        {
+            int sent = (await box.OwnAsync(DateTimeOffset.MinValue, default)).Count; long known = book.Store is { } store ? await store.ReadAsync((db, _) => db.All("SELECT count(*) FROM learned", r => r.GetInt64(0))[0], default) : 0;
+            if (sent > 0 && known >= sent && book.Rounds > 0) return;
+            if (DateTime.UtcNow > limit) throw new TimeoutException($"Timed out waiting for the sent mail to be learned: {known} of {sent} after {book.Rounds} rounds");
+            await Task.Delay(50);
+        }
     }
 
     static long Gaps(string profile, string kind)

@@ -46,6 +46,8 @@ public sealed class MessageFormats : IMessageFormats
     public static bool Empty(string html) => Sight.Empty(html);
     /// <summary>The message without the lines that name hidden recipients, at every level. Every other byte stays as it is.</summary>
     public static byte[] WithoutHidden(byte[] mime) => HiddenRecipients.Without(mime);
+    public bool MayHide(string name, string type) => HiddenRecipients.Concerns(name, type);
+    public byte[] Leaving(string name, string type, byte[] file) => HiddenRecipients.Without(name, type, file);
 
     public RenderedMessage Render(MessageContent content, RenderOptions options)
     {

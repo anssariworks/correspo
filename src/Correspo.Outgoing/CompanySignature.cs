@@ -8,12 +8,18 @@ namespace Correspo.Outgoing;
 
 /// <summary>
 /// A company's signature, described in one file by the people who look after it: the layout, which parts fall away without a value, and which addresses have a signature of their own.
-/// Correspo fills in the sender from the company's directory. The layout itself is never changed, not by a space, and nobody types into it.
+/// Correspo fills in the sender from the company's directory. The layout itself is never changed by Correspo, not by a space. Its writer may change it.
 /// </summary>
 public sealed partial class CompanySignature
 {
     /// <summary>What the id of a company signature starts with wherever a draft or a preference names one.</summary>
     public const string Prefix = "company:";
+    /// <summary>The same for one that its writer has changed by hand. From then on it is text like any other, in a message as well.</summary>
+    public const string Changed = "changed:";
+    /// <summary>The company signature behind any of these ids, or null for one's own.</summary>
+    public static string? Behind(string? id) => id == null ? null : id.StartsWith(Prefix, StringComparison.Ordinal) ? id : id.StartsWith(Changed, StringComparison.Ordinal) ? Prefix + id[Changed.Length..].Split('|')[0] : null;
+    /// <summary>Under which name the changed one of this address is kept. Another address of the same company has other details in it.</summary>
+    public static string ChangedFor(string id, string address) => Changed + id[Prefix.Length..] + "|" + address.Trim().ToLowerInvariant();
     const int Largest = 256 << 10;
     static readonly string[] Places = ["NAME", "TITLE", "MOBILE", "EMAIL"];
 

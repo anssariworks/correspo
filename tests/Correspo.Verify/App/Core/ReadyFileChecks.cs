@@ -13,7 +13,7 @@ namespace Correspo.Verify;
 public sealed class ReadyFileChecks : IChecks
 {
     public string Area => "Files before they are sent";
-    public int Minimum => 55;
+    public int Minimum => 56;
     public int Order => 44;
     Suite suite = null!; string place = "";
 
@@ -212,6 +212,9 @@ public sealed class ReadyFileChecks : IChecks
             suite.Check(offered.OfType<MenuItem>().All(m => m.Icon != null) && offered.OfType<MenuItem>().Take(2).All(m => m.InputGestureText.Length > 0 && m.ToolTip is string), "each with its icon, when it was opened, and where it lies"); await World.ShotAsync(main, Path.Combine(suite.Evidence, "attach-menu.png"));
             World.Click((MenuItem)offered[0]); await World.UntilAsync(() => v.Files.Items.Count == 1, "the photograph on the draft"); Shut(); await World.SettleAsync(200); suite.Equal("Harbour at noon.jpg", v.Files.Items[0].Name, "One click attaches it");
             offered = await Offer(); suite.Check(!offered.Select(Line).Any(l => l.StartsWith("Harbour")), "and it isn't offered a second time", string.Join(" | ", offered.Select(Line))); World.Click(offered.OfType<MenuItem>().First()); await World.UntilAsync(() => v.Files.Items.Count == 2, "the notes"); Shut(); await World.SettleAsync(150);
+            // Six of them, however many Windows has noted.
+            string many = Path.Combine(place, "Recent many"); Directory.CreateDirectory(many); for (int i = 1; i <= 9; i++) { string p = Path.Combine(place, $"Sketch {i}.pdf"); File.WriteAllText(p, "x"); File.SetLastWriteTime(p, DateTime.Now.AddDays(-2)); Shortcut(many, p, i); }
+            RecentFiles.Folder = many; offered = await Offer(); suite.Equal("Sketch 1.pdf, Sketch 2.pdf, Sketch 3.pdf, Sketch 4.pdf, Sketch 5.pdf, Sketch 6.pdf, -", string.Join(", ", offered.Take(7).Select(Line).Select(l => l.Split(" [")[0])), "Of nine files opened lately it offers the last six"); await World.ShotAsync(main, Path.Combine(suite.Evidence, "attach-menu-six.png")); Shut(); await World.SettleAsync(150); RecentFiles.Folder = links;
 
             List<MenuItem> Menu(int i) => [.. v.Files.Options(v.Files.Items[i]).OfType<MenuItem>()]; string Names() => string.Join(", ", v.Files.Items.Select(i => i.Name)); async Task<string> Held(int i) => Sum(await v.Files.Items[i].Bytes(default));
             suite.Equal("Preview, Open, Save as…, Copy, Rename…, Compress, Remove", string.Join(", ", Menu(0).Select(m => m.Header)), "The menu of a file has what makes it ready"); suite.Check(Menu(0).All(m => m.Icon != null), "each with an icon", string.Join(", ", Menu(0).Where(m => m.Icon == null).Select(m => m.Header)));
@@ -228,7 +231,7 @@ public sealed class ReadyFileChecks : IChecks
             await Rename("a/b", true); await Rename("  ", true); await Rename("Minutes 28 Dec"); suite.Equal("Harbour at noon.jpg, Minutes 28 Dec.txt", Names(), "A new name keeps the kind of file"); undo!(); suite.Equal("Harbour at noon.jpg, Notes.txt", Names(), "and can be taken back"); await Rename("Minutes.TXT"); suite.Equal("Harbour at noon.jpg, Minutes.TXT", Names(), "Writing the kind as well doesn't double it");
             await v.SaveAsync(); var kept = (await w.Desk.Work.Drafts.AllAsync(default)).Single(d => d.Subject == "Harbour pictures"); suite.Equal("Harbour at noon.jpg, Minutes.TXT", string.Join(", ", kept.Attachments.Select(a => a.Name)), "What was made ready is what is kept in the draft");
             suite.Equal($"{wasPhoto} {wasNotes}", $"{Whole(photo)} {Whole(notes)}", "After all of it both files on the PC are as they were");
-            await v.ShrinkAsync(kept.Attachments[0] with { Sha256 = new string('0', 64) }); await World.SettleAsync(80); suite.Check(said.Contains("stays as it was") && Names() == "Harbour at noon.jpg, Minutes.TXT", "Something that goes wrong on the way leaves the draft as it is, and says so", said);
+            await v.Enclosed.ShrinkAsync(kept.Attachments[0] with { Sha256 = new string('0', 64) }); await World.SettleAsync(80); suite.Check(said.Contains("stays as it was") && Names() == "Harbour at noon.jpg, Minutes.TXT", "Something that goes wrong on the way leaves the draft as it is, and says so", said);
             await main.CloseDraftAsync(main.Drafts.Single()); await World.SettleAsync(200);
 
             // An answer can send a file of the email back.

@@ -69,7 +69,15 @@ sealed class AttachmentChecks : IChecks
         suite.Equal(Mail.Hash(File.ReadAllBytes(sources[6])), Mail.Hash(File.ReadAllBytes(target)), "one file saves under a chosen name");
         string? opened = null; AttachmentStrip.Launched = p => opened = p;
         try { await main.Reader.Files.OpenAsync(main.Reader.Files.Items.First(i => i.Name.StartsWith("Größe", StringComparison.Ordinal))); } finally { AttachmentStrip.Launched = null; }
-        suite.Check(opened != null && Mail.Hash(File.ReadAllBytes(opened)) == Mail.Hash(File.ReadAllBytes(sources[4])) && (File.GetAttributes(opened) & FileAttributes.ReadOnly) != 0, "opening uses an exact, read-only copy", opened);
+        suite.Check(opened != null && Mail.Hash(File.ReadAllBytes(opened)) == Mail.Hash(File.ReadAllBytes(sources[4])) && File.ReadAllText(opened + ":Zone.Identifier").Contains("ZoneId=3", StringComparison.Ordinal), "opening uses an exact copy that is marked as coming from the internet", opened);
+        // "id like to edit when i open even if it doesnt save anywhere"
+        suite.Check(!File.GetAttributes(opened!).HasFlag(FileAttributes.ReadOnly) && Path.GetDirectoryName(Path.GetDirectoryName(opened))!.StartsWith(w.Profile, StringComparison.OrdinalIgnoreCase), "that can be edited and saved, away from the mail", File.GetAttributes(opened!).ToString());
+        {
+            string copies = suite.Folder("copies"); async Task<string> CopyAsync(string name) { string made = await w.Desk.TemporaryAsync(name, [1, 2, 3]), to = Path.Combine(copies, Path.GetFileName(Path.GetDirectoryName(made))!); Directory.Move(Path.GetDirectoryName(made)!, to); return Path.Combine(to, name); }
+            string seen = await CopyAsync("Only read.docx"), worked = await CopyAsync("Worked in.docx"), whole = await CopyAsync("Saved as Word does.docx"), old = await CopyAsync("Long ago.docx");
+            File.AppendAllText(worked, "more"); string part = Path.Combine(Path.GetDirectoryName(whole)!, "~WRD0001.tmp"); File.WriteAllText(part, "new text"); File.Move(part, whole, true); File.AppendAllText(old, "x"); File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-40));
+            Desk.CleanCopies(copies, DateTime.UtcNow.AddDays(-30)); suite.Check(!Directory.Exists(Path.GetDirectoryName(seen)) && !Directory.Exists(Path.GetDirectoryName(old)) && File.Exists(worked) && File.ReadAllText(whole) == "new text", "when Correspo closes, a copy that was only read is thrown away, and one that somebody worked in stays for a month", string.Join(", ", Directory.GetFiles(copies, "*", SearchOption.AllDirectories).Select(Path.GetFileName)));
+        }
 
         // A large file is on the service until somebody wants it, and then takes its time.
         var strip = new AttachmentStrip(w.Desk, main); int asked = 0; var hold = new TaskCompletionSource<byte[]>(); var slow = new AttachmentItem("Slow plan.pdf", "application/pdf", 9_000_000, AttachmentKind.File, _ => { asked++; return hold.Task; });

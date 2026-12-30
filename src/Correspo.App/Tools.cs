@@ -42,7 +42,7 @@ public static class Tools
         var work = desk.Work; var active = new List<string>();
         try
         {
-            foreach (var account in work.Mailbox.Accounts.Where(a => work.Can(Capability.AutomaticReplies, a.Id)))
+            foreach (var account in work.Mailbox.Accounts.Where(a => !a.Part && work.Can(Capability.AutomaticReplies, a.Id)))
                 if (AutoReply.End(await service.AutomaticRepliesAsync(account.Id, work.Life), work.Now) is (true, var end))
                     active.Add(account.Name + (end is { } until ? " until " + When.Long(until) : ""));
         }
@@ -77,7 +77,7 @@ public static class Tools
               <Border x:Name="track" Width="38" Height="20" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource Sub}" Background="Transparent" VerticalAlignment="Center" HorizontalAlignment="Center">
                <Ellipse x:Name="dot" Width="10" Height="10" Fill="{DynamicResource Sub}" HorizontalAlignment="Left" Margin="4,0"/>
               </Border>
-              <Border x:Name="ring" Width="44" Height="26" CornerRadius="13" BorderThickness="1" BorderBrush="Transparent"/>
+              <Border x:Name="ring" Width="46" Height="28" CornerRadius="14" BorderThickness="2" BorderBrush="Transparent"/>
              </Grid>
              <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True">
@@ -103,7 +103,7 @@ public static class Tools
             <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Correspo.Shell;assembly=Correspo" TargetType="RadioButton">
              <DockPanel Background="Transparent">
               <Grid DockPanel.Dock="Left" Width="26" Height="26" Margin="-3,-3,7,0" VerticalAlignment="Top">
-               <Ellipse x:Name="focus" Stroke="Transparent" StrokeThickness="1"/>
+               <Ellipse x:Name="focus" Stroke="Transparent" StrokeThickness="2"/>
                <Ellipse x:Name="ring" Width="18" Height="18" Stroke="{DynamicResource Sub}" StrokeThickness="1" Fill="Transparent"/>
                <Ellipse x:Name="dot" Width="8" Height="8" Fill="{DynamicResource OnAccent}" Visibility="Hidden"/>
               </Grid>

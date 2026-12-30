@@ -1,3 +1,33 @@
+# 1.4.0
+## Added
+- Times in 24 or 12 hours, chosen in Preferences, Appearance
+- Alt+Left and Alt+Right go back and forward
+- Six recently opened files to attach
+- A question mark on events you answered with Tentative
+- A card to open a file you just saved, or its folder
+- Corrections with a left click on a red word
+- Ctrl+U underlines while you write
+- A line above the company signature, "Best wishes," at first
+## Changed
+- While you write, Ctrl+Z takes back your writing only
+- Every attachment is in sight
+- Files you open from an email can be edited
+- A paperclip on every email with a file, also from an iPhone
+- A company signature can be changed by hand
+- An online archive is no second account
+- Hidden recipients also leave attached Outlook and zip files
+- The saved time no longer moves the lines above the text
+- No lines beside Today, Yesterday and Older
+- Fields for dates and times look like the search fields
+- The month in a date field looks and starts like the calendar's
+- New icons for New mail, New event and the accounts
+- Subjects stay whole, whatever order their emails come in
+- A touchpad scrolls more evenly
+- Emails from yesterday show the weekday
+- The writing tools stand in line
+- More room between attachments and text while you read
+- Changes to a meeting that aren't sent yet say so
+- The file with your settings waits until you switch it on
 # 1.3.0
 ## Added
 - Today, Yesterday and Older in the list

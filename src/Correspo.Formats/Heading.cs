@@ -19,6 +19,9 @@ public static partial class Heading
         return [.. Shown.Where(fields.Contains).Select(name => (name, Plain(fields[name].First()))).Where(f => f.Item2.Length > 0)];
     }
 
+    /// <summary>The moment its line "Date" names.</summary>
+    public static DateTimeOffset? Moment(string value) => DateUtils.TryParse(value, out var at) && at != default ? at : null;
+
     static string Plain(string value)
     {
         var text = Rfc2047.DecodeText(Encoding.UTF8.GetBytes(value.Trim()));

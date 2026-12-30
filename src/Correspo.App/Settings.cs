@@ -56,7 +56,7 @@ public sealed class Settings
     public bool ShowBackForward { get; set; }
     /// <summary>Which defaults the file was written with. 0.1.0 wrote none and ignores this, so it can still read the file.</summary>
     public int Version { get; set; }
-    public const int Current = 2;
+    public const int Current = 3;
 
     /// <summary>Correspo starts with what came in, or where it was closed.</summary>
     public StartWith StartWith { get; set; }
@@ -81,6 +81,8 @@ public sealed class Settings
     public bool ParagraphGap { get; set; }
     /// <summary>The signatures messages start with, as "mailbox|account". An entry without an account speaks for every account that has none of its own.</summary>
     public Dictionary<string, SignatureDefaults> Signatures { get; set; } = [];
+    /// <summary>What a message says right above a company signature. Such a layout begins with the name, so nobody would say goodbye. The owner asked for it on 29 December 2026.</summary>
+    public string Closing { get; set; } = "Best wishes,";
     /// <summary>The one choice for all mailboxes that earlier versions kept. The desk moves it into Signatures.</summary>
     public string? NewSignature { get; set; }
     public string? ReplySignature { get; set; }
@@ -120,8 +122,8 @@ public sealed class Settings
     public List<DayOfWeek> QuietDays { get; set; } = [];
     public bool QuietMeetings { get; set; }
     public DateTimeOffset? PausedUntil { get; set; }
-    /// <summary>Keeps settings, signatures and the list of accounts in one file in the user's documents.</summary>
-    public bool KeepSettings { get; set; } = true;
+    /// <summary>Keeps settings, signatures and the list of accounts in one file in the user's documents. Off until the person wants it.</summary>
+    public bool KeepSettings { get; set; }
     /// <summary>Marks that file as written by this Correspo.</summary>
     public string? FileId { get; set; }
     /// <summary>The version whose news the user has seen.</summary>
@@ -130,6 +132,8 @@ public sealed class Settings
     public string NameDate { get; set; } = Naming.Usual;
     public bool NameDateLast { get; set; }
     public NameGap NameGap { get; set; }
+    /// <summary>How a time of day is written everywhere in Correspo.</summary>
+    public Hours Hours { get; set; }
     /// <summary>Megabytes that copies of mail may take on this PC, and the days after which they are cleared all the same. 0 days: only when the room is full.</summary>
     public int CopiesRoom { get; set; } = Copies.Usual;
     public int CopiesDays { get; set; }
@@ -173,6 +177,8 @@ public sealed class Settings
     {
         // 0.1.0 stored dark messages as off only because that was its default, never as a choice anyone made.
         if (s.Version < 2) s.DarkMessages = true;
+        // Up to 1.3.0 the settings file was written from the start, so "on" isn't a choice anyone made either.
+        if (s.Version < 3) s.KeepSettings = false;
         s.Version = Current;
         (s.Palette, s.Custom) = Shell.Palette.Named(Shell.Palette.Choices, s.Palette, s.Custom); (s.Theme, s.CustomMain) = Shell.Palette.Named(Shell.Palette.Bases, s.Theme, s.CustomMain);
         s.SidebarWidth = Math.Clamp(Finite(s.SidebarWidth, 300), 190, 520);
@@ -184,7 +190,7 @@ public sealed class Settings
         s.MarkReadSeconds = Math.Clamp(s.MarkReadSeconds, 0, 120);
         if (!Copies.Rooms.Contains(s.CopiesRoom)) s.CopiesRoom = Copies.Usual; if (!Copies.Ages.Contains(s.CopiesDays)) s.CopiesDays = 0;
         s.W = Math.Clamp(Finite(s.W, 1480), 720, 10000); s.H = Math.Clamp(Finite(s.H, 900), 460, 10000);
-        s.Places ??= []; s.OpenDrafts ??= []; s.Favourites ??= []; s.TrustedImages ??= []; s.TrustedImages.RemoveAll(string.IsNullOrWhiteSpace); s.Signatures ??= []; s.KnownSenders ??= []; s.QuietAccounts ??= []; s.QuietDays ??= []; s.QuietFrom ??= "18:00"; s.QuietTo ??= "08:00"; if (!Naming.Fits(s.NameDate)) s.NameDate = Naming.Usual;
+        s.Places ??= []; s.OpenDrafts ??= []; s.Favourites ??= []; s.TrustedImages ??= []; s.TrustedImages.RemoveAll(string.IsNullOrWhiteSpace); s.Signatures ??= []; s.Closing = s.Closing is { } line ? (line.Length > 120 ? line[..120] : line).ReplaceLineEndings(" ") : ""; s.KnownSenders ??= []; s.QuietAccounts ??= []; s.QuietDays ??= []; s.QuietFrom ??= "18:00"; s.QuietTo ??= "08:00"; if (!Naming.Fits(s.NameDate)) s.NameDate = Naming.Usual;
         foreach (var bad in s.Signatures.Where(p => p.Value == null).Select(p => p.Key).ToArray()) s.Signatures.Remove(bad);
         foreach (var bad in s.Places.Where(p => p.Value?.Scope == null).Select(p => p.Key).ToArray()) s.Places.Remove(bad);
         return s;

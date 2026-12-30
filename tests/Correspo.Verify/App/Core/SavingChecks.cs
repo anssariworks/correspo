@@ -73,5 +73,5 @@ sealed class SavingChecks : IChecks
         v = await main.WriteAsync("من اليمين"); await v.Editor.CoreWebView2!.ExecuteScriptAsync("document.querySelector('[contenteditable]').dir = 'rtl'"); await v.Editor.TypeAsync(" مرحبا", true); string arabic = await v.Editor.HtmlAsync(); s.Check(arabic.Contains("dir=\"rtl\"", StringComparison.OrdinalIgnoreCase), "in a right-to-left draft each paragraph says so itself, for readers that drop the frame round it", arabic[..Math.Min(200, arabic.Length)]); await main.CloseDraftAsync(main.Drafts.First(d => d.Id == v.Id));
         s.Equal(0, World.Unhandled.Count, "nothing went wrong unnoticed");
     }
-    static async Task<bool> SoonAsync(Func<Task<bool>> so, double seconds) { var limit = DateTime.UtcNow.AddSeconds(seconds); while (DateTime.UtcNow < limit) { if (await so()) return true; await Task.Delay(150); } return false; }
+    static async Task<bool> SoonAsync(Func<Task<bool>> so, double seconds) { var limit = DateTime.UtcNow.AddSeconds(seconds * Suite.Patience); while (DateTime.UtcNow < limit) { if (await so()) return true; await Task.Delay(150); } return false; }
 }

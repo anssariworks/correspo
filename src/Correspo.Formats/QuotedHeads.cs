@@ -131,7 +131,7 @@ static partial class QuotedHeads
     {
         text = At().Replace(Weekday().Replace(Zone().Replace(Tidy(Space().Replace(text, " ")), ""), ""), " ").Trim(); if (text.Length is < 8 or > 80) return [];
         if (Offset().IsMatch(text)) return DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var exact) ? [exact.UtcDateTime] : [];
-        return [.. readers.Prepend(CultureInfo.CurrentCulture).Select(c => DateTime.TryParse(text, c, DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.NoCurrentDateDefault, out var t) && t.Year is > 1990 and < 2200 && t.Kind == DateTimeKind.Unspecified ? t : default)
+        return [.. readers.Prepend(Quotation.Region).Select(c => DateTime.TryParse(text, c, DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.NoCurrentDateDefault, out var t) && t.Year is > 1990 and < 2200 && t.Kind == DateTimeKind.Unspecified ? t : default)
             .Where(t => t != default).Distinct()];
     }
 }

@@ -220,11 +220,12 @@ public static class Commands
         if (target == null) return;
         await desk.Guard(async () =>
         {
+            var saved = new List<string>();
             if (rows.Count == 1 && target.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) await PrintWindow.PdfAsync(window, rows[0], target);
             else if (rows.Count == 1 && target.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) await File.WriteAllTextAsync(target, await PrintWindow.TextAsync(desk, rows[0]), new System.Text.UTF8Encoding(true), desk.Work.Life);
-            else foreach (var r in rows) { string to = rows.Count == 1 ? target : Files.Free(target, Named(r)); await File.WriteAllBytesAsync(to, await desk.ExportAsync(r, desk.Work.Life)); if (rows.Count > 1) await desk.Saved.NoteAsync(desk.Saved.Code(), to, null, r.Header); }
+            else foreach (var r in rows) { string to = rows.Count == 1 ? target : Files.Free(target, Named(r)); await File.WriteAllBytesAsync(to, await desk.ExportAsync(r, desk.Work.Life)); if (rows.Count > 1) await desk.Saved.NoteAsync(desk.Saved.Code(), to, null, r.Header); saved.Add(to); }
             if (rows.Count == 1) await desk.Saved.NoteAsync(desk.Saved.Code(), target, null, rows[0].Header);
-            if (rows.Count == 1) FileManager.Offer(desk, window, "Saved " + Path.GetFileName(target), target); else desk.Say("Saved " + Plural(rows.Count, "message"));
+            FileManager.Saved(desk, window, saved.Count > 0 ? saved : [target], "message");
         }, "Could not save the message.");
     }
 }
@@ -365,9 +366,9 @@ static class DateDialog
         // Nine in the morning, or the next hour when that has passed.
         var first = start.Date.AddHours(9) > clock.LocalDateTime ? start.Date.AddHours(9) : clock.LocalDateTime.Date.AddHours(clock.LocalDateTime.Hour + 1);
         d.Put(LabelText("Due", "Sub", 12));
-        var due = d.Put(new DatePicker { SelectedDate = start.Date }.Named("Due date"), 4);
+        var due = d.Put(new DatePicker { SelectedDate = start.Date }.Weeks(CalendarBook.For(owner.Desk).Week).Named("Due date"), 4);
         var remind = d.Put(new CheckBox { Content = "Remind me", IsChecked = now.Reminder != null }, 14);
-        var time = d.Put(new TextBox { Text = (now.Reminder?.LocalDateTime ?? first).ToString("t"), Padding = new(8, 5, 8, 5), Width = 110, HorizontalAlignment = HorizontalAlignment.Left }.Named("Reminder time"), 6);
+        var time = d.Put(new TimeBox("Reminder time") { Value = (now.Reminder?.LocalDateTime ?? first).TimeOfDay, HorizontalAlignment = HorizontalAlignment.Left }, 6);
         var error = d.Put(Wrapped("", "Problem", 12), 6);
         time.IsEnabled = remind.IsChecked == true; remind.Click += (_, _) => time.IsEnabled = remind.IsChecked == true;
         FollowUp? result = null;
@@ -377,8 +378,8 @@ static class DateDialog
             DateTimeOffset? reminder = null;
             if (remind.IsChecked == true)
             {
-                if (!TimeOnly.TryParse(time.Text, out var at)) { error.Text = "Enter a time such as 9:00."; return false; }
-                reminder = new DateTimeOffset(day.Date + at.ToTimeSpan());
+                if (!time.Take()) { error.Text = $"Enter a time such as {DayClock.Example}."; return false; }
+                reminder = new DateTimeOffset(day.Date + time.Value);
                 if (reminder <= clock && reminder != now.Reminder) { error.Text = "Choose a time that hasn't passed yet."; return false; }
             }
             result = new(FlagState.Flagged, new DateTimeOffset(day.Date.AddHours(17)), reminder); return true;

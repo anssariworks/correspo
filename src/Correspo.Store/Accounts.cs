@@ -1,7 +1,7 @@
 namespace Correspo;
 
 /// <summary>
-/// The accounts in the order in which their copies of one email count: the user's own first, then shared mailboxes.
+/// The accounts in the order in which their copies of one email count: the user's own first, then archives and shared mailboxes.
 /// The first copy stands for the others in lists that don't show folders.
 /// </summary>
 internal sealed class Accounts(IReadOnlyList<(long Id, bool Shared)> order)
@@ -12,7 +12,7 @@ internal sealed class Accounts(IReadOnlyList<(long Id, bool Shared)> order)
         var all = db.All("SELECT id, json FROM account ORDER BY position", r => (Id: r.GetInt64(0), Account: Headers.Parse<Account>(r.GetString(1))));
         var around = account == null ? null : Account.Around([.. all.Select(a => a.Account)], account).Select(a => a.Id).ToHashSet();
         var some = around == null ? all : [.. all.Where(a => around.Contains(a.Account.Id))];
-        return new([.. some.Select(a => (a.Id, a.Account.Shared)).OrderBy(a => a.Shared)]) { Names = around };
+        return new([.. some.Select(a => (a.Id, Shared: !a.Account.Own)).OrderBy(a => a.Shared)]) { Names = around };
     }
     /// <summary>The names of the accounts these are limited to, or null for all of them.</summary>
     public IReadOnlySet<string>? Names { get; private init; }

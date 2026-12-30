@@ -227,13 +227,16 @@ sealed class Swatch : RadioButton
 {
     static readonly ControlTemplate template = (ControlTemplate)XamlReader.Parse("""
         <ControlTemplate TargetType="RadioButton" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Correspo.Shell;assembly=Correspo">
-         <Border x:Name="box" Background="Transparent" BorderThickness="1" BorderBrush="Transparent" CornerRadius="{DynamicResource SegmentRadius}" Padding="{TemplateBinding Padding}">
-          <ContentPresenter VerticalAlignment="Center"/>
-         </Border>
+         <Grid>
+          <Border x:Name="box" Background="Transparent" BorderThickness="1" BorderBrush="Transparent" CornerRadius="{DynamicResource SegmentRadius}" Padding="{TemplateBinding Padding}">
+           <ContentPresenter VerticalAlignment="Center"/>
+          </Border>
+          <Border x:Name="ring" IsHitTestVisible="False" BorderThickness="2" BorderBrush="Transparent" CornerRadius="{DynamicResource SegmentRadius}"/>
+         </Grid>
          <ControlTemplate.Triggers>
           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
           <Trigger Property="IsChecked" Value="True"><Setter TargetName="box" Property="Background" Value="{DynamicResource Pick}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
-          <Trigger Property="local:Ring.Shown" Value="True"><Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource AccentMark}"/></Trigger>
+          <Trigger Property="local:Ring.Shown" Value="True"><Setter TargetName="ring" Property="BorderBrush" Value="{DynamicResource AccentMark}"/></Trigger>
          </ControlTemplate.Triggers>
         </ControlTemplate>
         """);

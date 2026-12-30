@@ -18,7 +18,7 @@ namespace Correspo.Verify;
 sealed class FoundationChecks : IChecks
 {
     public string Area => "Foundations";
-    public int Minimum => 131;
+    public int Minimum => 136;
     public int Order => 23;
 
     const string Blue = "#1F35E0", Yellow = "#FFF3A0", Grey = "#808080";
@@ -229,11 +229,25 @@ sealed class FoundationChecks : IChecks
         var row = UI.Line(clock, search, mail, UI.IconButton("Sort", Icons.Sort, () => { }), UI.IconButton("Light or dark", Icons.Sun, () => { }), UI.IconButton("Dark", Icons.Moon, () => { }), UI.IconButton("Folder", Icons.Folder, () => { }),
             UI.IconButton("Flagged", Icons.FlagFilled, () => { }, "Problem"), UI.IconButton("Done", Icons.Tick, () => { }), chevron);
         d.Put(row);
+        // "they are not matching the other buttons' language. Especially the new events one looks misaligned with new online meeting."
+        {
+            var signs = new (string Name, Button Button)[] { ("New mail", Command(MailCommand.New)), ("New event", Command(MailCommand.NewMeeting)), ("New online meeting", Command(MailCommand.NewOnline)), ("Move", Command(MailCommand.Move)) }; Button Command(MailCommand c) => main.CommandButton(c);
+            var sizes = signs.Select(x => { var icon = ((Panel)x.Button.Content).Children.OfType<FrameworkElement>().First(); return (x.Name, Size: icon is TextBlock t ? t.FontSize : icon.Width, Centred: icon.VerticalAlignment == VerticalAlignment.Center); }).ToList();
+            suite.Check(sizes.All(x => x.Size == Metric.Glyph && x.Centred), "New mail and New event are as large as the icons beside them and stand on the same line", string.Join(", ", sizes));
+            foreach (var (made, from) in new[] { (MailIcons.NewMail(), Icons.Mail), (MailIcons.NewEvent(), Icons.Calendar), (MailIcons.Accounts(), Icons.Menu) })
+            {
+                var shape = World.All<System.Windows.Shapes.Path>(((Viewbox)made).Child).Single().Data.Bounds; var plain = new FormattedText(from, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(Correspo.Shell.Type.Icons, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), Metric.Glyph, Brushes.Black, 1).BuildGeometry(new()).Bounds;
+                suite.Check(Math.Abs(shape.Left - plain.Left) < .1 && Math.Abs(shape.Top - plain.Top) < .1 && shape.Right <= Metric.Glyph + .1 && shape.Bottom <= Metric.Glyph + .1, $"the outline under {(from == Icons.Mail ? "the plus of New mail" : from == Icons.Calendar ? "the plus of New event" : "the accounts, beside the three lines,")} is that of the icon font, with nothing above it and nothing beyond its square", $"{shape} for {plain}");
+            }
+        }
         var toggle = Tools.Switch("Sample switch", true, _ => { }); var box = new CheckBox { Content = "Sample choice", IsChecked = true }; var slider = new Slider { Minimum = 0, Maximum = 10, Value = 6, Width = 200, HorizontalAlignment = HorizontalAlignment.Left };
         d.Put(UI.Line(toggle, box), 12); d.Put(slider, 12);
         var lines = new TextBox { Text = string.Join("\n", Enumerable.Range(1, 40).Select(i => "Line " + i)), AcceptsReturn = true, Height = 96, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }; UI.Named(lines, "Sample lines"); d.Put(lines, 12);
         var combo = new ComboBox { ItemsSource = Enumerable.Range(1, 60).Select(i => "Choice " + i).ToList(), SelectedIndex = 0, Width = 200, HorizontalAlignment = HorizontalAlignment.Left, MaxDropDownHeight = 180 }; UI.Named(combo, "Sample list"); d.Put(combo, 12);
-        var go = d.Add("Send", 1, primary: true); d.Add("Cancel", -1);
+        T Styled<T>(string style, string words) where T : ContentControl, new() => UI.Named(new T { Style = (Style)Application.Current.FindResource(style), Content = words, MinHeight = 28 }, words); var radio = Tools.Radio("One of them", "sample", true); var picked = new Swatch("sample", "Colour", "Blue", "Blue", Colors.Blue, false);
+        var small = new List<Control> { Styled<Button>("Tab", "A tab"), Styled<Button>("Link", "A title that is a link"), Styled<ToggleButton>("Reveal", "A part that opens"), Styled<ToggleButton>("Choice", "Monday"), radio, picked, toggle, clock, chevron }; d.Put(UI.Line([.. small.Take(6)]), 12);
+        var day = UI.Named(new DatePicker { SelectedDate = new DateTime(2026, 12, 29), Width = 156, Height = Metric.Field }, "Sample day"); var time = new TimeBox("Sample time") { Value = new(9, 0, 0) }; d.Put(UI.Line(day, time), 12);
+        var go = d.Add("Send", 1, primary: true); small.Add(d.Add("Cancel", -1));
         d.ShowActivated = false; d.Show(); await World.SettleAsync(200);
         try
         {
@@ -243,9 +257,23 @@ sealed class FoundationChecks : IChecks
             var ring = (Border)clock.Template.FindName("ring", clock); var back = (Border)clock.Template.FindName("box", clock);
             suite.Check(back.CornerRadius == new CornerRadius(6) && back.BorderThickness == default && Fill(ring.BorderBrush) == Colors.Transparent && Fill(back.Background) == Colors.Transparent, "with round corners and no outline or fill of its own");
             suite.Check(ring.BorderThickness == new Thickness(2), "its focus ring is 2 px");
+            // "ill keep your suggestion": one look for the place of the keyboard on everything small, and the short line only where a ring would not be seen.
+            string Marked(Control c)
+            {
+                Ring.SetShown(c, true); c.UpdateLayout(); var mark = Palette.Of("AccentMark"); try { return string.Join("+", World.All<Border>(c).Where(b => b.IsVisible && b.BorderThickness.Left > 0 && b.Name != "track" && Fill(b.BorderBrush) == mark).Select(b => b.BorderThickness.Left).Concat(World.All<System.Windows.Shapes.Ellipse>(c).Where(e => e.Name == "focus" && Fill(e.Stroke) == mark).Select(e => e.StrokeThickness))); } finally { Ring.SetShown(c, false); }
+            }
+            var odd = small.Select(c => (Name: AutomationProperties.GetName(c) is { Length: > 0 } n ? n : c.ToString(), Ring: Marked(c))).Where(c => c.Ring != "2").ToList(); suite.Check(odd.Count == 0, "everything small has the same ring of 2 where the keyboard is", string.Join(", ", odd.Select(o => $"{o.Name}: {o.Ring}")));
+            suite.Check(Marked(go) == "" && go.Template.FindName("here", go) is Border { Width: 16, Height: 2 }, "and a filled button keeps its short line");
+            // Fields for a day and a time look like a search field.
+            foreach (var (field, what) in new (Control, string)[] { (day, "a day"), (time, "a time") })
+            {
+                var frame = (Border)field.Template.FindName("frame", field); suite.Check(frame.BorderThickness == default && frame.CornerRadius == new CornerRadius(10) && Fill(frame.Background) == Palette.Of("Search") && field.ActualHeight == Metric.Field, $"a field for {what} is grey, without an outline, with corners of 10", $"{frame.BorderThickness}, {frame.CornerRadius}, {Fill(frame.Background)}, {field.ActualHeight}");
+            }
+            day.IsDropDownOpen = true; await World.SettleAsync(200); var sheet = PresentationSource.CurrentSources.OfType<System.Windows.Interop.HwndSource>().Select(h => h.RootVisual).OfType<DependencyObject>().SelectMany(World.All<System.Windows.Controls.Primitives.CalendarItem>).FirstOrDefault();
+            var ground = sheet == null ? null : World.All<Border>(sheet).FirstOrDefault(b => b.Padding.Left == 12); suite.Check(ground != null && ground.BorderThickness == default && Fill(ground.Background) == Palette.Of("Menu"), "the month that opens has the shade of a menu and no outline", $"{ground?.BorderThickness}"); if (ground != null) ScheduleChecks.Pictures(ground, Path.Combine(suite.Evidence, "date-month-light.png")); day.IsDropDownOpen = false;
             suite.Check(AutomationProperties.GetName(clock) == "Latest mail" && (string)clock.ToolTip == "Latest mail" && AutomationProperties.GetName(search) == "Search subjects" && (string)search.ToolTip == "Search subjects  Ctrl+E", "its name is its tool tip, and the shortcut stays out of the name");
             World.Click(clock); suite.Equal(1, clicks, "and a click runs it");
-            suite.Check(mail.Content is Viewbox { Child: Canvas { Children.Count: 2 } } drawn && drawn.Width == 20, "the new mail icon is an envelope with a plus drawn on whole pixels");
+            suite.Check(mail.Content is Viewbox { Child: Canvas { Children.Count: 1 } } drawn && drawn.Width == Metric.Glyph, "the new mail icon is an envelope with a plus, as large as the other icons");
             suite.Check(chevron.ActualWidth == 32 && chevron.ActualHeight == 32 && chevron.IsChecked == false, "the chevron that opens a part is the same button");
             chevron.IsChecked = true; chevron.IsChecked = false;
             suite.Check(opened.SequenceEqual([true, false]) && AutomationProperties.GetName(chevron) == "Show recipients", "it reports opening and closing");
@@ -500,7 +528,7 @@ sealed class FoundationChecks : IChecks
     [DllImport("user32")] static extern nint SendMessage(nint window, int message, nint w, nint l);
 
     /// <summary>A key as Windows reports it while Alt is down, or F10 alone: a system key. Modifiers are held in this thread's key state only, never on the user's keyboard.</summary>
-    static bool Sys(UIElement target, Key key, bool up = false, params int[] held)
+    internal static bool Sys(UIElement target, Key key, bool up = false, params int[] held)
     {
         var before = HeldKeys.Only(held);
         try
@@ -519,8 +547,9 @@ sealed class FoundationChecks : IChecks
         var main = w.Main; main.List.Focus(); var focus = Keyboard.FocusedElement ?? FocusManager.GetFocusedElement(main); var place = main.ListTitle; int rows = main.Rows.Count;
         suite.Check(Sys(main.List, Key.LeftAlt, false, alt) && Sys(main.List, Key.LeftAlt, true), "Alt alone is swallowed, pressed and released");
         suite.Check(Sys(main.List, Key.RightAlt, false, alt) && Sys(main.List, Key.F10), "and so are the right Alt key and F10");
-        var dead = new[] { Key.S, Key.Left, Key.Right, Key.Up, Key.Down, Key.Space, Key.D1, Key.F, Key.Enter, Key.Back }.Where(k => !Sys(main.List, k, false, alt)).ToList();
-        suite.Check(dead.Count == 0, "Alt with a letter, an arrow, a digit or Space is swallowed", string.Join(", ", dead));
+        // Back and forward have a check of their own, in "Window".
+        var dead = new[] { Key.S, Key.Up, Key.Down, Key.Space, Key.D1, Key.F, Key.Enter, Key.Back }.Where(k => !Sys(main.List, k, false, alt)).ToList();
+        suite.Check(dead.Count == 0, "Alt with a letter, an arrow up or down, a digit or Space is swallowed", string.Join(", ", dead));
         suite.Check(ReferenceEquals(focus, Keyboard.FocusedElement ?? FocusManager.GetFocusedElement(main)) && !InputManager.Current.IsInMenuMode, "focus stays where it was and no menu mode starts");
         suite.Check(main.ListTitle == place && main.Rows.Count == rows && main.Compose == null, "nothing in the window changes");
         suite.Check(!Sys(main.List, Key.F4, false, alt), "Alt+F4 goes on to Windows, which closes the window");
@@ -530,7 +559,8 @@ sealed class FoundationChecks : IChecks
         int refused = FrameWindow.Refused; var handle = new WindowInteropHelper(main).Handle;
         SendMessage(handle, 0x112, 0xF100, 0); SendMessage(handle, 0x112, 0xF100, ' ');
         suite.Equal(2, FrameWindow.Refused - refused, "the window menu that Alt or Alt+Space ask Windows for never opens");
-        suite.Check(!main.Press(Key.S, ModifierKeys.Alt, MainWindow.PressFrom.List) && !main.Press(Key.Left, ModifierKeys.Alt, MainWindow.PressFrom.Reader), "and no command of the main window answers to Alt");
+        var answers = Enum.GetValues<Key>().Distinct().Where(k => k is not (Key.Left or Key.Right) && Enum.GetValues<MainWindow.PressFrom>().Any(from => main.Press(k, ModifierKeys.Alt, from))).ToList();
+        suite.Check(answers.Count == 0, "and no command of the main window answers to Alt, except back and forward", string.Join(", ", answers));
         string root = Root(); var keys = new List<string>();
         if (root.Length > 0)
             foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories).Where(f => !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar)))
@@ -539,10 +569,10 @@ sealed class FoundationChecks : IChecks
                 foreach (var line in File.ReadLines(file))
                 {
                     n++;
-                    // A hint or a gesture with Alt and no Ctrl, or a label with an access key.
-                    if (Regex.Matches(line, @"""([^""\\]|\\.)*""").Any(s => Regex.IsMatch(s.Value, """(?<!Ctrl\+)(?<!Shift\+)\bAlt\+\w""")) || Regex.IsMatch(line, """Content\s*=\s*"_\w|Header\s*=\s*"_\w""") || Regex.IsMatch(line, """,\s*(ModifierKeys\.Alt|alt)\)\s*(when|:|=>)""")) keys.Add($"{Path.GetFileName(file)}:{n}");
+                    // A hint or a gesture with Alt and no Ctrl, or a label with an access key. Alt+Left and Alt+Right are the keys for back and forward everywhere.
+                    if (Regex.Matches(line, @"""([^""\\]|\\.)*""").Any(s => Regex.IsMatch(s.Value, """(?<!Ctrl\+)(?<!Shift\+)\bAlt\+(?!Left\b|Right\b)\w""")) || Regex.IsMatch(line, """Content\s*=\s*"_\w|Header\s*=\s*"_\w""") || Regex.IsMatch(line, """,\s*(ModifierKeys\.Alt|alt)\)\s*(when|:|=>)""")) keys.Add($"{Path.GetFileName(file)}:{n}");
                 }
             }
-        suite.Check(root.Length > 0 && keys.Count == 0, "no shortcut with Alt alone and no access key is left in the source or in a hint", root.Length == 0 ? "the source was not found" : string.Join(", ", keys));
+        suite.Check(root.Length > 0 && keys.Count == 0, "no other shortcut with Alt alone and no access key is left in the source or in a hint", root.Length == 0 ? "the source was not found" : string.Join(", ", keys));
     }
 }

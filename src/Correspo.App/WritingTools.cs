@@ -10,9 +10,11 @@ static class WritingTools
     public static void Equip(MailEditorView editor, Desk desk, FrameWindow window, bool help = true, Func<Task>? attach = null)
     {
         if (help) editor.Help = () => new(desk.Pref.Capitals, desk.Pref.FixMistakes, desk.Pref.MarkGrammar, Foreign);
+        editor.WordRefused += _ => desk.Say(NotLearnt, problem: true);
         editor.DrawMenu = menu => Pop(editor, Items(editor, menu, desk, window, attach), new Rect(menu.At, new Size(0, 0)));
     }
 
+    const string NotLearnt = "Windows could not add this word to its dictionary.";
     /// <summary>A keyboard for another language in Latin letters is set up on this PC. A word that is a slip in English may be right in that one.</summary>
     static bool Foreign => InputLanguageManager.Current.AvailableInputLanguages?.OfType<System.Globalization.CultureInfo>().Any(c => c.TwoLetterISOLanguageName != "en" && c.NativeName.Length > 0 && c.NativeName[0] < 'ɐ') == true;
 
@@ -64,7 +66,7 @@ static class WritingTools
         if (menu.Misspelt)
         {
             if (menu.Spelling.Count == 0) right.Add(Option("No suggestions", () => { }, enabled: false).Id("Text.NoSpelling"));
-            right.Add(Option("Add to dictionary", () => Do(async () => { if (!await editor.LearnWordAsync(menu.Word)) desk.Say("Windows could not add this word to its dictionary.", problem: true); }), icon: Symbol(Icons.Add)).Id("Text.Learn"));
+            right.Add(Option("Add to dictionary", () => Do(async () => { if (!await editor.LearnWordAsync(menu.Word)) desk.Say(NotLearnt, problem: true); }), icon: Symbol(Icons.Add)).Id("Text.Learn"));
         }
         foreach (var item in right) yield return item;
         if (right.Count > 0) yield return new Separator();

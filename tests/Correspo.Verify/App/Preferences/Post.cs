@@ -14,10 +14,8 @@ static class Post
     public static Task<ComposeView> ComposedAsync(this MainWindow main, ComposeView? not = null) => main.ComposerAsync(not);
     public static async Task ShownAsync(this MainWindow main, string subject, Func<MessageHeader, bool> which)
     {
-        main.SubjectQuery.Text = subject; var folder = main.SubjectList.Items.Cast<SubjectItem>().First(s => s.Folder.Name == subject && !s.Holds); main.SubjectList.SelectedItem = folder;
-        await World.UntilAsync(() => main.Place.Scope.Id == folder.Folder.Id && main.Rows.Count >= folder.Folder.Count, "the subject");
-        var item = main.Rows.First(r => which(r.Header)); main.List.SelectedItem = item;
-        await World.UntilAsync(() => main.Reader.Row?.Key == item.Key && main.Reader.Body.Shown == item.Key, "the message");
+        // The place changes before the rows do. An email chosen in between is one of the list that is about to go, and the new list then opens its own.
+        await main.SubjectAsync(subject, subject); await main.OpenAsync(main.Rows.First(r => which(r.Header)));
     }
     public static async Task<string> EvalAsync(this MailEditorView editor, string code) => JsonSerializer.Deserialize<string>(await editor.CoreWebView2!.ExecuteScriptAsync($"String({code})")) ?? "";
     public static async Task WriteAsync(this MailEditorView editor, string text)

@@ -30,7 +30,7 @@ public sealed partial class MainWindow : FrameWindow
     readonly List<(Border Rule, int Group)> dividers = [];
     double[] full = [], labels = []; double fixedWidth, ruleWidth; bool recorded;
     readonly TextBlock status = LabelText("", "Sub", 12), outgoing = LabelText("", "Sub", 12), sync = LabelText("", "Sub", 12), mailbox = LabelText("", "Sub", 12);
-    readonly Button statusFirst, statusAction, outgoingAction, signAgain;
+    readonly Button statusAction, outgoingAction, signAgain;
     readonly DispatcherTimer statusClear = new() { Interval = TimeSpan.FromSeconds(9) }, countdown = new() { Interval = TimeSpan.FromMilliseconds(250) };
     FrameworkElement? calendar;
     bool forceSide, closing;
@@ -44,7 +44,6 @@ public sealed partial class MainWindow : FrameWindow
     internal SlidingSelector Filter => filter;
     internal string StatusText => status.Text;
     internal Button StatusAction => statusAction;
-    internal Button StatusFirst => statusFirst;
     internal string SyncText => sync.Text;
     internal Button BackButton => back;
     internal Button ForwardButton => forward;
@@ -59,6 +58,7 @@ public sealed partial class MainWindow : FrameWindow
     internal Grid CommandBar => commandBar;
     internal Grid Panes => panes;
     internal Border SubjectFrame => subjectFrame;
+    internal override FrameworkElement Corner => calendarFrame.IsVisible ? calendarFrame : readFrame.IsVisible ? readFrame : panes;
     internal Border SidePane => sideFrame;
     internal Border ListPane => listFrame;
     internal Border ReadPane => readFrame;
@@ -73,7 +73,7 @@ public sealed partial class MainWindow : FrameWindow
     {
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         if (Pref.Maximized) WindowState = WindowState.Maximized;
-        reader = new ReaderView(desk, this) { Searched = Searched };
+        reader = new ReaderView(desk, this) { Searched = Searched }; Root.Timed(Rewrite);
         reader.WholeSubject += OpenSubject; reader.OpenAnswer += r => Follow(r.Key); desk.Keep = KeepOpenAsync;
         reader.Displayed += OnDisplayed;
         reader.SurfaceKey += (_, e) => { if (Press(e.Key, e.Modifiers, PressFrom.Reader, e.Repeat)) e.Handled = true; };
@@ -92,7 +92,7 @@ public sealed partial class MainWindow : FrameWindow
 
         signAgain = Btn("Sign in again", LabelText("Sign in again", "Accent", Type.Caption, true), () => { if (Desk.Work?.Asking is { } a) SignInWindow.Open(this, a); }).Id("Status.SignIn"); signAgain.Padding = new(Space.X2, 1, Space.X2, 1); signAgain.ToolTip = null; signAgain.Show(false);
         Button Offered(string name, string id) { var b = Btn(name, LabelText(name, "Accent", Type.Caption, true), () => { }).Id(id); b.Padding = new(Space.X2, 1, Space.X2, 1); b.Visibility = Visibility.Collapsed; b.Margin = new(Space.X2, 0, 0, 0); return b; }
-        statusFirst = Offered("Open", "Status.First"); statusAction = Offered("Undo", "Status.Action");
+        statusAction = Offered("Undo", "Status.Action");
         outgoingAction = Btn("Cancel sending", LabelText("Cancel", "Accent", Type.Caption, true), () => _ = OutgoingAsync()).Id("Status.CancelSend"); outgoingAction.Padding = new(Space.X2, 1, Space.X2, 1); outgoingAction.Visibility = Visibility.Collapsed;
         Root.DockIn(BuildStatus(), Dock.Bottom); Root.DockIn(Rule(), Dock.Bottom);
 
@@ -115,7 +115,7 @@ public sealed partial class MainWindow : FrameWindow
         var body = new Grid(); body.Children.Add(panes); body.Children.Add(calendarFrame);
         Root.DockIn(body);
 
-        desk.Noticed += Show; desk.Sending += OnSending; desk.UndoChanged += ShowCommands; desk.WorkspaceChanged += OnWorkspace; desk.Removing += OnRemoving; desk.KeptUnread += OnKeptUnread;
+        desk.Noticed += Show; desk.Unsaid += Unsay; desk.Sending += OnSending; desk.UndoChanged += ShowCommands; desk.WorkspaceChanged += OnWorkspace; desk.Removing += OnRemoving; desk.KeptUnread += OnKeptUnread;
         desk.ShowInline = id => { if (closing) return false; Restore(); ShowDraft(id, true); return true; };
         desk.Inline = id => drafts.FirstOrDefault(d => d.Id == id)?.View; desk.Discarded += id => { if (drafts.FirstOrDefault(d => d.Id == id) is { } d) Remove(d, true); };
         desk.Leave = () => EndAsync(() => SettleAsync(false));
@@ -174,7 +174,8 @@ public sealed partial class MainWindow : FrameWindow
         }
         else if (lost && Desk.Work.Kind == Workspace.Practice)
         {
-            Pref.Mailbox = meant; StandIn("Correspo can't read its list of accounts, so this is the practice mailbox. Your own mail is safe with your mail service.", "Bring my settings back", () => _ = BringBackAsync());
+            // Most people keep no settings file. Without one, the way on is adding the account again.
+            Pref.Mailbox = meant; bool kept = await Desk.Kept.FoundAsync() != null; StandIn("Correspo can't read its list of accounts, so this is the practice mailbox. Your own mail is safe with your mail service.", kept ? "Bring my settings back" : null, () => _ = BringBackAsync());
         }
         Told("Reading your subjects"); await Ready; Told($"{Plural(allSubjects.Count, "subject")} ready"); if (newcomer || mailTo == null && file == null) TellNews(newcomer); opened.TrySetResult();
         await warm;
@@ -189,9 +190,9 @@ public sealed partial class MainWindow : FrameWindow
     }
     readonly Decorator standInBar = new() { Visibility = Visibility.Collapsed };
     /// <summary>Says for as long as it is true that the practice mailbox is open in place of the real one.</summary>
-    void StandIn(string text, string label, Action run)
+    void StandIn(string text, string? label, Action run)
     {
-        var bar = ReaderView.Bar(Icons.Warning, text, true, (label, run), ("Accounts", () => Preferences.Open(this, Preferences.Accounts))); bar.Margin = new(Space.X2, Space.X2, Space.X2, 0); standInBar.Child = bar; standInBar.Show(true);
+        (string, Action) accounts = ("Accounts", () => Preferences.Open(this, Preferences.Accounts)); var bar = label == null ? ReaderView.Bar(Icons.Warning, text, true, accounts) : ReaderView.Bar(Icons.Warning, text, true, (label, run), accounts); bar.Margin = new(Space.X2, Space.X2, Space.X2, 0); standInBar.Child = bar; standInBar.Show(true);
     }
     /// <summary>The settings file in the documents knows the accounts too.</summary>
     async Task BringBackAsync()
@@ -350,7 +351,7 @@ public sealed partial class MainWindow : FrameWindow
     FrameworkElement BuildCommands()
     {
         // The sidebar's button stands first, above the sidebar. Back and Forward follow it for those who ask for them.
-        back = IconButton("Go back", Icons.Back, () => _ = TravelAsync(false)).Id("Nav.Back"); forward = IconButton("Go forward", Icons.Forward, () => _ = TravelAsync(true)).Id("Nav.Forward");
+        back = IconButton("Go back  Alt+Left", Icons.Back, () => _ = TravelAsync(false)).Id("Nav.Back"); forward = IconButton("Go forward  Alt+Right", Icons.Forward, () => _ = TravelAsync(true)).Id("Nav.Forward");
         BuildAccounts(); bar.Children.Add(accountsButton);
         bar.Children.Add(IconButton("Show or hide the sidebar", Icons.Menu, ToggleSidebar).Id("Nav.Sidebar")); bar.Children.Add(IconButton("Get new mail  F9", Icons.Sync, () => _ = SyncAsync()).Id("Nav.Sync")); bar.Children.Add(back); bar.Children.Add(forward);
         int group = 0;
@@ -454,7 +455,7 @@ public sealed partial class MainWindow : FrameWindow
         {
             string id = "Menu." + (c == MailCommand.ToggleRead ? Chosen.Any(r => r.Header.Unread) ? MailCommand.MarkRead : MailCommand.MarkUnread : c);
             if (items.FirstOrDefault(i => AutomationProperties.GetAutomationId(i) == id) is { } known) { items.Remove(known); first.Add(known); }
-            else first.Add(Option(c == MailCommand.Undo && Desk.UndoTitle is { } title ? "Undo " + title.ToLowerInvariant() : AutomationProperties.GetName(b), () => _ = Commands.RunAsync(this, c, Chosen), c == MailCommand.Undo ? "Ctrl+Z" : "", enabled: b.IsEnabled, why: b.ToolTip as string).Id(id));
+            else first.Add(Option(c == MailCommand.Undo && Desk.UndoTitle is { } title ? "Undo " + title.ToLowerInvariant() : AutomationProperties.GetName(b), () => _ = Commands.RunAsync(this, c, Chosen), c == MailCommand.Undo && DraftShown == null ? "Ctrl+Z" : "", enabled: b.IsEnabled, why: b.ToolTip as string).Id(id));
         }
         for (int i = items.Count - 1; i >= 0; i--) if (items[i] is Separator && (i == 0 || i == items.Count - 1 || items[i - 1] is Separator)) items.RemoveAt(i);
         foreach (var i in first) yield return i;
@@ -490,7 +491,7 @@ public sealed partial class MainWindow : FrameWindow
         bottom.DockIn(chip, Dock.Right); bottom.DockIn(Tools.Indicator(this), Dock.Right); sync.Margin = new(18, 0, 8, 0); sync.Id("Status.Sync"); bottom.DockIn(signAgain, Dock.Right); bottom.DockIn(sync, Dock.Right);
         outgoing.Margin = new(18, 0, 0, 0); outgoing.MaxWidth = 380; var sending = Line(outgoing, outgoingAction); bottom.DockIn(sending, Dock.Right);
         status.Id("Status"); System.Windows.Automation.AutomationProperties.SetLiveSetting(status, System.Windows.Automation.AutomationLiveSetting.Polite);
-        var left = new DockPanel { LastChildFill = false }; left.DockIn(status); left.DockIn(statusFirst); left.DockIn(statusAction); bottom.DockIn(left);
+        var left = new DockPanel { LastChildFill = false }; left.DockIn(status); left.DockIn(statusAction); bottom.DockIn(left);
         return bottom;
     }
     /// <summary>Whether classic Outlook is there to be read, and the user agrees to it.</summary>
@@ -525,18 +526,16 @@ public sealed partial class MainWindow : FrameWindow
         if (n.Label != null) { ((TextBlock)statusAction.Content).Text = n.Label; statusAction.Named(n.Label).ToolTip = null; }
         statusClear.Stop(); statusClear.Interval = TimeSpan.FromSeconds(n.Problem ? 20 : 9); statusClear.Start();
         statusAction.Click -= RunAction; statusAction.Click += RunAction;
-        first = n.First?.Run; statusFirst.Show(first != null); if (n.First is { } f) { ((TextBlock)statusFirst.Content).Text = f.Label; statusFirst.Named(f.Label).ToolTip = null; }
-        statusFirst.Click -= RunFirst; statusFirst.Click += RunFirst;
     }
-    Action? action, first; bool problem;
+    void Unsay(string text) { if (status.Text != text) return; statusClear.Stop(); Summarise(); }
+    Action? action; bool problem;
     /// <summary>Something stands in the line that has to be read, or can still be answered. News of mail waits behind it, and the list shows the mail anyway.</summary>
     bool Pending => statusClear.IsEnabled && (problem || action != null);
     void RunAction(object sender, RoutedEventArgs e) { var run = action; statusClear.Stop(); Summarise(); run?.Invoke(); }
-    void RunFirst(object sender, RoutedEventArgs e) => first?.Invoke();
     void Summarise()
     {
         if (statusClear.IsEnabled) return;
-        statusAction.Visibility = statusFirst.Visibility = Visibility.Collapsed; action = first = null; status.ToolTip = null; status.SetResourceReference(TextBlock.ForegroundProperty, "Sub");
+        statusAction.Visibility = Visibility.Collapsed; action = null; status.ToolTip = null; status.SetResourceReference(TextBlock.ForegroundProperty, "Sub");
         if (InCalendar) { status.Text = ""; return; }
         int selected = list.SelectedItems.Count;
         status.Text = selected > 1 ? $"{selected} selected of {Plural(rows.Count, "message")}" : Plural(rows.Count, "message");
@@ -557,6 +556,13 @@ public sealed partial class MainWindow : FrameWindow
             _ => s.Busy && s.Total > 0 && s.Done < s.Total ? $"Updating {s.Done:N0} of {s.Total:N0}" : !s.IndexComplete ? "Indexing message text…" : s.LastSync is { } t ? "Up to date " + t.ToLocalTime().ToString("t") : "Up to date"
         };
         sync.ToolTip = s.Problem ?? (s.LastSync is { } last ? "Last checked " + When.Long(last) : null);
+    }
+    /// <summary>What this window has written with a time in it, once more on the other clock. The calendar hears of it by itself.</summary>
+    void Rewrite()
+    {
+        if (!Desk.Connected || closing) return;
+        foreach (var row in rows) row.Refresh(); ShowSync(Desk.Work.Mailbox.Status); ShowOutgoing(); if (waitingFor is { } id && OnItsWay(Desk.Work).FirstOrDefault(p => p.Draft == id) is { } moving) ShowWaiting(moving);
+        foreach (var view in new[] { reader, second }) if (view?.Row is { } open) view.Update(open);
     }
     bool asking;
     async Task SyncAsync()

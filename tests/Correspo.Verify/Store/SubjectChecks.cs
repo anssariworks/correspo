@@ -107,12 +107,13 @@ public sealed class StoreSubjectTextChecks : IChecks
 public sealed class StoreSubjectFolderChecks : IChecks
 {
     public string Area => "Store subject folders";
-    public int Minimum => 34;
+    public int Minimum => 42;
 
     public async Task RunAsync(Suite suite)
     {
         await Grouping(suite);
         await Clients(suite);
+        await AnyOrder(suite);
         await Letters(suite);
         await Persistence(suite);
         await Folders(suite);
@@ -220,6 +221,81 @@ public sealed class StoreSubjectFolderChecks : IChecks
         suite.Check(await w.SubjectOf(begun) == await w.SubjectOf(old) && await w.SubjectOf(old) != await w.SubjectOf(other), "an email I begin without an address stands with its client once it is sent");
 
         static IEnumerable<int[]> Orders(int[] of) => of.Length == 1 ? [of] : of.SelectMany(x => Orders([.. of.Where(y => y != x)]).Select(rest => (int[])[x, .. rest]));
+    }
+
+    /// <summary>
+    /// What stands together must not depend on the order in which it arrived. Made-up correspondence, always the same, reaches the PC in its first sync the way it really does (the newest first), the other way round, and shuffled.
+    /// Until 1.3.0 an answer among colleagues that came before what it answers stayed in a folder of its own, beside one with the same people. No check saw that, because each knew only its own order.
+    /// </summary>
+    static async Task AnyOrder(Suite suite)
+    {
+        await using var w = new StoreWorld(suite, "any-order");
+        const int Stories = 240, Ways = 5; var random = new Random(20261229);
+        MailAddress[] colleagues = [Lina, Hadi], outside = [Nora, Tala, Omar];
+        var stories = Enumerable.Range(0, Stories).Select(_ =>
+        {
+            int mails = random.Next(2, 8), threads = random.Next(1, 4); var last = new int[threads]; Array.Fill(last, -1);
+            return Enumerable.Range(0, mails).Select(i =>
+            {
+                int thread = random.Next(threads), before = last[thread]; last[thread] = i;
+                // A thread keeps to colleagues, or it is with one of the clients, with a colleague in Cc now and then.
+                MailAddress other = thread == 0 ? colleagues[random.Next(2)] : thread == 1 ? outside[random.Next(2)] : outside[2]; bool mine = random.Next(2) == 0;
+                return (Mine: mine, Other: other, Copy: thread > 0 && random.Next(3) == 0 ? colleagues[random.Next(2)] : null, Answers: before, Draft: i == mails - 1 && random.Next(4) == 0);
+            }).ToArray();
+        }).ToArray();
+        var sent = new MessageHeader[Stories, Ways, 8]; var waiting = new List<(int Story, int Way, int[] Order)>();
+        for (int s = 0; s < Stories; s++)
+            for (int way = 0; way < Ways; way++)
+            {
+                int[] order = [.. Enumerable.Range(0, stories[s].Length)]; if (way == 0) Array.Reverse(order); else if (way > 1) random.Shuffle(order);
+                waiting.Add((s, way, order));
+            }
+        for (int step = 0; step < 8; step++)
+            foreach (var (s, way, order) in waiting)
+                if (step < order.Length)
+                {
+                    int i = order[step]; var m = stories[s][i]; string id(int n) => $"<{s}.{way}.{n}@mail.example>"; bool draft = m.Draft;
+                    sent[s, way, i] = w.Mail((m.Answers >= 0 ? "Re: " : "") + $"Story {s} {way}", m.Mine || draft ? Me : m.Other, m.Mine || draft ? [m.Other] : [Me], cc: m.Copy == null ? [] : [m.Copy], mid: id(i), reply: m.Answers >= 0 ? id(m.Answers) : null,
+                        date: new(2026, 3, 1 + i, 9, 0, 0, TimeSpan.Zero), folder: draft ? "drafts" : m.Mine ? "sent" : "inbox", with: h => h with { Draft = draft, Outgoing = m.Mine && !draft });
+                }
+        await w.OpenAsync(suite, indexed: false);
+
+        var differ = new List<string>(); var torn = new List<string>(); int several = 0;
+        for (int s = 0; s < Stories; s++)
+        {
+            string? first = null;
+            for (int way = 0; way < Ways; way++)
+            {
+                var at = new List<string>(); for (int i = 0; i < stories[s].Length; i++) at.Add(await w.SubjectOf(sent[s, way, i]) ?? "none");
+                string parts = string.Join("", at.Select(a => (char)('A' + at.IndexOf(a)))); if (parts.Distinct().Count() > 1 && way == 0) several++;
+                for (int i = 0; i < at.Count; i++) if (stories[s][i].Answers is >= 0 and var to && at[i] != at[to]) torn.Add($"story {s}, way {way}: {i} away from {to}");
+                first ??= parts; if (parts != first) differ.Add($"story {s}: {first} the newest first, {parts} in way {way}");
+            }
+        }
+        suite.Equal("", string.Join(" | ", differ.Take(3)), $"{Stories} pieces of correspondence are filed the same in each of {Ways} orders of arrival ({differ.Count} differ)");
+        suite.Equal("", string.Join(" | ", torn.Take(3)), "and an answer always stands with what it answers");
+        suite.Check(several > 20, "some of them really are several subjects under one title", several.ToString());
+        var twins = (await w.Subjects()).Where(f => f.Ambiguous).GroupBy(f => f.Name + " / " + f.Context).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+        suite.Equal("", string.Join(" | ", twins.Take(3)), $"and no title stands there twice with the same people beside it ({twins.Count} do)");
+
+        // The two of 29 December 2026: a long exchange among colleagues, answered in two threads, and a draft that came before everything.
+        await using var real = new StoreWorld(suite, "two-threads");
+        var late = real.Mail("Re: Yearbook | Content", Me, [Lina, Hadi], mid: "<late@mail.example>", reply: "<early@mail.example>"); var draft2 = real.Mail("Re: Yearbook | Content", Me, [Lina], folder: "drafts", mid: "<draft@mail.example>", reply: "<other@mail.example>", with: h => h with { Draft = true, Outgoing = false });
+        var other = real.Mail("Yearbook | Content", Lina, [Me], cc: [Hadi], mid: "<other@mail.example>"); var early = real.Mail("Yearbook | Content", Hadi, [Me], cc: [Lina], mid: "<early@mail.example>");
+        await real.OpenAsync(suite); await real.Box.SyncAsync(None); string whole = (await real.SubjectOf(early))!;
+        suite.Check(await real.SubjectOf(late) == whole && await real.SubjectOf(other) == whole, "two threads of the same colleagues under one title are one subject");
+        suite.Equal(whole, await real.SubjectOf(draft2), "and a draft that came before the email it answers goes to it");
+
+        // An index that 1.3.0 left torn heals with the first sync after the update. Its folders keep leading to the right place.
+        await real.Box.DisposeAsync(); long parted = real.Tear("other@mail.example");
+        await real.OpenAsync(suite); suite.Check(parted == 2 && await real.SubjectOf(other) == await real.SubjectOf(early), "a subject that 1.3.0 left in two parts is whole after the first sync", $"{parted} parts before");
+
+        // A draft belongs to whoever it is for when it goes, not to whoever it was for first.
+        var nora = real.Mail("Offer", Nora); var omar = real.Mail("Offer", Omar); await real.Box.SyncAsync(None);
+        var begun = real.Mail("Offer", Me, [Nora], folder: "drafts", id: "offer", mid: "<offer@mail.example>", with: h => h with { Draft = true, Outgoing = false }); await real.Box.SyncAsync(None);
+        suite.Equal(await real.SubjectOf(nora), await real.SubjectOf(begun), "a draft stands with the client it is for");
+        real.Provider.Put(begun with { To = [Omar] }); await real.Box.SyncAsync(None); real.Provider.Put(begun with { To = [Omar], Draft = false, Outgoing = true, FolderId = "sent" }); await real.Box.SyncAsync(None);
+        suite.Check(await real.SubjectOf(begun) == await real.SubjectOf(omar) && await real.SubjectOf(nora) != await real.SubjectOf(omar), "and with the other one, when it is sent there instead");
     }
 
     static async Task Letters(Suite suite)

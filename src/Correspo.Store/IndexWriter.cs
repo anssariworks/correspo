@@ -20,11 +20,12 @@ internal sealed class IndexWriter(Headers headers)
         public MessageHeader? Result() => Changes.Aggregate((MessageHeader?)Base, (h, c) => h == null ? null : Overlay(c.Change, h));
     }
 
-    readonly record struct Row(long Id, long Version, long Subject, bool Gone);
+    readonly record struct Row(long Id, long Version, long Subject, bool Gone, long Thread);
 
     readonly Dictionary<long, Pending> pending = [];
     readonly Dictionary<string, (long Id, Account Account)> owners = new(StringComparer.Ordinal);
     long version;
+    readonly Unsorted unsorted = new();
 
     static MessageHeader? Overlay(MailChange change, MessageHeader h) => change switch
     {
@@ -41,10 +42,11 @@ internal sealed class IndexWriter(Headers headers)
     public void Recover(Db db, Delta delta)
     {
         headers.Clear();
-        pending.Clear();
+        pending.Clear(); unsorted.Clear();
         version = db.Number("SELECT max(version) FROM message");
         LoadOwners(db);
         Refile(db, delta);
+        Rethread(db);
         foreach (var (id, text) in db.All("SELECT id, json FROM pending", r => (r.GetInt64(0), r.GetString(1))))
             if (Find(db, id) is { } row) Put(db, delta, row, Headers.Parse<MessageHeader>(text));
         db.Run("DELETE FROM pending");
@@ -60,7 +62,7 @@ internal sealed class IndexWriter(Headers headers)
         // Mail stays in the folder it is in, also when 0.1.0 filed it under "Cancelled: Flight to Doha" and it is filed under "Flight to
         // Doha" from now on. So a folder that holds real mail keeps its id, and whoever had it open finds it again.
         var moving = new List<(Row Row, MessageHeader Header, Filing Filing, bool Stays)>();
-        foreach (var row in db.All("SELECT id, version, subject, gone FROM message WHERE notice < 0 AND notice = -1", readRow))
+        foreach (var row in db.All("SELECT id, version, subject, gone, thread FROM message WHERE notice < 0 AND notice = -1", readRow))
         {
             var h = headers.Get(db, row.Id, row.Version);
             var filed = SubjectText.Filed(h);
@@ -68,17 +70,36 @@ internal sealed class IndexWriter(Headers headers)
         }
         // Everything else leaves first, so that nothing is filed beside an item that is about to go.
         foreach (var (row, _, filing, stays) in moving)
-            db.Run("UPDATE message SET subject=$1, notice=$2 WHERE id=$3", stays ? row.Subject : 0, filing is Filing.Notice or Filing.Report, row.Id);
+            db.Run("UPDATE message SET subject=$1, thread=$2, notice=$3 WHERE id=$4", stays ? row.Subject : 0, stays ? row.Thread : 0, filing is Filing.Notice or Filing.Report, row.Id);
         db.Run("UPDATE message SET notice=0 WHERE notice < 0 AND notice = -1");
         // Mail goes first, so that a notice finds the folder of the email it speaks about.
         foreach (var (row, h, _, stays) in moving.OrderBy(m => m.Filing))
         {
-            var (subject, notice) = owners.TryGetValue(h.Key.Account, out var owner) ? Place(db, delta, h, owner.Account, stays ? row.Subject : 0) : (0, false);
-            db.Run("UPDATE message SET subject=$1, notice=$2 WHERE id=$3", subject, notice, row.Id);
+            var (subject, thread, notice) = owners.TryGetValue(h.Key.Account, out var owner) ? Place(db, h, owner.Account, stays ? row.Thread : 0) : (0, 0, false);
+            db.Run("UPDATE message SET subject=$1, thread=$2, notice=$3 WHERE id=$4", subject, thread, notice, row.Id);
             delta.Subjects.Add(row.Subject);
             delta.Subjects.Add(subject);
         }
-        Chains.Forget(db, moving.Select(m => m.Row.Subject));
+        Chains.Forget(db, moving.Select(m => m.Row.Thread));
+    }
+
+    /// <summary>
+    /// Sorts the titles of an index from before there were threads once more. It runs once, on what the sixth schema step marked. Every folder there was is one thread, so nothing that stood together comes apart.
+    /// Drafts and notices get a thread each.
+    /// </summary>
+    void Rethread(Db db)
+    {
+        var titles = db.All("SELECT CAST(value AS INTEGER) FROM evidence WHERE topic=0 AND kind=$1", r => r.GetInt64(0), Chains.ToSort);
+        if (titles.Count == 0) return;
+        unsorted.Titles.UnionWith(titles.Where(t => t != 0));
+        foreach (var row in db.All("SELECT id, version, subject, gone, thread FROM message WHERE thread=0 AND subject<>0", readRow))
+        {
+            var h = headers.Get(db, row.Id, row.Version);
+            var (subject, thread, _) = owners.TryGetValue(h.Key.Account, out var owner) ? Place(db, h, owner.Account, 0, row.Subject) : (0, 0, false);
+            db.Run("UPDATE message SET subject=$1, thread=$2 WHERE id=$3", subject, thread, row.Id);
+            unsorted.Folders.Add(row.Subject);
+        }
+        db.Run("DELETE FROM evidence WHERE topic=0 AND kind=$1", Chains.ToSort);
     }
 
     /// <summary>Files the rows that an earlier version kept out of the folders for the words of their subject. By now the service has said which of them are meeting messages.</summary>
@@ -87,10 +108,10 @@ internal sealed class IndexWriter(Headers headers)
         foreach (var row in Rows(db, "notice < 0 AND account=$1", owner.Id))
         {
             var h = headers.Get(db, row.Id, row.Version);
-            var (subject, notice) = Place(db, delta, h, owner.Account);
-            db.Run("UPDATE message SET subject=$1, notice=$2 WHERE id=$3", subject, notice, row.Id);
+            var (subject, thread, notice) = Place(db, h, owner.Account);
+            db.Run("UPDATE message SET subject=$1, thread=$2, notice=$3 WHERE id=$4", subject, thread, notice, row.Id);
             delta.Subjects.Add(subject);
-            if (subject != 0 && !row.Gone) delta.Update(h.Key);
+            if (thread != 0 && !row.Gone) delta.Update(h.Key);
         }
     }
 
@@ -98,14 +119,29 @@ internal sealed class IndexWriter(Headers headers)
     /// Files one message by the rule of the subject folders and says where: in a folder, or in none (0). Only the kind of an item says that it is
     /// a meeting message. Mail that merely reads like one ("Cancelled: Flight to Doha", "Accepted: the proposal") is mail.
     /// </summary>
-    /// <param name="keep">A folder the message is in and stays in, or 0.</param>
-    (long Subject, bool Notice) Place(Db db, Delta delta, MessageHeader h, Account owner, long keep = 0)
+    /// <param name="keep">A thread the message is in and stays in, or 0.</param>
+    /// <param name="stood">The folder it is in, or 0.</param>
+    /// <returns>The folder is 0 for a new thread, until <see cref="Settle"/> has sorted its title.</returns>
+    (long Subject, long Thread, bool Notice) Place(Db db, MessageHeader h, Account owner, long keep = 0, long stood = 0)
     {
         var filed = SubjectText.Filed(h);
-        if (filed.Filing == Filing.None) return (0, false);
-        var (subject, merged) = Chains.Assign(db, h, filed, owner, keep);
-        delta.Subjects.ExceptWith(merged);
-        return (subject, filed.Filing != Filing.Mail);
+        if (filed.Filing == Filing.None) return (0, 0, false);
+        var (thread, subject) = Chains.File(db, h, filed, owner, unsorted, keep, stood);
+        return (subject, thread, filed.Filing != Filing.Mail);
+    }
+
+    /// <summary>Sorts the titles under which something was filed in this transaction, mail first. Nothing waits for a later one, so mail stands in its folder as soon as it is here.</summary>
+    void Sort(Db db, Delta delta)
+    {
+        foreach (long topic in unsorted.Titles) Chains.Sort(db, topic, unsorted);
+        foreach (long thread in Chains.Followers(db, unsorted))
+        {
+            if (db.All("SELECT id, version, subject, gone, thread FROM message WHERE thread=$1 ORDER BY id LIMIT 1", readRow, thread) is not [var row]) { Chains.Gone(db, unsorted.Titles, thread); continue; }
+            var h = headers.Get(db, row.Id, row.Version);
+            if (owners.TryGetValue(h.Key.Account, out var owner) && SubjectText.Filed(h) is var filed && filed.Filing != Filing.None) Chains.Follow(db, h, filed, owner.Account, thread, unsorted);
+        }
+        delta.Subjects.UnionWith(unsorted.Folders);
+        unsorted.Clear();
     }
 
     void LoadOwners(Db db)
@@ -123,12 +159,14 @@ internal sealed class IndexWriter(Headers headers)
             waiting.Changes.RemoveAll(c => c.Operation == operation);
             if (db.Text("SELECT json FROM pending WHERE id=$1", id) is { } text) waiting.Base = Headers.Parse<MessageHeader>(text); else pending.Remove(id);
         }
+        unsorted.Clear();
         LoadOwners(db);
     }
 
     /// <summary>Refreshes what is derived from messages. The last step of every transaction that changes them.</summary>
     public void Settle(Db db, Delta delta)
     {
+        if (unsorted.Titles.Count > 0) Sort(db, delta);
         if (delta.TouchesMessages) delta.Aspects |= MailboxAspect.Messages;
         // Mail that belongs to no subject folder carries 0.
         delta.Subjects.Remove(0);
@@ -228,7 +266,7 @@ internal sealed class IndexWriter(Headers headers)
             if (Find(db, owner.Id, item) is { } row)
             {
                 Bring(db, delta, row, (pending.TryGetValue(row.Id, out var waiting) ? waiting.Base : headers.Get(db, row.Id, row.Version)) with { Kind = kind });
-                retyped.Add(row.Subject);
+                retyped.Add(row.Thread);
             }
         Chains.Forget(db, retyped);
         db.Run("UPDATE account SET cursor=$1 WHERE id=$2", page.Cursor, owner.Id);
@@ -315,16 +353,33 @@ internal sealed class IndexWriter(Headers headers)
 
     // Rows
 
-    static readonly Func<Microsoft.Data.Sqlite.SqliteDataReader, Row> readRow = r => new(r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3) == 1);
-    static List<Row> Rows(Db db, string where, long value) => db.All("SELECT id, version, subject, gone FROM message WHERE " + where, readRow, value);
+    static readonly Func<Microsoft.Data.Sqlite.SqliteDataReader, Row> readRow = r => new(r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3) == 1, r.GetInt64(4));
+    static List<Row> Rows(Db db, string where, long value) => db.All("SELECT id, version, subject, gone, thread FROM message WHERE " + where, readRow, value);
     static Row? Find(Db db, long id) => Rows(db, "id=$1", id) is [var row] ? row : null;
     static Row? Find(Db db, long account, string item) =>
-        db.All("SELECT id, version, subject, gone FROM message WHERE account=$1 AND item=$2", readRow, account, item) is [var row] ? row : null;
+        db.All("SELECT id, version, subject, gone, thread FROM message WHERE account=$1 AND item=$2", readRow, account, item) is [var row] ? row : null;
     static MessageKey Key(Db db, long id) =>
         db.All("SELECT a.name, m.item FROM message m JOIN account a ON a.id = m.account WHERE m.id=$1", r => new MessageKey(r.GetString(0), r.GetString(1)), id)[0];
 
     long FolderId(Db db, long account, string name, bool listed = false) =>
         db.Number("SELECT id FROM folder WHERE account=$1 AND name=$2 AND (position >= 0 OR NOT $3)", account, name, listed);
+
+    /// <summary>
+    /// Takes the names of the files from the content of an email, once it is here. What the service says about an email leaves out those that the email calls a part of its text:
+    /// the open email listed such a PDF, while the list had no paperclip for it and a search for attachments passed it over.
+    /// </summary>
+    public void Enclose(Db db, Delta delta, long id, long edition, MessageContent content)
+    {
+        if (content.Problem != null || db.Number("SELECT count(*) FROM message WHERE id=$1 AND edition=$2 AND draft=0", id, edition) == 0 || Find(db, id) is not { } row) return;
+        string[] names = [.. content.Attachments.Where(a => a.Listed).Select(a => a.Name.ReplaceLineEndings(" "))]; var now = headers.Get(db, id, row.Version); bool more = names.Length > now.AttachmentNames.Count;
+        db.Run("INSERT OR REPLACE INTO enclosed(id, names) VALUES($1, $2)", id, more ? string.Join('\n', names) : "");
+        if (more && !row.Gone) Put(db, delta, row, now);
+    }
+    /// <summary>With the names of all its files, where the service gave fewer than there are.</summary>
+    static MessageHeader Whole(Db db, long id, MessageHeader old, MessageHeader h) =>
+        SameBody(old, h) && db.Text("SELECT names FROM enclosed WHERE id=$1", id) is { Length: > 0 } names && names.Split('\n') is var all && all.Length > h.AttachmentNames.Count ? h with { AttachmentNames = all } : h;
+    /// <summary>Only a draft or a changed size or preview can mean a different body. Flags and folders can't.</summary>
+    static bool SameBody(MessageHeader old, MessageHeader h) => old.Size == h.Size && old.Preview == h.Preview && !(h.Draft && old.Stamp != h.Stamp);
 
     /// <summary>Brings an existing row to this state. Null hides it until the provider confirms that it's gone.</summary>
     void Put(Db db, Delta delta, Row row, MessageHeader? header)
@@ -344,6 +399,7 @@ internal sealed class IndexWriter(Headers headers)
             delta.Add(old.Key);
             delta.Subjects.Add(row.Subject);
         }
+        header = Whole(db, row.Id, old, header);
         // Providers repeat themselves. Identical news is no news.
         if (Headers.Write(header) == Headers.Write(old)) return;
         Write(db, delta, (row, old), owners[header.Key.Account], header, 0);
@@ -352,16 +408,16 @@ internal sealed class IndexWriter(Headers headers)
     void Write(Db db, Delta delta, (Row Row, MessageHeader Header)? existing, (long Id, Account Account) owner, MessageHeader h, long pass)
     {
         var old = existing?.Header;
-        long subject = existing?.Row.Subject ?? 0;
+        long subject = existing?.Row.Subject ?? 0, thread = existing?.Row.Thread ?? 0;
         var filed = SubjectText.Filed(h);
         // A change that has nothing to do with filing, such as a flag, leaves the item in the folder it is in.
         bool notice = filed.Filing is Filing.Notice or Filing.Report;
-        if (old == null || subject == 0 && filed.Filing != Filing.None || old.Subject != h.Subject || old.Kind != h.Kind || old.Draft != h.Draft || old.Outgoing != h.Outgoing || old.ConversationId != h.ConversationId || old.InReplyTo != h.InReplyTo
+        if (old == null || thread == 0 && filed.Filing != Filing.None || old.Subject != h.Subject || old.Kind != h.Kind || old.Draft != h.Draft || old.Outgoing != h.Outgoing || old.ConversationId != h.ConversationId || old.InReplyTo != h.InReplyTo
             || Chains.Identity(old) != Chains.Identity(h) || !old.References.SequenceEqual(h.References)
             || !Chains.Correspondents(old, owner.Account).SequenceEqual(Chains.Correspondents(h, owner.Account)))
         {
             delta.Subjects.Add(subject);
-            (subject, notice) = Place(db, delta, h, owner.Account);
+            (subject, thread, notice) = Place(db, h, owner.Account, stood: h.Draft && old is { Draft: true } ? subject : 0);
         }
         delta.Subjects.Add(subject);
 
@@ -371,24 +427,23 @@ internal sealed class IndexWriter(Headers headers)
         if (sent == 0) sent = received;
         if (received == 0) received = sent;
         if (date == 0) date = received;
-        // Only a draft or a changed size or preview can mean a different body. Flags and folders can't.
-        bool sameBody = old != null && old.Size == h.Size && old.Preview == h.Preview && !(h.Draft && old.Stamp != h.Stamp);
+        bool sameBody = old != null && SameBody(old, h);
 
         long id = db.Number("""
-            INSERT INTO message(id, account, item, version, folder, zone, subject, mid, date, sent, received, outgoing, unread, draft, flag, importance, files, categories, pass, notice)
-            VALUES($1, $2, $3, $4, $5, (SELECT zone FROM folder WHERE id=$5), $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+            INSERT INTO message(id, account, item, version, folder, zone, subject, mid, date, sent, received, outgoing, unread, draft, flag, importance, files, categories, pass, notice, thread)
+            VALUES($1, $2, $3, $4, $5, (SELECT zone FROM folder WHERE id=$5), $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
             ON CONFLICT(id) DO UPDATE SET item=excluded.item, version=excluded.version, folder=excluded.folder, zone=excluded.zone, subject=excluded.subject,
               mid=excluded.mid, date=excluded.date, sent=excluded.sent, received=excluded.received, outgoing=excluded.outgoing, unread=excluded.unread,
-              draft=excluded.draft, flag=excluded.flag, importance=excluded.importance, files=excluded.files, categories=excluded.categories, notice=excluded.notice
+              draft=excluded.draft, flag=excluded.flag, importance=excluded.importance, files=excluded.files, categories=excluded.categories, notice=excluded.notice, thread=excluded.thread
             RETURNING id
             """, existing?.Row.Id, owner.Id, h.Key.Id, ++version, folder, subject, Chains.Identity(h), date, sent, received, h.Outgoing, h.Unread, h.Draft,
-            (int)h.Flag.State, (int)h.Importance, h.AttachmentNames.Count > 0, string.Join('\n', h.Categories.Select(Folding.Fold)), pass, notice);
+            (int)h.Flag.State, (int)h.Importance, h.AttachmentNames.Count > 0, string.Join('\n', h.Categories.Select(Folding.Fold)), pass, notice, thread);
         db.Run("INSERT OR REPLACE INTO header(id, json) VALUES($1, $2)", id, Headers.Write(h));
 
         if (old != null && !sameBody)
         {
             db.Run("UPDATE message SET indexed=0, tries=0, retry=0, edition=edition+1 WHERE id=$1", id);
-            Kept.Drop(db, id);
+            Kept.Drop(db, id); db.Run("DELETE FROM enclosed WHERE id=$1", id);
             delta.Stale.Add(old.Key);
         }
         string[] text = SearchText(h);
@@ -411,7 +466,7 @@ internal sealed class IndexWriter(Headers headers)
     void Delete(Db db, Delta delta, Row row)
     {
         var key = Key(db, row.Id);
-        foreach (string table in (string[])["message", "header", "body", "pending"]) db.Run($"DELETE FROM {table} WHERE id=$1", row.Id);
+        foreach (string table in (string[])["message", "header", "body", "pending", "enclosed"]) db.Run($"DELETE FROM {table} WHERE id=$1", row.Id);
         foreach (string table in (string[])["head", "part", "words", "own"]) db.Run($"DELETE FROM {table} WHERE rowid=$1", row.Id);
         Kept.Drop(db, row.Id);
         pending.Remove(row.Id);
@@ -425,7 +480,7 @@ internal sealed class IndexWriter(Headers headers)
     void Refresh(Db db, long subject, string read)
     {
         // The earliest email names the folder, so a reply that arrives later doesn't rename it. A notice about an email never does.
-        var first = db.All("SELECT id, version, subject, gone FROM message WHERE subject=$1 AND gone=0 AND notice=0 ORDER BY zone, draft, date, id LIMIT 1", readRow, subject);
+        var first = db.All("SELECT id, version, subject, gone, thread FROM message WHERE subject=$1 AND gone=0 AND notice=0 ORDER BY zone, draft, date, id LIMIT 1", readRow, subject);
         string name = first is [var row] ? SubjectText.Named(headers.Get(db, row.Id, row.Version)) : "";
         var recent = db.All("""
             SELECT m.id, m.version, a.name FROM message m JOIN account a ON a.id = m.account

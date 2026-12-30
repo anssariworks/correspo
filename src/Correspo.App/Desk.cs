@@ -7,7 +7,7 @@ namespace Correspo.Shell;
 
 /// <summary>A line in the status bar. The optional action is its Undo or follow-up.</summary>
 /// <param name="First">A second thing to do, offered in front of the other.</param>
-public sealed record Notice(string Text, string? Label = null, Action? Run = null, bool Problem = false, (string Label, Action Run)? First = null);
+public sealed record Notice(string Text, string? Label = null, Action? Run = null, bool Problem = false);
 
 /// <summary>
 /// The application behind the windows: preferences, the connected mailbox, open drafts, mail actions and undo.
@@ -45,9 +45,9 @@ public sealed partial class Desk
     {
         Profile = profile; Clock = clock; file = Path.Combine(profile, "settings.json");
         Pref = Settings.Load(file);
-        Palette.Apply(Pref);
+        Palette.Apply(Pref); DayClock.Use(Pref.Hours);
         Surface = new SurfaceHost(Path.Combine(profile, "browser"));
-        Company = new(profile, clock); Accounts = new(profile); Registrations = new(profile); Updates = new(clock, () => Pref.AutoUpdates, Record); Places = new(profile, Record); Saved = new(profile, clock, () => Pref.FindEmails && FileMenu.Possible, Record);
+        Company = new(profile, clock) { Above = () => Pref.Closing }; Accounts = new(profile); Registrations = new(profile); Updates = new(clock, () => Pref.AutoUpdates, Record); Places = new(profile, Record); Saved = new(profile, clock, () => Pref.FindEmails && FileMenu.Possible, Record);
         // Correspo may lie in another folder than the last time.
         _ = Task.Run(() => { if (Pref.FindEmails) FileMenu.Put(Record); MailApp.Follow(Record); });
         Kept = new(this); Accounts.Changed += Kept.Soon; Company.Changed += Kept.Soon;
@@ -76,7 +76,7 @@ public sealed partial class Desk
         bool words = next.SuggestWords != Pref.SuggestWords, online = next.DraftsInMailbox && !Pref.DraftsInMailbox, find = next.FindEmails != Pref.FindEmails;
         Pref = next; SavePreferences(); Restyle(); Work.Copies.Limit(Pref.CopiesRoom, Pref.CopiesDays); if (find) { if (Pref.FindEmails) FileMenu.Put(Record); else { FileMenu.Remove(Record); Saved.Clear(); } } if (words) _ = SuggestedWords.ChangedAsync(this); if (online) _ = Guard(Work.Online.ReviewAsync, "Not every draft could be put into the mailbox.");
     }
-    public void Restyle() { Palette.Apply(Pref); Restyled?.Invoke(); }
+    public void Restyle() { Palette.Apply(Pref); DayClock.Use(Pref.Hours); Restyled?.Invoke(); }
     internal void SystemThemeChanged() { if (Pref.Theme == "System") Restyle(); }
     /// <summary>Saves without a word to the settings file, which this is about.</summary>
     internal void Remember() { try { Pref.Save(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Record(ex); } }
@@ -88,11 +88,14 @@ public sealed partial class Desk
 
     // ---- Notices and diagnostics -------------------------------------------------------------------------------------
 
-    public void Say(string text, string? label = null, Action? run = null, bool problem = false, (string, Action)? first = null)
+    public void Say(string text, string? label = null, Action? run = null, bool problem = false)
     {
-        var notice = new Notice(text, label, run, problem, first);
+        var notice = new Notice(text, label, run, problem);
         if (ui.CheckAccess()) Noticed?.Invoke(notice); else ui.InvokeAsync(() => Noticed?.Invoke(notice));
     }
+    /// <summary>What was said while something lasted is no longer true. It goes at once, unless something else has been said since.</summary>
+    public void Unsay(string text) => Unsaid?.Invoke(text);
+    public event Action<string>? Unsaid;
     /// <summary>How long things took. Figures only.</summary>
     internal Timings Timings => timings ??= new(Profile);
     Timings? timings;
@@ -347,6 +350,7 @@ public sealed partial class Desk
         // Without a connection it can be tried again later.
         if (work == Work && work.Provider.Connection != Connection.Online) { undo.Add(step); UndoChanged?.Invoke(); }
     }
+    /// <summary>The last thing done was throwing a draft away.</summary>
     internal bool UndoesDraft => undo is [.., { Drafts: true }];
     /// <summary>Changes the mailbox didn't make. Undo reads it, so it never claims what didn't happen.</summary>
     int refused;
@@ -651,7 +655,7 @@ public sealed partial class Desk
         await Guard(async () =>
         {
             if (work.Primary == null) Say("One moment, your account is still being opened.");
-            var known = await work.OwnAsync(); var owner = (source != null ? work.AccountOf(source.Key.Account) : account != null ? work.AccountOf(account) : null) ?? known;
+            var known = await work.OwnAsync(); var owner = (source != null ? work.AccountOf(source.Key.Account) : account != null ? work.AccountOf(account) : null) ?? known; if (owner.Part) owner = Account.OwnerOf(work.Mailbox.Accounts, owner) ?? owner; // nobody writes from an archive
             // Written for a shared mailbox, a message signs the way that mailbox does.
             from ??= Correspo.Outgoing.ReplyPlanner.Sender(mode, source?.Header, owner);
             draft = await work.Planner.PlanAsync(mode, source?.Header, owner, from, Signed(work, from.SharedMailbox ?? owner.Id).For(mode), work.Life);
@@ -697,8 +701,18 @@ public sealed partial class Desk
     void CleanOpened()
     {
         string browser = Path.Combine(Profile, "browser");
-        foreach (var folder in new[] { Opened, Path.Combine(browser, "Dropped"), Path.Combine(browser, "EBWebView", "Crashpad", "reports") }) Remove(folder);
+        CleanCopies(Opened, DateTime.UtcNow.AddDays(-KeptCopies));
+        foreach (var folder in new[] { Path.Combine(browser, "Dropped"), Path.Combine(browser, "EBWebView", "Crashpad", "reports") }) Remove(folder);
         CleanExports(Path.GetTempPath());
+    }
+    /// <summary>How many days a copy stays that somebody has worked in.</summary>
+    const int KeptCopies = 30;
+    /// <summary>Throws away what was only looked at. Windows marks a file as soon as anybody writes to it, so one that was saved from Word is known by that and stays for a while: it may be the only place where the work is.</summary>
+    internal static void CleanCopies(string folder, DateTime before)
+    {
+        try { if (Directory.Exists(folder)) foreach (var d in new DirectoryInfo(folder).GetDirectories()) if (!d.GetFiles().Any(f => Worked(f) && f.LastWriteTimeUtc > before)) Remove(d.FullName); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Debug.WriteLine(ex.GetType()); }
+        static bool Worked(FileInfo f) => f.Attributes.HasFlag(FileAttributes.Archive) && !f.Attributes.HasFlag(FileAttributes.ReadOnly) && !f.Name.StartsWith("~$", StringComparison.Ordinal) && !f.Extension.Equals(".tmp", StringComparison.OrdinalIgnoreCase);
     }
     /// <summary>The Outlook reader names its folders "correspo-" and six characters. One older than an hour belongs to a run that ended.</summary>
     internal static void CleanExports(string temp)
@@ -716,7 +730,8 @@ public sealed partial class Desk
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Debug.WriteLine(ex.GetType()); }
     }
-    /// <summary>Writes a private read-only copy marked as coming from the internet, so Office opens it in Protected View.</summary>
+    /// <summary>Writes a private copy marked as coming from the internet, so Office asks once before it can be edited. It can be edited and saved like any other file:
+    /// up to 1.4.0 it was read-only, and so was whatever was dragged or copied out of an email.</summary>
     public async Task<string> TemporaryAsync(string name, byte[] bytes, string? code = null)
     {
         var folder = Path.Combine(Opened, Guid.NewGuid().ToString("N")[..12]);
@@ -724,7 +739,7 @@ public sealed partial class Desk
         var path = Path.Combine(folder, Files.SafeName(name));
         await File.WriteAllBytesAsync(path, bytes);
         await Files.MarkFromInternetAsync(path, code);
-        File.SetAttributes(path, FileAttributes.ReadOnly);
+        File.SetAttributes(path, FileAttributes.Normal); // from here on Windows says whether anybody has written to it
         return path;
     }
     /// <summary>The message as an .eml file. The original MIME when the mailbox has it, otherwise rebuilt from the original parts.</summary>

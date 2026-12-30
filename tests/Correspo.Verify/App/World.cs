@@ -45,21 +45,21 @@ public sealed class World : IAsyncDisposable
     /// <param name="profile">Pass an earlier world's profile to simulate a restart.</param>
     /// <param name="prepare">Runs on the practice service before the application connects, for faults that must exist from the first request.</param>
     /// <param name="wrap">Optionally wraps the provider with delays or faults.</param>
-    public static async Task<World> OpenAsync(Suite suite, string name, string? profile = null, Action<Settings>? prefs = null, int bulk = 0, double width = 1440, double height = 900, ShiftedClock? clock = null, Func<IMailProvider, IMailProvider>? wrap = null, Action<ControlledService>? prepare = null)
+    public static async Task<World> OpenAsync(Suite suite, string name, string? profile = null, Action<Settings>? prefs = null, int bulk = 0, double width = 1440, double height = 900, ShiftedClock? clock = null, Func<IMailProvider, IMailProvider>? wrap = null, Action<ControlledService>? prepare = null, Action<Workspace>? opened = null)
     {
         EnsureApplication();
         profile ??= suite.Folder(name); clock ??= new ShiftedClock();
         var desk = new Desk(profile, clock);
         desk.Pref.HoldSeconds = 0; desk.Pref.Animations = false; desk.Pref.Notifications = false; desk.Pref.W = width; desk.Pref.H = height; desk.Pref.Maximized = false; desk.Pref.Welcomed = true;
         prefs?.Invoke(desk.Pref);
-        Palette.Apply(desk.Pref);
+        Palette.Apply(desk.Pref); DayClock.Use(desk.Pref.Hours);
         var main = new MainWindow(desk) { ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = 20, Top = 20 };
         main.Show();
         string root = Path.Combine(profile, "practice"); Directory.CreateDirectory(root);
         var service = await Task.Run(() => PracticeWorld.CreateAsync(Path.Combine(root, "service"), clock, bulk));
         prepare?.Invoke(service);
         IMailProvider provider = service.Connect(); if (wrap != null) provider = wrap(provider);
-        desk.Attach(await Task.Run(() => Workspace.OpenAsync(root, Workspace.Practice, service, provider, clock, CancellationToken.None)));
+        var work = await Task.Run(() => Workspace.OpenAsync(root, Workspace.Practice, service, provider, clock, CancellationToken.None)); opened?.Invoke(work); desk.Attach(work);
         var world = new World { Desk = desk, Main = main, Profile = profile, Clock = clock };
         await main.Ready;
         return world;
@@ -69,7 +69,7 @@ public sealed class World : IAsyncDisposable
     public Task UnkeptAsync() => ((Mailbox)Desk.Work.Mailbox).Store.WriteAsync(db => { db.Script("CREATE TEMP TRIGGER unkept BEFORE INSERT ON main.kept BEGIN SELECT RAISE(IGNORE); END; DELETE FROM kept; DELETE FROM shown; DELETE FROM picture;"); return true; }, default);
     public async Task IndexedAsync(double seconds = 90)
     {
-        var limit = DateTime.UtcNow.AddSeconds(seconds);
+        var limit = DateTime.UtcNow.AddSeconds(seconds * Suite.Patience);
         while (!Desk.Work.Mailbox.Status.IndexComplete || Desk.Work.Mailbox.Status.Busy)
         {
             if (DateTime.UtcNow > limit) throw new TimeoutException("Indexing did not finish: " + Desk.Work.Mailbox.Status);
@@ -93,10 +93,10 @@ public sealed class World : IAsyncDisposable
     public static List<ContextMenu> Menus() => [.. PresentationSource.CurrentSources.OfType<PresentationSource>().Where(s => s.CheckAccess() && s.RootVisual != null).SelectMany(s => All<ContextMenu>(s.RootVisual)).Where(m => m.IsOpen)];
     public static async Task SettleAsync(int milliseconds = 250) { await Task.Delay(milliseconds); await Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle); }
     /// <summary>Waits a few seconds for something to become so, and says whether it did.</summary>
-    public static async Task<bool> SoonAsync(Func<bool> so, double seconds = 4) { var limit = DateTime.UtcNow.AddSeconds(seconds); while (!so() && DateTime.UtcNow < limit) await Task.Delay(30); await World.SettleAsync(60); return so(); }
+    public static async Task<bool> SoonAsync(Func<bool> so, double seconds = 4) { var limit = DateTime.UtcNow.AddSeconds(seconds * Suite.Patience); while (!so() && DateTime.UtcNow < limit) await Task.Delay(30); await World.SettleAsync(60); return so(); }
     public static async Task UntilAsync(Func<bool> done, string what, double seconds = 12)
     {
-        var limit = DateTime.UtcNow.AddSeconds(seconds);
+        var limit = DateTime.UtcNow.AddSeconds(seconds * Suite.Patience);
         while (!done()) { if (DateTime.UtcNow > limit) throw new TimeoutException("Timed out waiting for " + what); await Task.Delay(10); }
     }
 
@@ -126,6 +126,8 @@ public sealed class World : IAsyncDisposable
         if (!item.IsEnabled) throw new InvalidOperationException("Menu item is disabled: " + item.Header);
         item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
     }
+    /// <summary>Where the drawn part of a sign lies in its box.</summary>
+    public static Rect Ink(TextBlock t) => new System.Windows.Media.FormattedText(t.Text, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new System.Windows.Media.Typeface(t.FontFamily, t.FontStyle, t.FontWeight, t.FontStretch), t.FontSize, System.Windows.Media.Brushes.Black, 1).BuildGeometry(new(t.Padding.Left, t.Padding.Top)).Bounds;
     /// <summary>Sends a plain key through WPF's input pipeline to the element. Plain also while the person at this PC holds Ctrl, Shift or Alt.</summary>
     public static void Key(UIElement target, Key key)
     {
@@ -168,25 +170,33 @@ public sealed class World : IAsyncDisposable
             dc.DrawRectangle(new VisualBrush(content) { Stretch = Stretch.Fill, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, w, h) }, null, new Rect(0, 0, w, h));
             foreach (var surface in All<Grid>(content).Where(g => g is MailReaderView or MailEditorView && g.IsVisible && g.ActualWidth > 0))
             {
-                using var png = new MemoryStream();
+                var png = new MemoryStream();
                 // On a busy PC the browser now and then refuses a picture of its page. That says nothing about the page, so it is asked again for a few seconds. A page that is really gone still fails.
-                for (int left = 12; ; left--)
-                    // A page that is covered in this very moment never answers.
-                    try { await (surface is MailReaderView r ? r.CaptureAsync(png) : ((MailEditorView)surface).CaptureAsync(png)).WaitAsync(TimeSpan.FromSeconds(20)); break; }
-                    catch (System.Runtime.InteropServices.COMException) when (left > 0) { png.SetLength(0); await Task.Delay(400); }
+                for (int left = 12, unanswered = 3; ; left--)
+                    // A page that is covered or replaced in this very moment never answers. The next one gets a picture of its own, because the old answer may still come.
+                    try { await (surface is MailReaderView r ? r.CaptureAsync(png) : ((MailEditorView)surface).CaptureAsync(png)).WaitAsync(TimeSpan.FromSeconds(12)); break; }
+                    catch (System.Runtime.InteropServices.COMException) when (left > 0) { png = new(); await Task.Delay(400); }
+                    catch (TimeoutException) when (--unanswered > 0) { png = new(); }
                 if (png.Length == 0) continue;
                 png.Position = 0;
                 var page = All<Microsoft.Web.WebView2.Wpf.WebView2>(surface).First(); // the bar beside the page isn't part of the picture
                 var at = page.TransformToAncestor(content).TransformBounds(new Rect(0, 0, page.ActualWidth, page.ActualHeight)); at.Scale(window.TextScale, window.TextScale);
                 dc.DrawImage(BitmapFrame.Create(png, BitmapCreateOptions.None, BitmapCacheOption.OnLoad), at);
             }
-            // An open menu is a window of its own, so it is drawn where it stands on the screen.
+            // An open menu is a window of its own, so it is drawn where it stands on the screen. The cards of saved files are another.
             if (PresentationSource.FromVisual(content)?.CompositionTarget is { } here)
+            {
+                foreach (var card in window.Saved?.Cards ?? [])
+                {
+                    Point At(double x, double y) => (Point)(Vector)here.TransformFromDevice.Transform((Vector)(card.Face.PointToScreen(new(x, y)) - content.PointToScreen(new())));
+                    dc.DrawRectangle(new VisualBrush(card.Face) { Stretch = Stretch.Fill }, null, new Rect(At(0, 0), At(card.Face.ActualWidth, card.Face.ActualHeight)));
+                }
                 foreach (var menu in Menus().Where(m => m.IsVisible && m.ActualWidth > 1 && PresentationSource.FromVisual(m) != null))
                 {
                     var from = here.TransformFromDevice.Transform((Vector)(menu.PointToScreen(new()) - content.PointToScreen(new()))); var at = new Rect(from.X, from.Y, menu.ActualWidth, menu.ActualHeight);
                     if (at.IntersectsWith(new Rect(0, 0, w, h))) dc.DrawRectangle(new VisualBrush(menu) { Stretch = Stretch.Fill }, null, at);
                 }
+            }
         }
         var bitmap = new RenderTargetBitmap((int)(w * scale), (int)(h * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         bitmap.Render(visual);
