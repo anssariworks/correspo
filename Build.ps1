@@ -63,7 +63,7 @@ foreach($target in $targets){
     Copy-Item -LiteralPath "$PSScriptRoot\LICENSE" -Destination "$fresh\LICENSE.txt"
     Test-Package $fresh $target
     if($Installer){ New-Release $fresh $target; "$name $version`: installer and update files are in dist\release" }
-    $running={ Get-Process Correspo -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$folder\",[StringComparison]::OrdinalIgnoreCase) } }
+    . "$PSScriptRoot\Running.ps1"; $running={ Get-Running $folder }
     $open=& $running
     # With -Wait the finished folder stands beside the old one until Correspo is closed, and then goes into it.
     if($open -and $Wait){ "$name $version is ready and takes its place once Correspo is closed."; while(& $running){ Start-Sleep -Milliseconds 700 }; Start-Sleep -Seconds 1; $open=$null }

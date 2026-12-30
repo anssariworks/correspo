@@ -9,7 +9,7 @@ $ErrorActionPreference='Stop'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
 $version=([xml](Get-Content -LiteralPath "$PSScriptRoot\Directory.Build.props")).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
 $folder="$PSScriptRoot\dist\Correspo $version to test"; $app="$folder\Program"; $data="$folder\Data"
-if(Get-Process Correspo -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$app\",[StringComparison]::OrdinalIgnoreCase) }){ throw 'The test copy is open. Close it first.' }
+. "$PSScriptRoot\Running.ps1"; if(Get-Running $app){ throw 'The test copy is open. Close it first.' }
 $fresh="$app.new"; if(Test-Path -LiteralPath $fresh){ Remove-Item -LiteralPath $fresh -Recurse -Force }
 # Without an update feed it never looks for another version.
 & "$PSScriptRoot\.tools\dotnet\dotnet.exe" publish "$PSScriptRoot\src\Correspo.App\Correspo.App.csproj" --configuration Release --runtime win-arm64 --self-contained true -p:Checks=false -p:PublishReadyToRun=true --artifacts-path "$PSScriptRoot\.artifacts\Release" --output $fresh -v quiet -nologo

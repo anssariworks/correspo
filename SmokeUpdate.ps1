@@ -36,7 +36,8 @@ function Get-ById($Root,[string]$Id){ $Root.FindFirst($Under,(New-Object Windows
 function Invoke-Element($Element){ $Element.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
 # On a busy PC a button may not be drawn yet, or be drawn anew in the very moment it is pressed. A button that never comes or never answers still fails.
 function Push-Button($Root,[string]$Id,[scriptblock]$Where){ if(!$Where){ $Where={ Get-ById $Root $Id } }; $end=[DateTime]::UtcNow.AddSeconds(20); while($true){ $b=Wait-For $Where "the button $Id"; try { Invoke-Element $b; return } catch { if([DateTime]::UtcNow -gt $end){ throw }; Start-Sleep -Milliseconds 250 } } }
-function Get-Installed{ @(Get-Process Correspo -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$place\",[StringComparison]::OrdinalIgnoreCase) }) }
+. "$PSScriptRoot\Running.ps1"
+function Get-Installed{ Get-Running $place }
 function Get-Release{ ([xml](Get-Content -LiteralPath "$place\current\sq.version" -Raw)).package.metadata.version }
 function Get-Windows([int]$Process){ $A::RootElement.FindAll([Windows.Automation.TreeScope]::Children,(New-Object Windows.Automation.PropertyCondition($A::ProcessIdProperty,$Process))) }
 # With a mail link the draft stands where the open email would be.
